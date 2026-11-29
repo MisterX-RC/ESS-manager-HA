@@ -313,6 +313,26 @@ attach to an issue instead of copying YAML out of Developer tools:
   every hour the heat pump ran for the floor with its averages (supply,
   return, thermal power, room, running seconds) - what floor control's
   emission model is fitted on.
+- **the house's own data** (`house_data`, with the hourly heat pump
+  model): per hour, as equal-length columns from `start` in slots of
+  `step` seconds (`null` = no value), what the house model last learned
+  from - about 60 days up to last midnight (`hourly`): room and outdoor
+  temperature (°C), the heat pump's electricity for heating and cooling
+  and in total (`heat_el`, `cool_el`, `hp_el`, kWh), the heat into the
+  house (`heat_th`, kWh, with a heat meter), solar production (`sun`,
+  kWh), wind (m/s), COP (`cop`, `cop_min`), the household's own
+  electricity (`gains`, kWh), the thermostat's wanted temperature and
+  heat demand seconds (`wanted`, `thermostat_on_s`), the seconds floor
+  control switched the heat demand itself (`ess_s`) and the heat the
+  minimum floor temperature asked then (`ess_min_kw`, thermal kW). Series
+  without any value are listed under `missing`. Further the room
+  temperature's mean, lowest and highest value per hour up to now
+  (`indoor_hourly`), the room per 5 minutes of the last days as long as
+  the recorder keeps them (`indoor_5min`) and every hour record of floor
+  control (`floor`). Read from the recorder only when you download the
+  diagnostics; a part that can't be read is named under `errors` with the
+  reason. Missing until the house model has been learned once after a
+  start.
 
 ESS Manager stores no passwords or tokens, so nothing is blanked out; the
 file does contain your energy data and entity names - share it with whom

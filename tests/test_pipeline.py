@@ -7306,6 +7306,21 @@ check("fill hold: other reasons are left as they are",
       and price_reference.fill_reason("active", None, _fh_t0) == "active")
 
 
+# 2026.11.67: the house's own hourly data for the diagnostics - columns per slot
+house_data = _load("house_data")
+_hd = house_data.pack({"a": {7200: 1.23456, 3600: 2, 99999: 5, "10800": None}, "b": {}, "c": None, "d": {"x": 1, 0: float("nan")}},
+                      0, 4 * 3600)
+check("house data: columns per hour, rounded, out-of-range and empty left out",
+      _hd["start"] == 0 and _hd["n"] == 4 and _hd["series"] == {"a": [None, 2.0, 1.235, None]}
+      and _hd["missing"] == ["b", "c", "d"])
+_hd5 = house_data.pack({"m": {610: 20.0, 900: 20.5}}, 601, 1500, step=300, digits=2)
+check("house data: 5-minute slots from the slot the start falls in",
+      _hd5["start"] == 600 and _hd5["n"] == 3 and _hd5["series"]["m"] == [20.0, 20.5, None])
+check("house data: every floor record as a row",
+      house_data.floor_rows([{"h": 1, "run_s": 0}, {"h": 2, "th_kwh": 1.0}], ("h", "run_s"))
+      == {"keys": ["h", "run_s"], "rows": [[1, 0], [2, None]]})
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

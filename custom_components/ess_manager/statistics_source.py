@@ -182,6 +182,31 @@ async def async_fetch_5min_changes(hass: HomeAssistant, ids: Iterable[str], star
     return result
 
 
+async def async_fetch_5min_means(hass: HomeAssistant, ids: Iterable[str], start: datetime, end: datetime) -> dict[str, dict[int, float]]:
+    """Each statistic's mean per 5-minute slot (temperatures in degC) between
+    start and end, keyed by the slot's start (epoch) - the room temperature
+    within the hour, for the diagnostics (2026.11.67). The recorder keeps
+    these as long as its history (`keep_days`)."""
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    raw = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, start, end, wanted, "5minute", {"temperature": "°C"}, {"mean"}
+    )
+    result: dict[str, dict[int, float]] = {}
+    for sid, rows in raw.items():
+        series: dict[int, float] = {}
+        for row in rows:
+            value = row.get("mean")
+            if value is None:
+                continue
+            row_start = row.get("start")
+            epoch = int(row_start) if isinstance(row_start, (int, float)) else int(dt_util.as_utc(row_start).timestamp())
+            series[epoch] = float(value)
+        result[sid] = series
+    return result
+
+
 async def async_fetch_5min_soc(hass: HomeAssistant, statistic_id: str, start: datetime, end: datetime,
                                capacity_kwh: float) -> dict[int, float]:
     """The battery's content per 5-minute slot (kWh: the state of charge's

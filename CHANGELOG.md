@@ -12,6 +12,22 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.67] - 2026-11-29
+
+### Added
+- **The house's own data in the diagnostics** (`house_data`): per hour the
+  series the heat pump's house model learns from - room and outdoor
+  temperature, the heat pump's electricity and heat, solar, wind, COP, the
+  household's own electricity, the thermostat's wanted temperature and
+  heat demand, the hours floor control switched the heat demand and the
+  minimum floor temperature's heat - over about 60 days; the room
+  temperature's lowest and highest value per hour up to now, the room per
+  5 minutes of the last days and every hour record of floor control. So
+  the house can be studied, and other ways of heating it played, from a
+  diagnostics download alone. Read only when the diagnostics are
+  downloaded; nothing changes in how the integration plans or controls.
+  Details in docs/control.md#diagnostics.
+
 ## [2026.11.66] - 2026-11-26
 
 ### Fixed

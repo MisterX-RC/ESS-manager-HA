@@ -516,6 +516,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._hp_demand_day: Optional[str] = None
         # (2026.11.28) what the last read of the thermostat's history found - for the diagnostics
         self._thermo_read: Optional[dict[str, Any]] = None
+        # (2026.11.67) the hourly series the house model last learned from, for the diagnostics
+        self._hp_house_data: Optional[dict[str, Any]] = None
         self._hp_demand_retry = 0.0
         # step 2's switch on the card (restored by switch.py)
         self.hp_steering_on = False
@@ -1810,6 +1812,15 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         sun = heatpump.add_series(*[deltas.get(e, {}) for e in solar_ids]) if solar_ids else None
         wind = self._hp_wind_hourly(conf, means)
+        # (2026.11.67) what the house is learned from, as read - for the diagnostics
+        self._hp_house_data = {
+            "start": int(start.timestamp()), "end": int(end.timestamp()), "day": today.isoformat(),
+            "indoor_id": indoor_id, "indoor_from_stats": from_stats,
+            "series": {
+                "indoor": means.get(indoor_id) or {}, "outdoor": means.get(outdoor_id) or {},
+                "hp_el": energy, "sun": sun, "wind": wind, "cop": means.get(cop_id) if cop_id else None,
+            },
+        }
         # the usual indoor temperature per hour comes from these days
         self.hp.indoor_days = heatpump.indoor_hours(means.get(indoor_id) or {}, tz)
         self.hp.thermal = heatpump.fit_thermal(
@@ -1865,6 +1876,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ess_s = self.hp.thermostat_series("ess") or None
             if ess_s:
                 await self._async_hp_ess_min_backfill(sp_hours or {}, means.get(conf.get(CONF_HP_OUTDOOR_ENTITY)) or {}, tz)
+        self._hp_house_data["series"].update({
+            "heat_el": heat_only, "cool_el": cool_only, "heat_th": heat_th, "gains": gains, "cop_min": cop_min,
+            "wanted": sp_hours, "thermostat_on_s": on_s, "ess_s": ess_s,
+            "ess_min_kw": self.hp.thermostat_series("ess_min") or None,
+        })
         learned = await self.hass.async_add_executor_job(
             heatpump_house.learn,
             means.get(indoor_id) or {}, means.get(conf.get(CONF_HP_OUTDOOR_ENTITY)) or {}, heat_only, wind, sun,

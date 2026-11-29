@@ -9,7 +9,9 @@ it does, instead of copying YAML out of Developer tools:
   solar forecast sensor as the hourly kWh the integration reads from it);
 - the coordinator's last result (forecasts, plans, control, heat pump, EV);
 - the decision history: the moments of the last 24 hours the action,
-  setpoint, status or control error changed.
+  setpoint, status or control error changed;
+- (as of 2026.11.67) the house's own data per hour that the heat pump's
+  house model learns from (`house_data`, see _async_house_data).
 
 ESS Manager stores no passwords or tokens, so nothing is redacted; the file
 does contain the household's energy data and entity names. Home Assistant
@@ -25,8 +27,19 @@ from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.loader import async_get_integration
 
-from . import forecasting
+import logging
+
+from homeassistant.util import dt as dt_util
+
+from . import forecasting, house_data
 from .const import CONF_PRICE_ENTITY, CONF_SOLAR_FORECAST_ENTITIES, DOMAIN
+from .statistics_source import async_fetch_5min_means, async_fetch_hourly_means, recorder_keep_days
+
+_LOGGER = logging.getLogger(__name__)
+
+# (2026.11.67) the room temperature per 5 minutes: at most this many days back
+HOUSE_5MIN_DAYS = 10
+FLOOR_KEYS = ("h", "run_s", "th_kwh", "t_sup", "t_ret", "p_th", "t_room", "t_slab", "room", "sp", "p_target", "heat_s", "dhw_s")
 
 # A list attribute longer than this is summarised (length, first and last
 # items) instead of copied whole.
@@ -159,12 +172,15 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     # fitted on, to see why it fits or doesn't
     floor = getattr(coordinator, "floor", None)
     if floor is not None:
-        keys = ("h", "run_s", "th_kwh", "t_sup", "t_ret", "p_th", "t_room", "t_slab", "room", "sp", "p_target", "heat_s", "dhw_s")
         result["floor_records"] = {
-            "keys": list(keys),
-            "rows": [[_jsonable(r.get(k)) for k in keys] for r in (floor.records or []) if (r.get("run_s") or 0) > 0
+            "keys": list(FLOOR_KEYS),
+            "rows": [[_jsonable(r.get(k)) for k in FLOOR_KEYS] for r in (floor.records or []) if (r.get("run_s") or 0) > 0
                      or (r.get("th_kwh") or 0) > 0],
         }
+    # (2026.11.67) the house's own data per hour: what the house model learns from
+    house = await _async_house_data(hass, coordinator)
+    if house is not None:
+        result["house_data"] = house
     # a zappi's mode commands (as of 2026.11.21): when, what, how long the meter took to follow
     cmds = getattr(coordinator, "_ev_cmds", None)
     if cmds:
@@ -183,3 +199,49 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         result["thermostat_read"] = _jsonable(read)
     result["data"] = _jsonable(coordinator.data)
     return result
+
+
+async def _async_house_data(hass: HomeAssistant, coordinator: Any) -> dict[str, Any] | None:
+    """The house's own data (as of 2026.11.67): per hour the series the heat
+    pump's house model last learned from (about 60 days up to last midnight,
+    from the recorder's long-term statistics and the integration's own
+    store), the room temperature's lowest and highest value per hour up to
+    now, the room temperature per 5 minutes of the last days (as long as the
+    recorder keeps them) and all of floor control's hour records. Read only
+    when the diagnostics are downloaded; a part that can't be read says why
+    (`errors`) and the rest comes anyway. None without the house model's
+    data (no heat pump, or not learned since the start)."""
+    data = getattr(coordinator, "_hp_house_data", None)
+    if not data:
+        return None
+    out: dict[str, Any] = {"learned_day": data.get("day"), "indoor_entity": data.get("indoor_id"), "errors": {}}
+    try:
+        out["hourly"] = house_data.pack(data.get("series") or {}, data["start"], data["end"])
+    except Exception as err:  # noqa: BLE001 - the diagnostics come anyway
+        out["errors"]["hourly"] = f"{type(err).__name__}: {err}"
+    indoor_id = data.get("indoor_id")
+    now = dt_util.utcnow()
+    if indoor_id and data.get("indoor_from_stats"):
+        start = dt_util.utc_from_timestamp(data["start"])
+        try:
+            lo = (await async_fetch_hourly_means(hass, [indoor_id], start, now, field="min")).get(indoor_id) or {}
+            hi = (await async_fetch_hourly_means(hass, [indoor_id], start, now, field="max")).get(indoor_id) or {}
+            mean = (await async_fetch_hourly_means(hass, [indoor_id], start, now)).get(indoor_id) or {}
+            out["indoor_hourly"] = house_data.pack({"mean": mean, "min": lo, "max": hi}, data["start"], int(now.timestamp()),
+                                                   digits=2)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("ESS Manager: room temperature per hour not read for the diagnostics: %s", err)
+            out["errors"]["indoor_hourly"] = f"{type(err).__name__}: {err}"
+        try:
+            days = min(max(recorder_keep_days(hass), 1), HOUSE_5MIN_DAYS)
+            start5 = now - timedelta(days=days)
+            five = (await async_fetch_5min_means(hass, [indoor_id], start5, now)).get(indoor_id) or {}
+            out["indoor_5min"] = house_data.pack({"mean": five}, int(start5.timestamp()), int(now.timestamp()), step=300,
+                                                 digits=2)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("ESS Manager: room temperature per 5 minutes not read for the diagnostics: %s", err)
+            out["errors"]["indoor_5min"] = f"{type(err).__name__}: {err}"
+    floor = getattr(coordinator, "floor", None)
+    if floor is not None:
+        out["floor"] = _jsonable(house_data.floor_rows(floor.records, FLOOR_KEYS))
+    return out
