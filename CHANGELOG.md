@@ -12,6 +12,17 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.72] - 2026-11-29
+
+### Fixed
+- **A needless run of 45 minutes after each restart.** When floor control
+  took over in Full with the heat demand already on (after a restart or an
+  update, or when the thermostat had asked for heat), it counted that as a
+  run it had just started and held it on for the minimum run time - also
+  with nothing owed and the room warm enough. A heat demand found on is now
+  ended at once when no heat is owed; the minimum run and pause hold only
+  for runs ESS Manager starts itself.
+
 ## [2026.11.71] - 2026-11-29
 
 ### Changed

@@ -350,7 +350,10 @@ the sun warms the house later on - and that heat becomes
   is worth one minimum run, off once it's in - runs of about 45-60 minutes
   that keep the floor's temperature steady; at least 45 minutes on and 20 off for the compressor (minimums: a
   run goes on as long as heat is owed), and always on more than 1 °C too
-  cold / off more than 1 °C too warm (1.5 °C: even within those times).
+  cold / off more than 1 °C too warm (1.5 °C: even within those times). A heat
+  demand already on when floor control takes over (after a restart, or
+  from the thermostat) isn't held for the minimum run: it ends at once when
+  nothing is owed.
   While the measured floor is below its minimum (below), off only from 2 °C
   too warm (2.5 °C: straight away); the too-cold side stays the same. A safety net for a floor
   that gives off less than learned: from 0.2 °C too cold the power goes up

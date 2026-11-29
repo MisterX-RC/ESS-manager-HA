@@ -2436,8 +2436,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         prev = floor.stage
         if stage == fc.MODE_FULL and prev != fc.MODE_FULL:
-            # start from what the heat pump does now
-            floor.ctl.update({"on": bool(demand_on), "since": now_ts, "debt": 0.0})
+            # start from what the heat pump does now - (as of 2026.11.72) a heat
+            # demand found on (after a restart, or from the thermostat) isn't a run
+            # ESS Manager just started: no minimum run or pause held for it, it
+            # ends at once when nothing is owed (it kept a needless run going for
+            # 45 minutes after each restart)
+            floor.ctl.update({"on": bool(demand_on), "since": now_ts - max(fc.MIN_RUN_S, fc.MIN_OFF_S), "debt": 0.0})
         delivered = (readings["p_th"] or 0.0) if demand_on is not False else 0.0
         step = fc.control_step(floor.ctl, now_ts, plan_kw or 0.0, delivered, indoor, setpoint, p_min, p_max,
                                floor_cold=floor.cold, min_band=min_band)

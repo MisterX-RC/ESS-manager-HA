@@ -428,3 +428,23 @@ async def test_floor_room_model_learned_right_after_a_restart(hass, freezer, mon
     freezer.tick(timedelta(minutes=61))
     await co.async_refresh()
     assert co.floor.rc["reason"] == "no_heat_meter" and not co.floor.rc["ok"] and len(fits) == 1
+
+
+async def test_floor_taking_over_a_heat_demand_that_is_on(hass, freezer, monkeypatch):
+    """2026.11.72: full taking over with the heat demand already on (a restart,
+    or the thermostat asking) and nothing owed - the demand goes off at once,
+    no minimum run held for a run ESS Manager didn't start."""
+    from custom_components.ess_manager import floor_control
+
+    co, _ = await _floor_a(hass, freezer)
+    co._floor_rc_plan = lambda *a, **k: {"q": [0.0] * 30, "temps": [21.1] * 30}
+    hass.states.async_set("sensor.indoor", "21.2", {"unit_of_measurement": "°C"})
+    switch_calls = []
+    record_calls(hass, "switch", "turn_off", switch_calls)
+    monkeypatch.setattr(floor_control, "effective_stage", lambda *a, **k: ("full", []))
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    assert co.floor.stage == "full"
+    assert any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
+    assert co.data["heat_pump"]["floor"]["now"]["would_heat"] is False
