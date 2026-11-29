@@ -12,6 +12,19 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.69] - 2026-11-29
+
+### Added
+- **The heat pump of floor control per 5 minutes in the diagnostics**
+  (`heat_pump_5min`): for the last days the recorder keeps, the supply,
+  return, floor and thermal power (mean, lowest and highest per 5 minutes)
+  and the circulation pump from the short-term statistics, plus every
+  change of the return setpoint, the heat demand switch, the thermostat's
+  helper and the Qube's status and three-way valve. Shows when the
+  compressor runs, pauses on the return setpoint and starts again. Read
+  only when the diagnostics are downloaded; nothing changes in how the
+  integration plans or controls. Details in docs/control.md#diagnostics.
+
 ## [2026.11.68] - 2026-11-29
 
 ### Fixed

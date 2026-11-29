@@ -73,7 +73,7 @@ def no_recorder(monkeypatch):
     # (2026.11.67) the diagnostics' own reads of the house's data
     from custom_components.ess_manager import diagnostics as diag
 
-    for name in ("async_fetch_hourly_means", "async_fetch_5min_means"):
+    for name in ("async_fetch_hourly_means", "async_fetch_5min_means", "async_fetch_5min_stats", "async_fetch_state_lists"):
         monkeypatch.setattr(diag, name, empty_dict)
     monkeypatch.setattr(diag, "recorder_keep_days", lambda hass: 10)
     yield

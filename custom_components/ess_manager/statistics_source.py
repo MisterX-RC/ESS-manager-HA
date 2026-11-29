@@ -207,6 +207,60 @@ async def async_fetch_5min_means(hass: HomeAssistant, ids: Iterable[str], start:
     return result
 
 
+async def async_fetch_5min_stats(hass: HomeAssistant, ids: Iterable[str], start: datetime, end: datetime,
+                                 fields: Iterable[str] = ("mean", "min", "max")) -> dict[str, dict[str, dict[int, float]]]:
+    """Each statistic's 5-minute mean / min / max (temperatures in degC,
+    power in kW) between start and end: {id: {field: {slot start: value}}} -
+    the heat pump within the hour, for the diagnostics (2026.11.69)."""
+    wanted = {i for i in ids if i}
+    fields = set(fields)
+    if not wanted:
+        return {}
+    raw = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, start, end, wanted, "5minute", {"temperature": "°C", "power": "kW"}, fields
+    )
+    result: dict[str, dict[str, dict[int, float]]] = {}
+    for sid, rows in raw.items():
+        series: dict[str, dict[int, float]] = {f: {} for f in fields}
+        for row in rows:
+            row_start = row.get("start")
+            epoch = int(row_start) if isinstance(row_start, (int, float)) else int(dt_util.as_utc(row_start).timestamp())
+            for f in fields:
+                value = row.get(f)
+                if value is not None:
+                    series[f][epoch] = float(value)
+        result[sid] = series
+    return result
+
+
+async def async_fetch_state_lists(hass: HomeAssistant, ids: Iterable[str], start: datetime,
+                                  end: datetime) -> dict[str, list[tuple[float, str]]]:
+    """The recorded states of each entity between start and end, the state
+    at `start` first, as [(epoch, state)] without attributes - switches,
+    status sensors and setpoints that have no statistics, for the
+    diagnostics (2026.11.69). The recorder keeps these `keep_days`."""
+    from homeassistant.components.recorder.history import get_significant_states
+
+    wanted = [i for i in ids if i]
+    if not wanted:
+        return {}
+
+    def read():
+        return get_significant_states(hass, start, end, entity_ids=wanted, include_start_time_state=True,
+                                      significant_changes_only=False, minimal_response=False, no_attributes=True)
+
+    changes = await get_instance(hass).async_add_executor_job(read)
+    out: dict[str, list[tuple[float, str]]] = {}
+    for entity_id in wanted:
+        rows = []
+        for st in changes.get(entity_id.lower(), []) or changes.get(entity_id, []):
+            ts = st.last_changed.timestamp() if hasattr(st, "last_changed") else None
+            if ts is not None:
+                rows.append((round(ts, 1), st.state))
+        out[entity_id] = rows
+    return out
+
+
 async def async_fetch_5min_soc(hass: HomeAssistant, statistic_id: str, start: datetime, end: datetime,
                                capacity_kwh: float) -> dict[int, float]:
     """The battery's content per 5-minute slot (kWh: the state of charge's

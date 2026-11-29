@@ -334,6 +334,15 @@ attach to an issue instead of copying YAML out of Developer tools:
   reason. The series are those of the house model's last fit, or - no fit
   since a restart - read the same way when you download (`source`
   `last_fit` / `read_now`).
+- **the heat pump per 5 minutes** (`heat_pump_5min`, with floor control):
+  the last days the recorder keeps (at most 10). `stats` - columns per 5
+  minutes like `house_data` - holds the supply, return, floor and thermal
+  power (kW) as `<name>_mean` / `_min` / `_max`, and the circulation pump;
+  `states` holds every change of the return setpoint, the heat demand
+  switch, the thermostat's helper and the Qube's status and three-way
+  valve as `[epoch, state]`. `entities` names the sensors used. With it
+  you can see each start of the compressor, how long it runs, and when it
+  pauses because the return reached its setpoint.
 
 ESS Manager stores no passwords or tokens, so nothing is blanked out; the
 file does contain your energy data and entity names - share it with whom

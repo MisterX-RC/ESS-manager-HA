@@ -11,7 +11,9 @@ it does, instead of copying YAML out of Developer tools:
 - the decision history: the moments of the last 24 hours the action,
   setpoint, status or control error changed;
 - (as of 2026.11.67) the house's own data per hour that the heat pump's
-  house model learns from (`house_data`, see _async_house_data).
+  house model learns from (`house_data`, see _async_house_data);
+- (as of 2026.11.69) the heat pump of floor control per 5 minutes and its
+  switches (`heat_pump_5min`, see _async_heat_pump_5min).
 
 ESS Manager stores no passwords or tokens, so nothing is redacted; the file
 does contain the household's energy data and entity names. Home Assistant
@@ -32,13 +34,37 @@ import logging
 from homeassistant.util import dt as dt_util
 
 from . import forecasting, house_data
-from .const import CONF_PRICE_ENTITY, CONF_SOLAR_FORECAST_ENTITIES, DOMAIN
-from .statistics_source import async_fetch_5min_means, async_fetch_hourly_means, recorder_keep_days
+from .const import (
+    CONF_FLOOR_DEMAND_ENTITY,
+    CONF_FLOOR_ENABLED,
+    CONF_FLOOR_HELPER_ENTITY,
+    CONF_FLOOR_POWER_ENTITY,
+    CONF_FLOOR_PUMP_ENTITY,
+    CONF_FLOOR_QUBE_DEVICE,
+    CONF_FLOOR_RETURN_ENTITY,
+    CONF_FLOOR_SETPOINT_ENTITY,
+    CONF_FLOOR_SLAB_ENTITY,
+    CONF_FLOOR_SUPPLY_ENTITY,
+    CONF_PRICE_ENTITY,
+    CONF_SOLAR_FORECAST_ENTITIES,
+    DOMAIN,
+    QUBE_STATUS_KEY,
+    QUBE_VALVE_KEY,
+)
+from .statistics_source import (
+    async_fetch_5min_means,
+    async_fetch_5min_stats,
+    async_fetch_hourly_means,
+    async_fetch_state_lists,
+    recorder_keep_days,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 # (2026.11.67) the room temperature per 5 minutes: at most this many days back
 HOUSE_5MIN_DAYS = 10
+# (2026.11.69) the heat pump per 5 minutes and its switches: at most this many days back
+HP_5MIN_DAYS = 10
 FLOOR_KEYS = ("h", "run_s", "th_kwh", "t_sup", "t_ret", "p_th", "t_room", "t_slab", "room", "sp", "p_target", "heat_s", "dhw_s")
 
 # A list attribute longer than this is summarised (length, first and last
@@ -181,6 +207,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     house = await _async_house_data(hass, coordinator)
     if house is not None:
         result["house_data"] = house
+    # (2026.11.69) the heat pump per 5 minutes: when it runs, pauses and starts
+    hp5 = await _async_heat_pump_5min(hass, coordinator, conf)
+    if hp5 is not None:
+        result["heat_pump_5min"] = hp5
     # a zappi's mode commands (as of 2026.11.21): when, what, how long the meter took to follow
     cmds = getattr(coordinator, "_ev_cmds", None)
     if cmds:
@@ -253,4 +283,58 @@ async def _async_house_data(hass: HomeAssistant, coordinator: Any) -> dict[str, 
     floor = getattr(coordinator, "floor", None)
     if floor is not None:
         out["floor"] = _jsonable(house_data.floor_rows(floor.records, FLOOR_KEYS))
+    return out
+
+
+async def _async_heat_pump_5min(hass: HomeAssistant, coordinator: Any, conf: dict[str, Any]) -> dict[str, Any] | None:
+    """The heat pump of floor control per 5 minutes (as of 2026.11.69), the
+    last days as long as the recorder keeps them: supply, return, floor and
+    thermal power (mean, lowest, highest per slot) and the circulation pump
+    from the short-term statistics (`stats`), and every change of the return
+    setpoint, the heat demand switch, the thermostat's helper and the Qube's
+    status and three-way valve from the history (`states`, [epoch, state]) -
+    to see when the compressor runs, pauses on the return setpoint and
+    starts again. None without floor control."""
+    if not conf.get(CONF_FLOOR_ENABLED):
+        return None
+    now = dt_util.utcnow()
+    errors: dict[str, str] = {}
+    try:
+        days = min(max(recorder_keep_days(hass), 1), HP_5MIN_DAYS)
+    except Exception:  # noqa: BLE001
+        days = 5
+    start = now - timedelta(days=days)
+    out: dict[str, Any] = {"days": days, "errors": errors}
+    numeric = {"t_sup": conf.get(CONF_FLOOR_SUPPLY_ENTITY), "t_ret": conf.get(CONF_FLOOR_RETURN_ENTITY),
+               "t_slab": conf.get(CONF_FLOOR_SLAB_ENTITY), "p_th": conf.get(CONF_FLOOR_POWER_ENTITY),
+               "pump": conf.get(CONF_FLOOR_PUMP_ENTITY)}
+    numeric = {k: v for k, v in numeric.items() if v}
+    out["entities"] = dict(numeric)
+    try:
+        stats = await async_fetch_5min_stats(hass, list(numeric.values()), start, now)
+        series: dict[str, Any] = {}
+        for key, entity_id in numeric.items():
+            # every configured sensor and field, so one without statistics shows under `missing`
+            for field in ("mean", "min", "max"):
+                series[f"{key}_{field}"] = (stats.get(entity_id) or {}).get(field) or {}
+        out["stats"] = house_data.pack(series, int(start.timestamp()), int(now.timestamp()), step=300, digits=2)
+    except Exception as err:  # noqa: BLE001 - the diagnostics come anyway
+        _LOGGER.debug("ESS Manager: heat pump per 5 minutes not read for the diagnostics: %s", err)
+        errors["stats"] = f"{type(err).__name__}: {err}"
+    switches = {"return_setpoint": conf.get(CONF_FLOOR_SETPOINT_ENTITY), "demand": conf.get(CONF_FLOOR_DEMAND_ENTITY),
+                "thermostat_helper": conf.get(CONF_FLOOR_HELPER_ENTITY)}
+    try:
+        qube = coordinator._qube_entities(conf.get(CONF_FLOOR_QUBE_DEVICE)) if conf.get(CONF_FLOOR_QUBE_DEVICE) else {}
+    except Exception:  # noqa: BLE001
+        qube = {}
+    switches["qube_status"] = qube.get(QUBE_STATUS_KEY)
+    switches["valve"] = qube.get(QUBE_VALVE_KEY)
+    switches = {k: v for k, v in switches.items() if v}
+    out["entities"].update(switches)
+    try:
+        lists = await async_fetch_state_lists(hass, list(switches.values()), start, now)
+        out["states"] = {key: [[ts, st] for ts, st in (lists.get(entity_id) or [])] for key, entity_id in switches.items()}
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("ESS Manager: heat pump switches not read for the diagnostics: %s", err)
+        errors["states"] = f"{type(err).__name__}: {err}"
     return out
