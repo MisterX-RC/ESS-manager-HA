@@ -66,12 +66,10 @@ async def test_house_data_in_the_diagnostics(hass, monkeypatch):
 
     entry, now = await _setup(hass, monkeypatch, five)
     coordinator = hass.data["ess_manager"][entry.entry_id]["coordinator"]
-    if not coordinator._hp_house_data:
-        # the fit waits for yesterday's last hour shortly after midnight - read again
-        await coordinator._async_hp_thermal({**entry.data, **entry.options}, dt_util.now().date(), dt_util.DEFAULT_TIME_ZONE)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     house = diag["house_data"]
     assert house["errors"] == {} and house["indoor_entity"] == "sensor.indoor"
+    assert house["source"] == ("last_fit" if coordinator._hp_house_data else "read_now")
     hourly = house["hourly"]
     assert hourly["step"] == 3600 and hourly["n"] in (60 * 24 - 1, 60 * 24, 60 * 24 + 1)  # DST
     series = hourly["series"]
@@ -92,13 +90,24 @@ async def test_house_data_part_that_cant_be_read(hass, monkeypatch):
         raise RuntimeError("no short-term statistics")
 
     entry, now = await _setup(hass, monkeypatch, broken)
-    coordinator = hass.data["ess_manager"][entry.entry_id]["coordinator"]
-    if not coordinator._hp_house_data:
-        await coordinator._async_hp_thermal({**entry.data, **entry.options}, dt_util.now().date(), dt_util.DEFAULT_TIME_ZONE)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     house = diag["house_data"]
     assert "no short-term statistics" in house["errors"]["indoor_5min"]
     assert house["hourly"]["series"]["indoor"] and house["indoor_hourly"]["series"]["mean"]
+
+
+async def test_house_data_after_a_restart_without_fit(hass, monkeypatch):
+    """The day's house fit came from the store (no fit since the start): the
+    series are read for the diagnostics, nothing is learned."""
+    entry, now = await _setup(hass, monkeypatch)
+    coordinator = hass.data["ess_manager"][entry.entry_id]["coordinator"]
+    coordinator._hp_house_data = None
+    day_before = coordinator.hp.thermal_day
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    house = diag["house_data"]
+    assert house["source"] == "read_now" and house["errors"] == {}
+    assert house["hourly"]["series"]["indoor"][-1] == 21.0 and house["hourly"]["series"]["wanted"]
+    assert coordinator._hp_house_data is None and coordinator.hp.thermal_day == day_before
 
 
 async def test_no_house_data_without_heat_pump(hass):

@@ -12,6 +12,17 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.68] - 2026-11-29
+
+### Fixed
+- **The house's own data was missing from the diagnostics after a
+  restart.** It came from the house model's daily fit, and after a restart
+  that day's fit comes from the store - so `house_data` only appeared after
+  the next midnight. When there's no fit since the start the series are now
+  read for the diagnostics the same way the fit reads them (`source`
+  `read_now`; `last_fit` otherwise), without learning anything. The reading
+  of the series is now one part shared by the fit and the diagnostics.
+
 ## [2026.11.67] - 2026-11-29
 
 ### Added

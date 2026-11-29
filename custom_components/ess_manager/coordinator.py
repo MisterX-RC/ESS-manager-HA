@@ -1759,17 +1759,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             heatpump.step_hourly_means(temps, int(start.timestamp()), int(now.timestamp()) // 3600 * 3600), now.timestamp()
         )
 
-    async def _async_hp_thermal(self, conf: dict[str, Any], today: date, tz) -> None:
-        """The house's cooling rate (heatpump.fit_thermal) from the last
-        THERMAL_DAYS of the indoor temperature (its statistics, or what was
-        recorded of the thermostat's), once a day. Needs the heat pump's own
-        metering (the hours it didn't heat)."""
+    async def _async_hp_inputs(self, conf: dict[str, Any], today: date, tz) -> Optional[dict[str, Any]]:
+        """The hourly series the house is learned from (as of 2026.11.67 apart
+        from the fits, for the diagnostics too): the last THERMAL_DAYS up to
+        `today`'s midnight from the recorder's statistics (the indoor
+        temperature from what was recorded of the thermostat's when it has
+        none). None without an indoor temperature or the heat pump's own
+        metering. Reads only - nothing is learned or kept here."""
         indoor_id, from_stats = self._hp_indoor_source(conf)
         heat, cool = hp_energy_entities(conf)
         if not indoor_id or not (heat or cool):
-            self.hp.thermal = None
-            self.hp.indoor_days = {}
-            return
+            return None
         start = datetime.combine(today - timedelta(days=heatpump.THERMAL_DAYS), datetime.min.time(), tzinfo=tz)
         end = datetime.combine(today, datetime.min.time(), tzinfo=tz)
         solar_ids = list((self._energy_dashboard_sources or {}).get("solar", []))
@@ -1795,7 +1795,98 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not from_stats:
             means[indoor_id] = {h: v for h, v in self.hp.indoor_series().items() if start.timestamp() <= h < end.timestamp()}
         deltas = {k: heatpump.hourly_deltas(v) for k, v in sums.items()}
-        energy = heatpump.add_series(*[deltas.get(e, {}) for e in [*heat, *cool]])
+        return {
+            "indoor_id": indoor_id, "from_stats": from_stats, "heat": heat, "cool": cool, "start": start, "end": end,
+            "solar_ids": solar_ids, "th_id": th_id, "el_tot_id": el_tot_id, "src": src, "ev_id": ev_id, "sums": sums,
+            "cop_id": cop_id, "outdoor_id": conf.get(CONF_HP_OUTDOOR_ENTITY), "means": means, "deltas": deltas,
+            "energy": heatpump.add_series(*[deltas.get(e, {}) for e in [*heat, *cool]]),
+            "sun": heatpump.add_series(*[deltas.get(e, {}) for e in solar_ids]) if solar_ids else None,
+            "wind": self._hp_wind_hourly(conf, means),
+        }
+
+    async def _async_hp_hourly_inputs(self, inp: dict[str, Any]) -> dict[str, Any]:
+        """The hourly model's own series on top of _async_hp_inputs: heating
+        and cooling apart, the COP sensor's hourly minimum, the heat into the
+        house and the household's own electricity."""
+        deltas, heat, cool = inp["deltas"], inp["heat"], inp["cool"]
+        cop_id, th_id, el_tot_id, src, sums = inp["cop_id"], inp["th_id"], inp["el_tot_id"], inp["src"], inp["sums"]
+        heat_only = heatpump.add_series(*[deltas.get(e, {}) for e in heat]) if heat else {}
+        # the COP sensor's hourly minimum: only hours it ran throughout count (2026.10.38)
+        cop_min = None
+        if cop_id:
+            try:
+                cop_min = (await async_fetch_hourly_means(self.hass, [cop_id], inp["start"], inp["end"], field="min")).get(cop_id) or {}
+            except Exception as err:  # noqa: BLE001 - no minimum: the COP fit as before
+                _LOGGER.debug("ESS Manager: COP minimum not read: %s", err)
+        cool_only = heatpump.add_series(*[deltas.get(e, {}) for e in cool]) if cool else None
+        # the heat that went into the house per hour (as of 2026.11.10): the
+        # heat meter's heat by the heating's share of the electricity
+        heat_th = None
+        if th_id and deltas.get(th_id):
+            heat_th = heatpump_house.heating_heat(deltas[th_id], heat_only, deltas.get(el_tot_id) if el_tot_id else None)
+        gains = None
+        if src.get("import"):
+            gains = {}
+            hp_el = heatpump.add_series(*[deltas.get(e, {}) for e in [*heat, *cool]])
+            ev_id = inp["ev_id"]
+            ev_el = deltas.get(ev_id, {}) if ev_id else {}
+            for h in hp_el:
+                used = _week_sample(sums, src.get("import", []), src.get("export", []), inp["solar_ids"],
+                                    src.get("battery_charge", []), src.get("battery_discharge", []), h)
+                if used is not None:
+                    gains[h] = round(max(used - hp_el.get(h, 0.0) - (ev_el.get(h) or 0.0), 0.0), 3)
+            if not gains:
+                gains = None
+        return {"heat_only": heat_only, "cop_min": cop_min, "cool_only": cool_only, "heat_th": heat_th, "gains": gains}
+
+    def _hp_house_view(self, inp: dict[str, Any], hourly: Optional[dict[str, Any]], today: date) -> dict[str, Any]:
+        """What the house is learned from, as read (2026.11.67, for the
+        diagnostics): the series by name, with the thermostat's and floor
+        control's hours from the store."""
+        means, cop_id = inp["means"], inp["cop_id"]
+        series: dict[str, Any] = {
+            "indoor": means.get(inp["indoor_id"]) or {}, "outdoor": means.get(inp["outdoor_id"]) or {},
+            "hp_el": inp["energy"], "sun": inp["sun"], "wind": inp["wind"], "cop": means.get(cop_id) if cop_id else None,
+        }
+        if hourly is not None:
+            series.update({
+                "heat_el": hourly["heat_only"], "cool_el": hourly["cool_only"], "heat_th": hourly["heat_th"],
+                "gains": hourly["gains"], "cop_min": hourly["cop_min"],
+                "wanted": self.hp.thermostat_series("sp") or None, "thermostat_on_s": self.hp.thermostat_series("on") or None,
+                "ess_s": self.hp.thermostat_series("ess") or None,
+                "ess_min_kw": self.hp.thermostat_series("ess_min") or None,
+            })
+        return {"start": int(inp["start"].timestamp()), "end": int(inp["end"].timestamp()), "day": today.isoformat(),
+                "indoor_id": inp["indoor_id"], "indoor_from_stats": inp["from_stats"], "series": series}
+
+    async def async_house_data(self) -> Optional[dict[str, Any]]:
+        """The house's data for the diagnostics (2026.11.67): as the last fit
+        read it, or - none since the start (the fit runs once a day and the
+        day's fit comes from the store) - read now, without learning."""
+        if self._hp_house_data:
+            return self._hp_house_data
+        conf = {**self.entry.data, **self.entry.options}
+        if not conf.get(CONF_HP_ENABLED):
+            return None
+        now = dt_util.now()
+        inp = await self._async_hp_inputs(conf, now.date(), now.tzinfo)
+        if inp is None:
+            return None
+        hourly = await self._async_hp_hourly_inputs(inp) if conf.get(CONF_HP_HOURLY_ENABLED) else None
+        return self._hp_house_view(inp, hourly, now.date())
+
+    async def _async_hp_thermal(self, conf: dict[str, Any], today: date, tz) -> None:
+        """The house's cooling rate (heatpump.fit_thermal) from the last
+        THERMAL_DAYS of the indoor temperature (its statistics, or what was
+        recorded of the thermostat's), once a day. Needs the heat pump's own
+        metering (the hours it didn't heat)."""
+        inp = await self._async_hp_inputs(conf, today, tz)
+        if inp is None:
+            self.hp.thermal = None
+            self.hp.indoor_days = {}
+            return
+        indoor_id, means, energy, end = inp["indoor_id"], inp["means"], inp["energy"], inp["end"]
+        cop_id, outdoor_id = inp["cop_id"], inp["outdoor_id"]
         # (as of 2026.11.43) yesterday's last hour: the recorder writes an hour's
         # statistics a few seconds after the hour, the first cycle after midnight
         # can come before that - then all of yesterday fell out of the house
@@ -1803,24 +1894,15 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # night. Wait for it, retried every few minutes; past LAST_HOUR_WAIT_S
         # after midnight (a sensor that stopped) fitted without it, as before.
         last_h = int(end.timestamp()) - 3600
-        outdoor_id = conf.get(CONF_HP_OUTDOOR_ENTITY)
         if (last_h not in energy or (outdoor_id and last_h not in (means.get(outdoor_id) or {}))) \
                 and dt_util.utcnow().timestamp() - end.timestamp() < LAST_HOUR_WAIT_S:
             self._hp_thermal_tried_at = dt_util.utcnow().timestamp() - 3600 + LAST_HOUR_RETRY_S
             _LOGGER.debug("ESS Manager (%s): yesterday's last hour not in the statistics yet - house model waits",
                           self.entry.title)
             return
-        sun = heatpump.add_series(*[deltas.get(e, {}) for e in solar_ids]) if solar_ids else None
-        wind = self._hp_wind_hourly(conf, means)
+        sun, wind = inp["sun"], inp["wind"]
         # (2026.11.67) what the house is learned from, as read - for the diagnostics
-        self._hp_house_data = {
-            "start": int(start.timestamp()), "end": int(end.timestamp()), "day": today.isoformat(),
-            "indoor_id": indoor_id, "indoor_from_stats": from_stats,
-            "series": {
-                "indoor": means.get(indoor_id) or {}, "outdoor": means.get(outdoor_id) or {},
-                "hp_el": energy, "sun": sun, "wind": wind, "cop": means.get(cop_id) if cop_id else None,
-            },
-        }
+        self._hp_house_data = self._hp_house_view(inp, None, today)
         # the usual indoor temperature per hour comes from these days
         self.hp.indoor_days = heatpump.indoor_hours(means.get(indoor_id) or {}, tz)
         self.hp.thermal = heatpump.fit_thermal(
@@ -1837,32 +1919,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not conf.get(CONF_HP_HOURLY_ENABLED):
             self.hp.house = None
             return
-        heat_only = heatpump.add_series(*[deltas.get(e, {}) for e in heat]) if heat else {}
-        # the COP sensor's hourly minimum: only hours it ran throughout count (2026.10.38)
-        cop_min = None
-        if cop_id:
-            try:
-                cop_min = (await async_fetch_hourly_means(self.hass, [cop_id], start, end, field="min")).get(cop_id) or {}
-            except Exception as err:  # noqa: BLE001 - no minimum: the COP fit as before
-                _LOGGER.debug("ESS Manager: COP minimum not read: %s", err)
-        cool_only = heatpump.add_series(*[deltas.get(e, {}) for e in cool]) if cool else None
-        # the heat that went into the house per hour (as of 2026.11.10): the
-        # heat meter's heat by the heating's share of the electricity
-        heat_th = None
-        if th_id and deltas.get(th_id):
-            heat_th = heatpump_house.heating_heat(deltas[th_id], heat_only, deltas.get(el_tot_id) if el_tot_id else None)
-        gains = None
-        if src.get("import"):
-            gains = {}
-            hp_el = heatpump.add_series(*[deltas.get(e, {}) for e in [*heat, *cool]])
-            ev_el = deltas.get(ev_id, {}) if ev_id else {}
-            for h in hp_el:
-                used = _week_sample(sums, src.get("import", []), src.get("export", []), solar_ids,
-                                                   src.get("battery_charge", []), src.get("battery_discharge", []), h)
-                if used is not None:
-                    gains[h] = round(max(used - hp_el.get(h, 0.0) - (ev_el.get(h) or 0.0), 0.0), 3)
-            if not gains:
-                gains = None
+        hourly = await self._async_hp_hourly_inputs(inp)
+        heat_only, cop_min, cool_only = hourly["heat_only"], hourly["cop_min"], hourly["cool_only"]
+        heat_th, gains = hourly["heat_th"], hourly["gains"]
         model = self.hp.model
         profile = (heatpump.indoor_profile(self.hp.indoor_days, heatpump.heating_dates(model, self.hp.journal))
                    if model and self.hp.indoor_days else None)
@@ -1876,11 +1935,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ess_s = self.hp.thermostat_series("ess") or None
             if ess_s:
                 await self._async_hp_ess_min_backfill(sp_hours or {}, means.get(conf.get(CONF_HP_OUTDOOR_ENTITY)) or {}, tz)
-        self._hp_house_data["series"].update({
-            "heat_el": heat_only, "cool_el": cool_only, "heat_th": heat_th, "gains": gains, "cop_min": cop_min,
-            "wanted": sp_hours, "thermostat_on_s": on_s, "ess_s": ess_s,
-            "ess_min_kw": self.hp.thermostat_series("ess_min") or None,
-        })
+        self._hp_house_data = self._hp_house_view(inp, hourly, today)
         learned = await self.hass.async_add_executor_job(
             heatpump_house.learn,
             means.get(indoor_id) or {}, means.get(conf.get(CONF_HP_OUTDOOR_ENTITY)) or {}, heat_only, wind, sun,

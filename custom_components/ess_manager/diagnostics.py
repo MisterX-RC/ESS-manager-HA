@@ -209,12 +209,21 @@ async def _async_house_data(hass: HomeAssistant, coordinator: Any) -> dict[str, 
     now, the room temperature per 5 minutes of the last days (as long as the
     recorder keeps them) and all of floor control's hour records. Read only
     when the diagnostics are downloaded; a part that can't be read says why
-    (`errors`) and the rest comes anyway. None without the house model's
-    data (no heat pump, or not learned since the start)."""
-    data = getattr(coordinator, "_hp_house_data", None)
+    (`errors`) and the rest comes anyway. When the house wasn't learned
+    since the start (the day's fit comes from the store) the series are
+    read now, the same way (`source` read_now). None without a heat pump
+    with an indoor temperature and its own metering."""
+    errors: dict[str, str] = {}
+    try:
+        learned = bool(getattr(coordinator, "_hp_house_data", None))
+        data = await coordinator.async_house_data()
+    except Exception as err:  # noqa: BLE001 - the diagnostics come anyway
+        _LOGGER.debug("ESS Manager: the house's data not read for the diagnostics: %s", err)
+        return {"errors": {"read": f"{type(err).__name__}: {err}"}}
     if not data:
         return None
-    out: dict[str, Any] = {"learned_day": data.get("day"), "indoor_entity": data.get("indoor_id"), "errors": {}}
+    out: dict[str, Any] = {"learned_day": data.get("day"), "source": "last_fit" if learned else "read_now",
+                           "indoor_entity": data.get("indoor_id"), "errors": errors}
     try:
         out["hourly"] = house_data.pack(data.get("series") or {}, data["start"], data["end"])
     except Exception as err:  # noqa: BLE001 - the diagnostics come anyway

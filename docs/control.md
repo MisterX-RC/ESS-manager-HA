@@ -331,8 +331,9 @@ attach to an issue instead of copying YAML out of Developer tools:
   the recorder keeps them (`indoor_5min`) and every hour record of floor
   control (`floor`). Read from the recorder only when you download the
   diagnostics; a part that can't be read is named under `errors` with the
-  reason. Missing until the house model has been learned once after a
-  start.
+  reason. The series are those of the house model's last fit, or - no fit
+  since a restart - read the same way when you download (`source`
+  `last_fit` / `read_now`).
 
 ESS Manager stores no passwords or tokens, so nothing is blanked out; the
 file does contain your energy data and entity names - share it with whom
