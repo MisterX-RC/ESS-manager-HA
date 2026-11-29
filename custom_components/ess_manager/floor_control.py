@@ -96,9 +96,12 @@ MIN_FLOOR_COMFORT_BAND = 2.0
 MIN_FLOOR_COMFORT_HARD = 2.5
 DEBT_CAP_H = 2.0             # heat owed / ahead at most this many hours of maximum power
 # (as of 2026.11.70) a run starts once the heat owed is worth this many minimum
-# runs - more than half a run: fewer, longer runs (the minimum run time stays a
-# minimum, the run goes on until the owed heat is in)
-START_DEBT_RUNS = 1.5
+# runs (the minimum run time stays a minimum, the run goes on until the owed
+# heat is in). 1.5 in 2026.11.70 gave runs of 1-2 hours: the floor took a lot
+# at once and cooled down far before the next one; 1.0 (2026.11.71, Timo) gives
+# runs of about 45-60 minutes and a steadier floor, played on measured data
+# with the same comfort (a few more starts, none by the heat pump itself)
+START_DEBT_RUNS = 1.0
 RECORD_HOURS = 21 * 24
 DEFAULT_P_MIN = 1.0          # kW, until learned
 DEFAULT_COP = 3.5

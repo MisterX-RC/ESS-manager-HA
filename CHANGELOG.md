@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.71] - 2026-11-29
+
+### Changed
+- **Floor control's runs about 45-60 minutes instead of 1-2 hours:** a run
+  starts once the heat owed is worth one minimum run (2026.11.70: one and a
+  half). The long runs put a lot of heat into the floor at once; the room
+  went on warming afterwards and the floor cooled down far before the next
+  run. Played on two weeks of measured data: the same or slightly better
+  comfort and a floor that stays steadier, for about two more starts a day
+  (none by the heat pump itself). The 45 minutes on stay a minimum: a run
+  goes on as long as heat is owed.
+
 ## [2026.11.70] - 2026-11-29
 
 ### Changed

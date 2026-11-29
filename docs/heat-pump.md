@@ -347,8 +347,8 @@ the sun warms the house later on - and that heat becomes
   for a floor whose pipes take less, like PVC. That also goes for the old
   setpoint it hands back when it stops;
 - **heat demand** on/off: on once the heat owed (planned minus delivered)
-  is worth one and a half minimum runs, off once it's in - so fewer, longer
-  runs; at least 45 minutes on and 20 off for the compressor (minimums: a
+  is worth one minimum run, off once it's in - runs of about 45-60 minutes
+  that keep the floor's temperature steady; at least 45 minutes on and 20 off for the compressor (minimums: a
   run goes on as long as heat is owed), and always on more than 1 °C too
   cold / off more than 1 °C too warm (1.5 °C: even within those times).
   While the measured floor is below its minimum (below), off only from 2 °C

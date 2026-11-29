@@ -4544,9 +4544,9 @@ for k in range(1, 70):   # a minute apart, 2 kW planned, nothing delivered
     _r = fcm.control_step(_st, _t + 60 * k, 2.0, 0.0, 20.0, 20.5, 1.5, 4.0)
     _ons.append(_r["on"])
 _first_on = _ons.index(True) + 1 if True in _ons else None
-# (2026.11.70) once START_DEBT_RUNS minimum runs are owed: 1.5 x 1.5 kW x 45 min = 1.69 kWh, 51 minutes at 2 kW
+# (2026.11.71) once START_DEBT_RUNS minimum runs are owed: 1.0 x 1.5 kW x 45 min = 1.13 kWh, 34 minutes at 2 kW
 check("floor: starts once enough heat is owed (and the minimum off time - here the first start)",
-      _first_on is not None and 50 <= _first_on <= 53 and _r["reason"] in ("heat_owed", "running"))
+      _first_on is not None and 33 <= _first_on <= 36 and _r["reason"] in ("heat_owed", "running"))
 _t_on = _st["since"]
 _r = fcm.control_step(_st, _t_on + 60, 0.0, 5.0, 20.6, 20.5, 1.5, 4.0)
 check("floor: delivered more than owed, but the minimum run time holds it on", _r["on"])
