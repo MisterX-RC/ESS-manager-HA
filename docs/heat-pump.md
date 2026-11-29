@@ -359,7 +359,8 @@ the sun warms the house later on - and that heat becomes
 
  **The floor and the room.** Floor control's model has
 two temperatures - the floor (the screed with the water in it) and the room
-- and learns once a day, from the house's hours of the last 60 days, how
+- and learns once a day (and right after a restart when it has no model of
+today yet), from the house's hours of the last 60 days, how
 much heat the house loses to the outdoor temperature, how fast heat moves
 from the floor into the room, what the sun adds (through the windows, coming
 in a little late) and what the house gains of its own. Each 24-hour stretch

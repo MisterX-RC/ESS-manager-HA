@@ -105,7 +105,7 @@ async def _floor_a(hass, freezer, ret="27.4", extra=None):
     co.floor.model = dict(A_MODEL)
     co.hp.plan_heat = lambda *a, **k: {"temps": [20.8] * 25, "q_el": [1.0] * 24, "q_th": [3.26] * 24}
     # (2026.11.70) the floor-and-room model fits and plans 3.26 kW an hour
-    co.floor.rc = {"ok": True, "params": dict(zip(house_rc.NAMES, house_rc.START))}
+    co.floor.rc = {"ok": True, "params": dict(zip(house_rc.NAMES, house_rc.START)), "day": dt_util.now().date().isoformat()}
     co._floor_rc_plan = lambda *a, **k: {"q": [3.26] * 30, "temps": [20.8] * 30}
     co.floor_mode = "full"
     return co, calls
@@ -390,3 +390,41 @@ async def test_floor_plans_with_the_floor_room_model_and_steps_back_on_a_bad_out
     fl = co.data["heat_pump"]["floor"]
     assert fl["stage"] == "setpoint" and "comfort" in fl["waiting"] and fl["rc"]["fallback_until"]
     assert any(c[1] == "turn_off" and c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
+
+
+async def test_floor_room_model_learned_right_after_a_restart(hass, freezer, monkeypatch):
+    """2026.11.70: after a restart the day's house fit comes from the store - the
+    floor-and-room model is then learned on its own, not only after midnight;
+    once a day (an hour between tries), and without a heat meter it says so."""
+    co, _ = await _floor_a(hass, freezer)
+    today = dt_util.now().date().isoformat()
+    co.hp.thermal_day = today                      # as restored from the store
+    co.floor.rc = {}
+    fits = []
+
+    def fake_fit(*args):
+        fits.append(args)
+        return {"ok": True, "params": dict(zip(house_rc.NAMES, house_rc.START)), "n": 120, "check": {"mae_6h_c": 0.07}}
+
+    monkeypatch.setattr(house_rc, "fit", fake_fit)
+    orig = co._async_hp_hourly_inputs
+
+    async def with_heat(inp):
+        out = await orig(inp)
+        return {**out, "heat_th": {1: 1.0}}
+
+    monkeypatch.setattr(co, "_async_hp_hourly_inputs", with_heat)
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert len(fits) == 1 and co.floor.rc["ok"] and co.floor.rc["day"] == today
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    assert len(fits) == 1                          # learned for today: not again
+
+    # no heat meter: not fitted, the reason kept (tried again after an hour)
+    co.floor.rc = {}
+    monkeypatch.setattr(co, "_async_hp_hourly_inputs", orig)
+    freezer.tick(timedelta(minutes=61))
+    await co.async_refresh()
+    assert co.floor.rc["reason"] == "no_heat_meter" and not co.floor.rc["ok"] and len(fits) == 1

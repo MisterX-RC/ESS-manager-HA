@@ -514,6 +514,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._hp_wind_fill_hour: Optional[int] = None
         self._hp_wind_tried_at = 0.0
         self._hp_thermal_tried_at = 0.0
+        self._floor_rc_tried_at = 0.0
         self._hp_demand_day: Optional[str] = None
         # (2026.11.28) what the last read of the thermostat's history found - for the diagnostics
         self._thermo_read: Optional[dict[str, Any]] = None
@@ -1876,6 +1877,35 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hourly = await self._async_hp_hourly_inputs(inp) if conf.get(CONF_HP_HOURLY_ENABLED) else None
         return self._hp_house_view(inp, hourly, now.date())
 
+    async def _async_floor_rc_fit(self, conf: dict[str, Any], inp: dict[str, Any], hourly: dict[str, Any],
+                                  today: date) -> None:
+        """Floor control's model of the floor and the room (house_rc.fit, as of
+        2026.11.70) from the house's hours - with the daily house fit, and on its
+        own when it's missing or from another day (after a restart the day's
+        house fit comes from the store). Needs the heat into the house (a heat
+        meter); without floor control nothing."""
+        if not self.floor_configured(conf):
+            self.floor.rc = {}
+            return
+        heat_th = hourly.get("heat_th")
+        if not heat_th:
+            self.floor.rc = {"ok": False, "reason": "no_heat_meter", "day": today.isoformat()}
+            return
+        means = inp["means"]
+        try:
+            rc_fit = await self.hass.async_add_executor_job(
+                house_rc.fit, means.get(inp["indoor_id"]) or {}, means.get(inp["outdoor_id"]) or {}, heat_th, inp["sun"],
+                hourly.get("cool_only"), int(inp["end"].timestamp()), house_rc.params_of(self.floor.rc),
+            )
+        except Exception as err:  # noqa: BLE001 - floor control waits for the model
+            _LOGGER.warning("ESS Manager (%s): floor and room model not fitted: %s: %s",
+                            self.entry.title, type(err).__name__, err)
+            return
+        self.floor.rc = {**rc_fit, "day": today.isoformat()}
+        _LOGGER.info("ESS Manager (%s): floor and room model %s - %s stretches, check %s",
+                     self.entry.title, "fits" if rc_fit.get("ok") else f"not used ({rc_fit.get('reason')})",
+                     rc_fit.get("n"), rc_fit.get("check"))
+
     async def _async_hp_thermal(self, conf: dict[str, Any], today: date, tz) -> None:
         """The house's cooling rate (heatpump.fit_thermal) from the last
         THERMAL_DAYS of the indoor temperature (its statistics, or what was
@@ -1923,23 +1953,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hourly = await self._async_hp_hourly_inputs(inp)
         heat_only, cop_min, cool_only = hourly["heat_only"], hourly["cop_min"], hourly["cool_only"]
         heat_th, gains = hourly["heat_th"], hourly["gains"]
-        # (as of 2026.11.70) floor control's own model: the floor and the room, from
-        # the same hours (needs the heat into the house - a heat meter)
-        if self.floor_configured(conf) and heat_th:
-            try:
-                rc_fit = await self.hass.async_add_executor_job(
-                    house_rc.fit, means.get(indoor_id) or {}, means.get(outdoor_id) or {}, heat_th, sun, cool_only,
-                    int(end.timestamp()), house_rc.params_of(self.floor.rc),
-                )
-                self.floor.rc = {**rc_fit, "day": today.isoformat()}
-                _LOGGER.info("ESS Manager (%s): floor and room model %s - %s stretches, check %s",
-                             self.entry.title, "fits" if rc_fit.get("ok") else f"not used ({rc_fit.get('reason')})",
-                             rc_fit.get("n"), rc_fit.get("check"))
-            except Exception as err:  # noqa: BLE001 - floor control waits for the model
-                _LOGGER.warning("ESS Manager (%s): floor and room model not fitted: %s: %s",
-                                self.entry.title, type(err).__name__, err)
-        elif not self.floor_configured(conf):
-            self.floor.rc = {}
+        # (as of 2026.11.70) floor control's own model: the floor and the room, from the same hours
+        await self._async_floor_rc_fit(conf, inp, hourly, today)
         model = self.hp.model
         profile = (heatpump.indoor_profile(self.hp.indoor_days, heatpump.heating_dates(model, self.hp.journal))
                    if model and self.hp.indoor_days else None)
@@ -2680,6 +2695,18 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._async_hp_thermal(conf, today, tz)
             except Exception as err:  # noqa: BLE001 - as above
                 _LOGGER.debug("ESS Manager: house cooling not learned: %s", err)
+        elif (conf.get(CONF_HP_HOURLY_ENABLED) and self.floor_configured(conf)
+              and self.floor.rc.get("day") != today.isoformat()
+              and (now.timestamp() - self._floor_rc_tried_at) > 3600):
+            # (as of 2026.11.70) the day's house fit came from the store (a restart):
+            # floor control's model learned on its own - not waiting for midnight
+            self._floor_rc_tried_at = now.timestamp()
+            try:
+                inp = await self._async_hp_inputs(conf, today, tz)
+                if inp is not None:
+                    await self._async_floor_rc_fit(conf, inp, await self._async_hp_hourly_inputs(inp), today)
+            except Exception as err:  # noqa: BLE001 - as above
+                _LOGGER.debug("ESS Manager: floor and room model not learned: %s", err)
         # today's live readings
         day_start = dt_util.start_of_local_day(now)
         sun_today = sum(v or 0.0 for v in forecasting.build_solar_forecast(merged_solar_points, day_start, 24))

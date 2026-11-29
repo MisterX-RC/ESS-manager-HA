@@ -26,7 +26,10 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
   setback spread out to the morning. Every minute it follows the house,
   nudged to the measured room. It needs a heat meter. Full is allowed once
   this model passes its check; the hour-by-hour house model's self-check no
-  longer decides it. Played on two months of measured data of a floor-heated
+  longer decides it. It's learned with the daily house fit, and on its own
+  right after a restart or an update when it's missing or from another day
+  (the day's house fit then comes from the store) - so not only after
+  midnight. Played on two months of measured data of a floor-heated
   house: twice as many day hours within ±0.2 °C of the wanted temperature as
   with the thermostat, the same energy.
 - **Its own correction:** the room's mean error over the day's hours while it
