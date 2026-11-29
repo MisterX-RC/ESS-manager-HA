@@ -32,7 +32,9 @@ around the same prices.
 - **Heat pump** - a model of what the heat pump uses per day and per hour
   (from the weather, the sun and the wind), a learned thermostat, steering
   of the day / night temperature and buffering heat at cheap moments, and
-  floor heating control (return setpoint) for a Qube heat pump.
+  floor heating control for a Qube heat pump: its own model of the floor
+  and the room plans the heat ahead (sun included) and sets the return
+  setpoint and heat demand.
 - **Insight** - a forecast check (how good the usage and solar forecasts
   were, with a Safety buffer advice), what the battery saved against the
   same house without one, problem notices and diagnostics. When the price

@@ -184,6 +184,7 @@ from .const import (
 )
 from .controller import ControlSettings, EssController
 from .energy_source import async_get_energy_prefs
+from . import house_rc
 from .statistics_source import async_fetch_hourly_means, async_fetch_state_changes, async_fetch_hourly_sums, async_last_recorded_state
 from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_numeric_states, recorder_keep_days
 from .usage_forecast import (
@@ -1922,6 +1923,23 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hourly = await self._async_hp_hourly_inputs(inp)
         heat_only, cop_min, cool_only = hourly["heat_only"], hourly["cop_min"], hourly["cool_only"]
         heat_th, gains = hourly["heat_th"], hourly["gains"]
+        # (as of 2026.11.70) floor control's own model: the floor and the room, from
+        # the same hours (needs the heat into the house - a heat meter)
+        if self.floor_configured(conf) and heat_th:
+            try:
+                rc_fit = await self.hass.async_add_executor_job(
+                    house_rc.fit, means.get(indoor_id) or {}, means.get(outdoor_id) or {}, heat_th, sun, cool_only,
+                    int(end.timestamp()), house_rc.params_of(self.floor.rc),
+                )
+                self.floor.rc = {**rc_fit, "day": today.isoformat()}
+                _LOGGER.info("ESS Manager (%s): floor and room model %s - %s stretches, check %s",
+                             self.entry.title, "fits" if rc_fit.get("ok") else f"not used ({rc_fit.get('reason')})",
+                             rc_fit.get("n"), rc_fit.get("check"))
+            except Exception as err:  # noqa: BLE001 - floor control waits for the model
+                _LOGGER.warning("ESS Manager (%s): floor and room model not fitted: %s: %s",
+                                self.entry.title, type(err).__name__, err)
+        elif not self.floor_configured(conf):
+            self.floor.rc = {}
         model = self.hp.model
         profile = (heatpump.indoor_profile(self.hp.indoor_days, heatpump.heating_dates(model, self.hp.journal))
                    if model and self.hp.indoor_days else None)
@@ -2178,14 +2196,19 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Only below the heating limit."""
         t = self.floor_min_effective()
         model = self.floor.model or {}
-        if t is None or not self.floor_configured(conf) or self.floor_cooling(conf):
+        # (as of 2026.11.70, Timo) only with a floor sensor: the minimum is the
+        # measured floor; the planned one (the water's temperature) is gone
+        if t is None or not conf.get(CONF_FLOOR_SLAB_ENTITY) or not self.floor_configured(conf) or self.floor_cooling(conf):
             return None
         t_slab = self._temp_state(conf.get(CONF_FLOOR_SLAB_ENTITY))
+        if t_slab is None:
+            # the sensor gives no value now: the room alone, as without one
+            return None
         active = fc.active_model(model, t_slab)
         k = self._floor_min_k(conf, model, active)
         if not active.get("ok") or not k:
             return None
-        return {"t": t, "k": k, "measured": bool(conf.get(CONF_FLOOR_SLAB_ENTITY)) and t_slab is not None}
+        return {"t": t, "k": k, "measured": True}
 
     @staticmethod
     def _floor_min_k(conf: dict[str, Any], model: dict[str, Any], active: dict[str, Any]) -> Optional[float]:
@@ -2242,6 +2265,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # setpoint_since stays (as of 2026.11.33): a hand-back for a moment (an
         # input missing for a cycle, a restart, the thermostat off) doesn't
         # start the response check over - only floor control set to watch does
+
+    def _floor_rc_plan(self, *args: Any) -> Optional[dict[str, Any]]:
+        """The heat plan of the next hours (house_rc.plan, as of 2026.11.70)."""
+        return house_rc.plan(*args)
 
     def _floor_targets(self, conf: dict[str, Any], hour0: int, setpoint: Optional[float], attribute: dict[str, Any]) -> Optional[list[float]]:
         """The wanted temperature per hour for floor control: the thermostat's
@@ -2326,38 +2353,72 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         model = fc.active_model(learned, readings["t_slab"])
         cop = floor.cop_ratio(self.hp.heat_hist)
         targets = self._floor_targets(conf, hour0, setpoint, attribute)
-        plan = self.hp.plan_heat(hour0, indoor, hourly, targets, cop) if targets else None
+        p_min = model.get("p_min") or fc.DEFAULT_P_MIN
+        p_max = max(model.get("p_max") or p_min * 3, p_min)
+        running = fc.compressor_running(readings["hp_state"], readings["valve"], readings["p_th"])
+        # (as of 2026.11.70) the floor and the room as the model sees them, every
+        # cycle - the heat into the floor is the measured heat while it heats the floor
+        rc_p = house_rc.params_of(floor.rc) if floor.rc.get("ok") else None
+        q_floor = (readings["p_th"] or 0.0) if (demand_on and readings["valve"] != fc.VALVE_HOT_WATER
+                                                 and readings["hp_state"] not in fc.HP_HOT_WATER) else 0.0
+        if rc_p is not None:
+            row0 = hourly[0] if hourly else (None, None, None)
+            floor.rc_state = house_rc.observe(rc_p, floor.rc_state, now_ts - (floor.rc_ts or now_ts), q_floor,
+                                              row0[0], row0[2] if len(row0) > 2 else None, indoor)
+            floor.rc_ts = now_ts
+        else:
+            floor.rc_state, floor.rc_ts = None, None
+        # the heat plan of the next hours (once an hour, or when the target changed):
+        # the room nearest the wanted temperature, with its own correction
+        plan = None
+        if rc_p is not None and targets and floor.rc_state is not None and hourly:
+            n = min(house_rc.PLAN_HOURS, len(hourly))
+            tg = [targets[k] if k < len(targets) else targets[k % len(targets)] for k in range(n)]
+            day_t = max(tg)
+            key = [hour0, [round(t, 2) for t in tg], floor.rc_offset]
+            if not floor.rc_plan or floor.rc_plan.get("key") != key:
+                pl = self._floor_rc_plan(rc_p, floor.rc_state, [r[0] for r in hourly[:n]], [r[2] for r in hourly[:n]],
+                                         [t + floor.rc_offset for t in tg], [t < day_t - 0.05 for t in tg], [0.0] * n, p_max)
+                floor.rc_plan = {**pl, "key": key, "at": now_ts} if pl else None
+            if floor.rc_plan:
+                plan = {"q_th": floor.rc_plan["q"], "temps": [indoor] + floor.rc_plan["temps"]}
         plan_kw = plan["q_th"][0] if plan and plan["q_th"] else None
-        # (as of 2026.11.61) the minimum floor temperature with a floor sensor:
-        # the measured floor watched every cycle - the switching follows the
-        # plan without the minimum and runs while the floor is too cold
+        # (as of 2026.11.70) the minimum floor temperature only with a floor sensor:
+        # the measured floor watched every cycle, heating while it's too cold;
+        # without one floor control steers by the room alone
         t_min = self.floor_min_effective()
         measured = bool(t_min and conf.get(CONF_FLOOR_SLAB_ENTITY) and readings["t_slab"] is not None)
         floor.cold = fc.floor_cold(floor.cold, readings["t_slab"], t_min) if measured else False
-        if measured and plan is not None and self.hp.floor_min is not None:
-            plan_ctl = self.hp.plan_heat(hour0, indoor, hourly, targets, cop, with_min=False)
-            plan_kw = plan_ctl["q_th"][0] if plan_ctl and plan_ctl["q_th"] else plan_kw
         # while the minimum asks for heat the too-warm limit is 2 degC (Timo)
-        if measured:
-            min_band = floor.cold
-        else:
-            min_band = bool(self.hp.floor_min is not None and targets and t_min is not None and t_min > targets[0])
-        house = self.hp.house or {}
-        house_ok = bool((house.get("review") or {}).get("passed")) and bool(house.get("model"))
+        min_band = floor.cold if measured else False
+        # the model may steer once it fits the house (it replaces the old self-check)
+        house_ok = rc_p is not None and plan_kw is not None
         response = fc.response_check(floor.records, floor.setpoint_since)
         inputs_ok = (
             all(readings[k] is not None for k in ("pump", "t_sup", "t_ret", "t_room", "p_th", "sp"))
-            and demand_on is not None and helper_on is not None and plan_kw is not None
+            and demand_on is not None and helper_on is not None and (plan_kw is not None or not house_ok)
         )
         stage, waiting = fc.effective_stage(self.floor_mode, bool(model.get("ok")), response["ok"], house_ok, inputs_ok)
+        # the safety net (as of 2026.11.70): the room far off the wanted for hours
+        # while the plan steers - back to the thermostat for the rest of the day
+        if floor.fallback_until is not None and now_ts >= floor.fallback_until:
+            floor.fallback_until = None
+        floor.bad, tripped = fc.comfort_watch(floor.bad if floor.stage == fc.MODE_FULL else {}, now_ts, indoor, setpoint)
+        if tripped and floor.stage == fc.MODE_FULL and floor.fallback_until is None:
+            floor.fallback_until = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(),
+                                                    tzinfo=now.tzinfo).timestamp()
+            _LOGGER.warning("ESS Manager (%s): floor control - the room stays too %s (%.1f, wanted %.1f): "
+                            "the thermostat switches the heat pump until midnight", self.entry.title,
+                            tripped, indoor, setpoint)
+            floor.bad = {}
+        if stage == fc.MODE_FULL and floor.fallback_until is not None:
+            stage, waiting = fc.MODE_SETPOINT, [*waiting, "comfort"]
         # the thermostat switched off (as of 2026.10.25): no heating wanted -
         # the heat pump goes back to the thermostat (whose helper is off then)
         thermostat = self.hass.states.get(conf.get(CONF_HP_SETPOINT_ENTITY) or "")
         if thermostat is not None and thermostat.state == "off":
             stage, waiting = fc.MODE_WATCH, ["thermostat_off"]
 
-        p_min = model.get("p_min") or fc.DEFAULT_P_MIN
-        p_max = max(model.get("p_max") or p_min * 3, p_min)
         prev = floor.stage
         if stage == fc.MODE_FULL and prev != fc.MODE_FULL:
             # start from what the heat pump does now
@@ -2382,21 +2443,46 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sp_step = _float_or(sp_state.attributes.get("step"), 0.5) if sp_state is not None else 0.5
         t_ref = readings["t_slab"] if model.get("slab") and readings["t_slab"] is not None else indoor
         sp_planned = fc.return_setpoint(model, p_sp, t_ref, lo, hi, sp_step) if t_ref is not None else None
-        # (as of 2026.11.45) never below what keeps the water at the minimum floor temperature
-        sp_min = fc.min_floor_setpoint(model, (self.hp.floor_min or {}).get("t"), sp_step)
-        if sp_min is not None:
-            sp_min = min(max(sp_min, lo), hi)
-            if sp_planned is not None:
-                sp_planned = max(sp_planned, sp_min)
+        sp_min = None
         # a COMFORT_BAND too cold: never below the setpoint the heat pump had before
         if (sp_planned is not None and floor.baseline_sp is not None and indoor is not None and setpoint is not None
                 and setpoint - indoor >= fc.COMFORT_BAND):
             sp_planned = min(max(sp_planned, floor.baseline_sp), hi)
-        # down gently while the compressor runs (as of 2026.11.33): one step
-        # at a time, the next once the return has come near the setpoint
         sp_goal = sp_planned
-        running = fc.compressor_running(readings["hp_state"], readings["valve"], readings["p_th"])
-        sp_planned = fc.step_down(sp_planned, sp_actual, readings["t_ret"], running, sp_step)
+        # (as of 2026.11.70) while the compressor runs the setpoint follows the
+        # return - never below it plus the margin - so the heat pump runs on
+        # until the heat demand ends instead of stopping and starting again;
+        # a stop by itself all the same raises the margin a step
+        short = fc.short_cycle(floor.was_running, running, demand_on, readings["hp_state"], readings["valve"])
+        today = now.date().isoformat()
+        if floor.runs.get("d") != today:
+            floor.runs = {"d": today, "starts": 0, "short": 0}
+        if running and not floor.was_running:
+            floor.runs["starts"] += 1
+        if floor.was_running and not running and readings["valve"] != fc.VALVE_HOT_WATER:
+            if short:
+                floor.runs["short"] += 1
+                _LOGGER.info("ESS Manager (%s): floor control - the heat pump stopped by itself (return %.1f, "
+                             "setpoint %s) - margin above the return now %.1f", self.entry.title,
+                             readings["t_ret"] or 0.0, sp_actual, fc.next_margin(floor.ret_margin, True, sp_step))
+            floor.ret_margin = fc.next_margin(floor.ret_margin, short, sp_step)
+        floor.was_running = running
+        if running and stage in (fc.MODE_SETPOINT, fc.MODE_FULL):
+            sp_planned = fc.follow_return(sp_planned, readings["t_ret"], floor.ret_margin, sp_step, lo, hi)
+        # the target's own correction (as of 2026.11.70): the room's error over
+        # the day's hours while the plan steers, half of it taken off the next day
+        day = floor.rc_day
+        if day.get("d") != today:
+            if day.get("s", 0) >= 6 * 3600:
+                floor.rc_offset = house_rc.next_offset(floor.rc_offset, day["sum"] / day["s"])
+                _LOGGER.info("ESS Manager (%s): floor control - the room was %+.2f degC off on %s: target correction %+.2f",
+                             self.entry.title, day["sum"] / day["s"], day.get("d"), floor.rc_offset)
+            floor.rc_day = day = {"d": today, "sum": 0.0, "s": 0.0, "last": now_ts}
+        if stage == fc.MODE_FULL and indoor is not None and setpoint is not None and 7 <= now.hour < 23:
+            dt_day = min(max(now_ts - (day.get("last") or now_ts), 0.0), 300.0)
+            day["sum"] = day.get("sum", 0.0) + (indoor - setpoint) * dt_day
+            day["s"] = day.get("s", 0.0) + dt_day
+        day["last"] = now_ts
 
         # stage changes
         if stage in (fc.MODE_SETPOINT, fc.MODE_FULL) and prev == fc.MODE_WATCH:
@@ -2412,15 +2498,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         floor.stage = stage
         # (as of 2026.11.35) the hours ESS Manager switches the heat demand itself,
         # for the house model's self-check and forecast
-        # (as of 2026.11.63) with the heat the minimum floor temperature asks now -
-        # the self-check plays the hour as floor control planned it
-        spec = self.hp.floor_min
-        q_min_now = fc.min_floor_heat({"u": spec.get("k")}, spec.get("t"), [targets[0]]) if spec and targets else []
-        self.hp.note_ess(now_ts, stage == fc.MODE_FULL, q_min_now[0] if q_min_now else 0.0)
+        self.hp.note_ess(now_ts, stage == fc.MODE_FULL, 0.0)
 
         # what's sent
         if stage in (fc.MODE_SETPOINT, fc.MODE_FULL) and sp_planned is not None and sp_actual is not None:
             due = now_ts - floor.last_sp_ts >= fc.SP_WRITE_EVERY_S or prev == fc.MODE_WATCH
+            # up straight away while running (the return must not get above it)
+            due = due or (running and sp_planned > sp_actual)
             if abs(sp_planned - sp_actual) >= sp_step / 2 and due:
                 await self._async_floor_setpoint(sp_id, sp_planned)
                 floor.last_sp_ts = now_ts
@@ -2453,6 +2537,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "min_hours": fc.MIN_EMIT_HOURS,
             "response": {**response, "min_hours": response.get("needed", fc.MIN_RESPONSE_HOURS)},
             "house_ok": house_ok,
+            # (as of 2026.11.70) the floor-and-room model floor control steers by
+            "rc": {
+                "ok": bool(floor.rc.get("ok")), "reason": floor.rc.get("reason"), "day": floor.rc.get("day"),
+                "params": floor.rc.get("params"), "check": floor.rc.get("check"), "rmse_24h_c": floor.rc.get("rmse_24h_c"),
+                "n": floor.rc.get("n"), "state": floor.rc_state, "offset_c": floor.rc_offset,
+                "day_error_c": round(floor.rc_day["sum"] / floor.rc_day["s"], 3) if floor.rc_day.get("s") else None,
+                "plan": {k: (floor.rc_plan or {}).get(k) for k in ("q", "temps", "at")} if floor.rc_plan else None,
+                "return_margin_c": floor.ret_margin, "runs_today": dict(floor.runs),
+                "fallback_until": floor.fallback_until, "too_cold_since": floor.bad.get("cold"),
+                "too_warm_since": floor.bad.get("warm"),
+            },
             "cop": cop,
             "now": {
                 "plan_kw": plan_kw, "p_target": step["p_target"], "would_heat": step["on"], "reason": step["reason"],
@@ -2497,7 +2592,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "t_c": t, "limit_c": None, "target_c": None, "too_warm": False, "sp_min": sp_min,
             "active": self.hp.floor_min is not None,
             "sensor": bool(conf.get(CONF_FLOOR_SLAB_ENTITY)),
-            "mode": (("measured" if measured else "planned") if t_eff is not None else ("off_season" if t is not None else None)),
+            # (as of 2026.11.70) only with a floor sensor: "no_sensor" without one
+            "mode": (("measured" if measured else ("no_sensor" if not conf.get(CONF_FLOOR_SLAB_ENTITY) else "sensor_unavailable"))
+                     if t_eff is not None else ("off_season" if t is not None else None)),
             "season": dict(self._floor_min_season),
             "t_slab": t_slab, "floor_cold": self.floor.cold, "k": k,
             "comfort_band_c": fc.MIN_FLOOR_COMFORT_BAND if min_band else fc.COMFORT_BAND,

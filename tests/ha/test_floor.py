@@ -7,6 +7,8 @@ from homeassistant.core import SupportsResponse
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.ess_manager import house_rc
+
 from .conftest import BASE_DATA, base_states, charger_device, record_calls
 from .test_heatpump import HP_DATA
 
@@ -102,6 +104,9 @@ async def _floor_a(hass, freezer, ret="27.4", extra=None):
     co.floor.refit = lambda now_ts: None
     co.floor.model = dict(A_MODEL)
     co.hp.plan_heat = lambda *a, **k: {"temps": [20.8] * 25, "q_el": [1.0] * 24, "q_th": [3.26] * 24}
+    # (2026.11.70) the floor-and-room model fits and plans 3.26 kW an hour
+    co.floor.rc = {"ok": True, "params": dict(zip(house_rc.NAMES, house_rc.START))}
+    co._floor_rc_plan = lambda *a, **k: {"q": [3.26] * 30, "temps": [20.8] * 30}
     co.floor_mode = "full"
     return co, calls
 
@@ -154,33 +159,38 @@ async def test_floor_response_kept_over_a_missing_input_and_a_restart(hass, free
     assert co.floor.setpoint_since > since and co.data["heat_pump"]["floor"]["response"]["n"] == 0
 
 
-async def test_floor_return_setpoint_down_in_steps_while_running(hass, freezer):
-    """Timo (12 Nov): down one step at a time while the compressor runs, the
-    next once the return is within 0.1 of the setpoint; off: straight to it."""
+async def test_floor_return_setpoint_follows_the_return_while_running(hass, freezer):
+    """2026.11.70 (Timo, measured on the Qube): while the compressor runs the
+    return setpoint never goes below the return - the heat pump stopped and
+    started every 25 minutes when it did - up at once as the return rises; a
+    stop by itself with the heat demand on raises the margin a step; off:
+    straight to the planned setpoint."""
     co, calls = await _floor_a(hass, freezer, ret="27.4")
     await co.async_refresh()
     now = co.data["heat_pump"]["floor"]["now"]
     assert now["sp_goal"] == 26.5 and now["compressor_running"] is True
-    assert calls[-1][2]["value"] == 27.0                       # 27.5 -> 27.0, not straight to 26.5
-    # 10 min later the return still at 27.4 (above 27.0 + 0.1): stays
-    for _ in range(10):
-        freezer.tick(timedelta(minutes=1))
-        await co.async_refresh()
-    assert hass.states.get("number.qube_return_sp").state == "27.0" and len(calls) == 1
-    # the return down to 27.1: the next step, once 5 minutes after the last write
-    hass.states.async_set("sensor.qube_return", "27.1", {"unit_of_measurement": "°C"})
+    assert now["sp_planned"] == 27.5 and not calls                 # 27.4 -> stays at 27.5, not down to 27.0
+    # the return rises during the run: the setpoint goes along at once
+    hass.states.async_set("sensor.qube_return", "27.8", {"unit_of_measurement": "°C"})
     freezer.tick(timedelta(minutes=1))
     await co.async_refresh()
-    assert calls[-1][2]["value"] == 26.5 and len(calls) == 2
-
-    # compressor off (no heat): straight from 28.0 to 26.5
-    hass.states.async_set("number.qube_return_sp", "28.0", {"unit_of_measurement": "°C", "min": 20.0, "max": 65.0, "step": 0.5})
+    assert calls[-1][2]["value"] == 28.0
+    # it stops by itself all the same (heat demand still on): counted, margin up a step
     hass.states.async_set("sensor.qube_power", "0", {"unit_of_measurement": "W"})
-    hass.states.async_set("sensor.qube_return", "27.8", {"unit_of_measurement": "°C"})
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    rc = co.data["heat_pump"]["floor"]["rc"]
+    assert rc["runs_today"]["short"] == 1 and rc["return_margin_c"] == 0.5
+    # off: straight to the planned setpoint
     freezer.tick(timedelta(minutes=6))
     await co.async_refresh()
     assert co.data["heat_pump"]["floor"]["now"]["compressor_running"] is False
     assert calls[-1][2]["value"] == 26.5
+    # running again: the return plus the margin (27.8 + 0.5 -> 28.5)
+    hass.states.async_set("sensor.qube_power", "3500", {"unit_of_measurement": "W"})
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert calls[-1][2]["value"] == 28.5 and co.data["heat_pump"]["floor"]["rc"]["runs_today"]["starts"] >= 1
 
 
 async def test_floor_full_hours_kept_for_the_house_model(hass, freezer, monkeypatch):
@@ -213,36 +223,21 @@ async def test_floor_full_hours_kept_for_the_house_model(hass, freezer, monkeypa
     assert not co.hp.ess_switches and sum(co.hp.thermostat_series("ess").values()) == before
 
 
-async def test_floor_minimum_floor_temperature(hass, freezer):
-    """The minimum floor temperature (2026.11.45): the return setpoint never asks
-    for less than keeps the mean water there, and the card gets the setting and
-    the temperature above which the house would get too warm."""
+async def test_floor_minimum_floor_temperature_needs_a_sensor(hass, freezer):
+    """2026.11.70 (Timo): the minimum floor temperature only with a floor sensor
+    - without one the setting is shown as needing it and asks for nothing: no
+    higher return setpoint, no heat in the plan."""
     co, calls = await _floor_a(hass, freezer)
     freezer.tick(timedelta(minutes=1))
     await co.async_refresh()
-    mf = co.data["heat_pump"]["floor"]["min_floor"]
-    assert mf["entity"] and mf["t_c"] is None and mf["sp_min"] is None and not mf["active"]
     sp_off = co.data["heat_pump"]["floor"]["now"]["sp_planned"]
-
     await co._numbers["floor_min_temperature"].async_set_native_value(32.0)
-    # an hourly forecast at 5 degC, for the limit
-    t0 = dt_util.now().replace(minute=0, second=0, microsecond=0)
-    co._hp_hourly = [{"datetime": (t0 + timedelta(hours=i)).isoformat(), "temperature": 5.0, "wind_speed": 0.0}
-                     for i in range(48)]
-    # a house model in the hour-by-hour sense, for the limit
-    co.hp.house = {**(co.hp.house or {}), "model": {"a": 0.0, "k": 0.004, "g": 0.06, "kw": None, "ks": 0.0, "kg": 0.0,
-                                                     "tau": 2.0, "qmax": 4.0, "thermal": True}}
     freezer.tick(timedelta(minutes=6))
     await co.async_refresh()
     fl = co.data["heat_pump"]["floor"]
     mf = fl["min_floor"]
-    # 32 - delta/2 (3.86 / 2) = 30.07, rounded up to the 0.5 step
-    assert mf["t_c"] == 32.0 and mf["active"] and mf["sp_min"] == 30.5
-    assert sp_off < 30.5 and fl["now"]["sp_planned"] == 30.5
-    assert any(c[2].get("entity_id") == "number.qube_return_sp" and c[2].get("value") == 30.5 for c in calls)
-    assert all(n["sp"] is None or n["sp"] >= 30.5 for n in fl["next"])
-    # 21 + 0.004 x 16 / 0.06 / 0.4332 = 23.5 (no sun in the test): 32 is far too warm
-    assert mf["target_c"] == 21.0 and mf["limit_c"] is not None and 23.0 <= mf["limit_c"] <= 24.0 and mf["too_warm"]
+    assert mf["t_c"] == 32.0 and mf["mode"] == "no_sensor" and not mf["active"] and mf["sp_min"] is None
+    assert co.hp.floor_min is None and fl["now"]["sp_planned"] == sp_off and mf["comfort_band_c"] == 1.0
 
 
 async def test_floor_sensor_minimum_measured_and_model_fallback(hass, freezer, monkeypatch):
@@ -296,15 +291,16 @@ async def test_floor_sensor_minimum_measured_and_model_fallback(hass, freezer, m
     await co.async_refresh()
     fl = co.data["heat_pump"]["floor"]
     assert fl["model"]["ref"] == "room" and fl["model"]["u"] == A_MODEL["u"] and fl["model"]["ref_reason"] == "sensor_unavailable"
-    assert fl["min_floor"]["mode"] == "planned" and not fl["min_floor"]["floor_cold"]
-    assert fl["stage"] == "full"
+    assert fl["min_floor"]["mode"] == "sensor_unavailable" and not fl["min_floor"]["floor_cold"]
+    assert fl["stage"] == "full" and co.hp.floor_min is None
 
 
 async def test_floor_minimum_only_below_the_heating_limit(hass, freezer, monkeypatch):
     """2026.11.62 (Timo): the minimum floor temperature only counts while today's
     mean outdoor temperature is below the heating limit the day model learned -
     on warm days (summer) it asks for nothing, the setting stays."""
-    co, _ = await _floor_a(hass, freezer)
+    co, _ = await _floor_a(hass, freezer, extra={"floor_slab_entity": "sensor.qube_slab"})
+    hass.states.async_set("sensor.qube_slab", "23.0", {"unit_of_measurement": "°C"})
     today = dt_util.now().date()
     # a learned day model: ~0.6 kWh per degree day below ~14 degC
     co.hp.journal = sorted(
@@ -338,16 +334,13 @@ async def test_floor_minimum_only_below_the_heating_limit(hass, freezer, monkeyp
     freezer.tick(timedelta(minutes=1))
     await co.async_refresh()
     mf = co.data["heat_pump"]["floor"]["min_floor"]
-    assert mf["mode"] == "planned" and mf["active"] and mf["season"]["heating"] is True
-    assert co.hp.floor_min is not None and co.hp.floor_min["t"] == 22.5 and mf["comfort_band_c"] == 2.0
+    assert mf["mode"] == "measured" and mf["active"] and mf["season"]["heating"] is True
+    assert co.hp.floor_min is not None and co.hp.floor_min["t"] == 22.5
 
 
-async def test_floor_full_hours_keep_the_minimum_floor_heat(hass, freezer, monkeypatch):
-    """2026.11.63: in the hours ESS Manager switches the heat demand itself, the
-    heat the minimum floor temperature asks is kept per hour (the house model's
-    self-check plays the hour with it); the hours from before it was kept are
-    read back once from the minimum's history."""
-    from custom_components.ess_manager import coordinator as coord_mod
+async def test_floor_full_hours_without_a_minimum_floor_heat(hass, freezer, monkeypatch):
+    """2026.11.70: without a floor sensor the minimum asks no heat - the hours
+    ESS Manager switches are kept with none."""
     from custom_components.ess_manager import floor_control
 
     co, _ = await _floor_a(hass, freezer)
@@ -356,36 +349,44 @@ async def test_floor_full_hours_keep_the_minimum_floor_heat(hass, freezer, monke
     for _ in range(20):
         freezer.tick(timedelta(minutes=1))
         await co.async_refresh()
-    assert co.floor.stage == "full" and co.hp.floor_min is not None
-    u = co.hp.floor_min["k"]
-    mins = co.hp.thermostat_series("ess_min")
-    assert mins and set(mins) <= set(co.hp.thermostat_series("ess"))
-    assert all(abs(v - round(u * (22.5 - 21.0), 3)) < 0.002 for v in mins.values())
-    assert co.hp.as_store()["thermo"]["ess_min"]
+    assert co.floor.stage == "full" and co.hp.floor_min is None
+    assert co.hp.thermostat_series("ess") and not any(co.hp.thermostat_series("ess_min").values())
 
-    # hours from before (an update): read back once - set before the hour (heat), off (0),
-    # and a day above the heating limit (0 - the minimum didn't count then)
-    h0 = min(mins) - 30 * 3600
-    for h in (h0, h0 + 3600, h0 + 2 * 3600, h0 + 24 * 3600):
-        co.hp.thermo["ess"][str(h)] = 3600
-    calls = []
 
-    async def history(hass_, entity_id, start, end):
-        calls.append((entity_id, start.timestamp()))
-        return [(h0 - 600, 0.0), (h0 + 3000, 23.0), (h0 + 2 * 3600 + 600, 0.0), (h0 + 20 * 3600, 22.5)]
+async def test_floor_plans_with_the_floor_room_model_and_steps_back_on_a_bad_outcome(hass, freezer, monkeypatch):
+    """2026.11.70: full steers by the floor-and-room model's own plan (no fixed
+    plan here) - the observer follows the room, the plan covers the next 30
+    hours; the safety net: the room 0.7 too cold for 2 hours while it steers ->
+    the thermostat switches until midnight (the heat demand handed back)."""
+    from custom_components.ess_manager import floor_control
 
-    monkeypatch.setattr(coord_mod, "async_fetch_numeric_states", history)
-    co.hp.model = {"tb": 14.0}
-    tz = dt_util.get_default_time_zone()
-    warm_day = {h: 16.0 for h in range(h0 + 24 * 3600, h0 + 24 * 3600 + 3 * 3600, 3600)}
-    sp = {h: 21.0 for h in (h0, h0 + 3600, h0 + 2 * 3600, h0 + 24 * 3600)}
-    await co._async_hp_ess_min_backfill(sp, warm_day, tz)
-    got = co.hp.thermostat_series("ess_min")
-    assert calls and calls[0][0] == co._numbers["floor_min_temperature"].entity_id and calls[0][1] == h0
-    assert got[h0] == 0.0 and abs(got[h0 + 3600] - round(u * 2.0, 3)) < 0.002 and got[h0 + 2 * 3600] == 0.0
-    assert got[h0 + 24 * 3600] == 0.0 and co.hp.thermo["ess_min_read"]
-    assert all(got[h] == v for h, v in mins.items())
-    # only once
-    co.hp.thermo["ess"][str(h0 - 3600)] = 3600
-    await co._async_hp_ess_min_backfill(sp, {}, tz)
-    assert len(calls) == 1
+    co, _ = await _floor_a(hass, freezer)
+    del co._floor_rc_plan                                   # the real plan
+    t0 = dt_util.now().replace(minute=0, second=0, microsecond=0)
+    co._hp_hourly = [{"datetime": (t0 + timedelta(hours=i)).isoformat(), "temperature": 2.0, "wind_speed": 0.0}
+                     for i in range(48)]
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    fl = co.data["heat_pump"]["floor"]
+    rc = fl["rc"]
+    assert fl["house_ok"] and rc["ok"] and rc["state"] and abs(rc["state"]["tr"] - 20.8) < 0.2
+    assert rc["plan"] and len(rc["plan"]["q"]) == 30 and all(0.0 <= q <= A_MODEL["p_max"] + 1e-9 for q in rc["plan"]["q"])
+    # 20.8 at 2 degC: heat wanted over the hours (the first may be 0 - the floor is warm from the run)
+    assert fl["now"]["plan_kw"] == rc["plan"]["q"][0] and sum(rc["plan"]["q"]) > 10.0
+
+    switch_calls = []
+    record_calls(hass, "switch", "turn_on", switch_calls)
+    record_calls(hass, "switch", "turn_off", switch_calls)
+    monkeypatch.setattr(floor_control, "effective_stage", lambda *a, **k: ("full", []))
+    hass.states.async_set("input_boolean.thermostat_demand", "off")
+    hass.states.async_set("sensor.indoor", "20.2", {"unit_of_measurement": "°C"})
+    for _ in range(119):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    assert co.floor.stage == "full" and co.data["heat_pump"]["floor"]["rc"]["too_cold_since"]
+    for _ in range(3):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    fl = co.data["heat_pump"]["floor"]
+    assert fl["stage"] == "setpoint" and "comfort" in fl["waiting"] and fl["rc"]["fallback_until"]
+    assert any(c[1] == "turn_off" and c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)

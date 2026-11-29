@@ -330,10 +330,11 @@ fallback, attributes the figures), hidden while the heat pump is off.
  With a thermostat the heat pump runs until the room
 reaches its setpoint - by then the floor still holds a few hours of heat
 that comes out afterwards, and the room overshoots. With floor control ESS
-Manager heats the floor itself: the hour-by-hour house model plans the heat
-per hour that keeps the room on its wanted temperature (easing off before
-the room is there, because it knows the floor keeps giving), and that heat
-becomes
+Manager heats the floor itself, by its own **model of the floor and the
+room** (below): every hour it plans the heat of the next 30 hours that keeps
+the room closest to its wanted temperature - easing off before the room is
+there because the floor keeps giving, and before a sunny afternoon because
+the sun warms the house later on - and that heat becomes
 
 - a **return setpoint** for the heat pump: the floor gives off heat in
   proportion to the mean water temperature above the room (or above the
@@ -345,84 +346,95 @@ becomes
   35 °C, also on the Floor tab of the heat pump card) -
   for a floor whose pipes take less, like PVC. That also goes for the old
   setpoint it hands back when it stops;
-- **heat demand** on/off: on when the heat owed (planned minus delivered)
-  is worth a run, off once it's in - at least 45 minutes on and 20 off for
-  the compressor, and always on more than 1 °C too cold / off more than
-  1 °C too warm (1.5 °C: even within those times). While the minimum floor
-  temperature (below) asks for heat, off only from 2 °C too warm (2.5 °C:
-  straight away); the too-cold side stays the same. A safety net for a floor
+- **heat demand** on/off: on once the heat owed (planned minus delivered)
+  is worth one and a half minimum runs, off once it's in - so fewer, longer
+  runs; at least 45 minutes on and 20 off for the compressor (minimums: a
+  run goes on as long as heat is owed), and always on more than 1 °C too
+  cold / off more than 1 °C too warm (1.5 °C: even within those times).
+  While the measured floor is below its minimum (below), off only from 2 °C
+  too warm (2.5 °C: straight away); the too-cold side stays the same. A safety net for a floor
   that gives off less than learned: from 0.2 °C too cold the power goes up
   (full at 1.2 °C), and 1 °C too cold the return setpoint never goes below
   the one the heat pump had before.
+
+ **The floor and the room.** Floor control's model has
+two temperatures - the floor (the screed with the water in it) and the room
+- and learns once a day, from the house's hours of the last 60 days, how
+much heat the house loses to the outdoor temperature, how fast heat moves
+from the floor into the room, what the sun adds (through the windows, coming
+in a little late) and what the house gains of its own. Each 24-hour stretch
+is played from the measured room on the measured heat and weather and
+compared with the measured room. It needs the heat into the house (a heat
+meter) and is checked on the last 7 days, which it doesn't learn from: the
+room 6 hours ahead must be within 0.15 °C on average. Every minute the model
+follows the house: the floor and the room as it expects them, nudged towards
+the measured room. The plan keeps the room near the wanted temperature with
+the heat pump's power as the limit, smooth from hour to hour; at night (a
+lower wanted temperature) the room counts half, so warming up after a night
+setback is spread out and ends when the day temperature starts.
+
+ **Its own correction.** While floor control steers, the
+room's mean error over the day's hours (07:00-23:00) is kept; the next day
+the plan aims half of it lower (too warm) or higher (too cold), at most
+0.3 °C off the wanted temperature. The wanted temperature itself stays what
+you set.
+
+ **Safety net.** While floor control switches the heat
+demand (Full), a room 0.7 °C or more too cold for 2 hours, or 1.2 °C or more
+too warm for 3 hours, hands the heat demand back to the thermostat until
+midnight (stage Return setpoint, the card says why) and is logged.
 
  **Minimum floor temperature** (number **Floor control
 minimum floor temperature**, on the Indoor tab of the heat pump card under
 the buffer range; 0 = off, the default; on the card "+" from off jumps to
 20 °C). For comfort - warm feet - the floor is kept at least at this
-temperature. What the number means depends on whether there's a floor
-sensor:
-
-- **Without a floor sensor** it's the **mean water temperature**
-  ((supply + return) / 2) the floor model works with; the floor's surface
-  itself is somewhat cooler. With the circulation pump stopped the water
-  can't be measured, so the minimum is planned rather than switched on a
-  reading: the floor held at that temperature gives off U × (minimum -
-  wanted room) kW, and floor control's heat plan never plans less than that
-  per hour. In the Full stage that heat is what ESS Manager switches the
-  heat demand for, and the house forecast on the Indoor tab includes it.
-- **With a floor sensor** it's the **measured floor temperature** in the
-  screed, watched every minute from the moment the sensor is set up (no
-  learning needed): the floor is too cold below the minimum - 0.2 °C and
-  stays so until the minimum + 0.2 °C. While it's too cold, in the Full
-  stage the heat demand goes on (after the 20 minutes off) and stays on
-  (at least 45 minutes) even when nothing else is planned; once it's warm
-  enough the normal plan takes over again. The house forecast plans the
-  heat a floor at the minimum gives the room: k × (minimum - wanted room),
-  with k the screed's emission to the room (from the two learned emissions,
-  below; until the screed's is learned the room's U). The card shows the
-  measured floor under the setting, and when it's too cold. If the sensor
-  has no value, the minimum is planned as above until it's back.
+temperature, **measured by a floor sensor** in the screed: watched every
+minute from the moment the sensor is set up, the floor is too cold below
+the minimum - 0.2 °C and stays so until the minimum + 0.2 °C. While it's
+too cold, in the Full stage the heat demand goes on (after the 20 minutes
+off) and stays on (at least 45 minutes) even when nothing else is planned;
+once it's warm enough the plan takes over again. On a sunny day the screed
+warms by itself and asks for nothing. The house forecast plans the heat a
+floor at the minimum gives the room: k × (minimum - wanted room), with k the
+screed's emission to the room. The card shows the measured floor under the
+setting, and when it's too cold. **Without a floor sensor** (or while it has
+no value) the minimum does nothing: floor control steers by the room alone,
+and the card says the minimum needs a sensor.
 
 The minimum only counts while **today's mean outdoor temperature is below
 the heating limit** the day model learned (its balance temperature, on the
 Signature tab): on warmer days - summer, and warm days in spring and autumn
 - it asks for nothing, and the card says so under the setting; the setting
-itself stays. The house's normal heating isn't affected by this: a room
-below its wanted temperature is heated as always. Without a learned day
-model or a forecast the minimum counts as set.
-
-Both ways the 2 °C too-warm limit above applies while the minimum asks for
-heat (with a floor sensor: while the floor is too cold; without one: while
-the minimum is above the wanted temperature) - on a sunny day the room gets
-warmer, that's the price of a warm floor. In the Return setpoint stage,
-where the thermostat switches, only the return setpoint is held up: never
-below minimum - half the supply-return difference, rounded up to the
-setpoint's step (the planned setpoints on the Floor tab too).
+itself stays. Without a learned day model or a forecast the minimum counts
+as set. While the floor is too cold the 2 °C too-warm limit above applies.
 A floor held at a temperature gives off heat whether the house needs it or
-not. From the house model (heat loss at the forecast weather and wanted
-temperatures, minus sun and the house's own electricity) ESS Manager works
-out the temperature above which the floor gives more than the house loses
-over the next 24 hours: mean wanted room + mean heat needed / U (with a
-floor sensor: / k). A minimum
+not. From the house model ESS Manager works out the temperature above which
+the floor gives more than the house loses over the next 24 hours; a minimum
 above it shows a **warning bar** under the setting (the house gets warmer
-than wanted); the limit follows the weather, so on mild or sunny days the
-bar can appear and on cold days go away again. Diagnostics: the floor
-attribute's `min_floor` (`t_c`, `limit_c`, `target_c`, `too_warm`, `sp_min`,
-`active`, `sensor`, `mode` measured / planned / off_season, `season`
-(`t_out_c`, `balance_c`, `heating`), `t_slab`, `floor_cold`, `k`,
-`comfort_band_c`).
+than wanted). Diagnostics: the floor attribute's `min_floor` (`t_c`,
+`limit_c`, `target_c`, `too_warm`, `active`, `sensor`, `mode` measured /
+no_sensor / sensor_unavailable / off_season, `season` (`t_out_c`,
+`balance_c`, `heating`), `t_slab`, `floor_cold`, `k`, `comfort_band_c`).
 
- **Down gently while the compressor runs.** A big drop
-of the return setpoint below the return made the heat pump switch off and
-start again instead of modulating down. So while the compressor runs (the
-Qube's status *heating* or starting up with the valve on CH; without a Qube
-device: thermal power above 0) the setpoint goes down **one step of the
-entity at a time** (0.5 °C on a Qube), and the next step only once the
-return has come within **0.1 °C** of the current setpoint - never below the
-value it's after. Up, with the compressor off or on hot water, or with the
-return already at the new value (a cold start), it goes straight there.
-The diagnostics show both: `sp_planned` (what's sent) and `sp_goal` (where
-it's going), with `compressor_running`.
+ **The return setpoint follows the return while the
+compressor runs.** Measured on a Qube: it hardly modulates on its return
+setpoint - it runs at about the power it can either side of it - but it
+switches off once the return is about 0.4-2 °C above the setpoint and starts
+again after a pause of about 12 minutes. During a run the floor around the
+pipes warms up and the return keeps rising, so a setpoint worked out for a
+floor at rest made it stop and start again every 25 minutes. So while the
+compressor runs (the Qube's status *heating* or starting up with the valve
+on CH; without a Qube device: thermal power above 0), in the Return setpoint
+and the Full stage, the setpoint never goes below the return - rounded up to
+the setpoint's step, raised at once as the return rises - and the run ends
+when the heat demand does (ESS Manager in Full, the thermostat in Return
+setpoint). If the heat pump stops by itself all the same (the heat demand
+still on, not hot water), the margin above the return goes up a step (at
+most 2 °C) and comes back half a step after each run the heat demand ended.
+With the compressor off, the setpoint goes straight to the planned one. The
+diagnostics show `sp_planned` (what's sent) and `sp_goal` (the planned one),
+with `compressor_running`; the floor's `rc` has the margin and today's starts
+and stops by itself (`return_margin_c`, `runs_today`).
 
  Heat counts as the floor's only while the heat demand
 switch is on. With it off the heat pump makes hot water (the circulation
@@ -438,7 +450,7 @@ proven itself:
 |---|---|---|
 | Watch (default) | nothing changes: the thermostat switches, the return setpoint stays; ESS Manager learns and shows what it would do | - |
 | Return setpoint | ESS Manager sets the return setpoint by the planned heat, the thermostat still switches heat demand | the floor's heat output is learned: 30 settled running hours, at most 25 % off on the newest hours |
-| Full | ESS Manager also switches heat demand; the thermostat is only where the wanted temperature is set | the heat pump delivered the target power within 30 % in the return setpoint stage - 8 to 24 running hours depending on how steadily (see below), from at least 3 separate heating periods - and the house model passed its self-check |
+| Full | ESS Manager also switches heat demand; the thermostat is only where the wanted temperature is set | the heat pump delivered the target power within 30 % in the return setpoint stage - 8 to 24 running hours depending on how steadily (see below), from at least 3 separate heating periods - and the model of the floor and the room passed its check |
 
  **How many running hours the response check needs**
 follows how steadily the heat pump delivered the target power (24 fixed
@@ -453,14 +465,14 @@ check keeps running in Full and falls back to Return setpoint when it no
 longer holds. The diagnostics show `response.needed`, `response.periods`
 and `response.sd`; the card shows the hours and periods still to go.
 
- The house model's self-check runs every night, also in
-Full - and the days ESS Manager switched are judged as it switched them,
-with the minimum floor temperature's heat in them and the energy compared
-above it (see the house model above), so a model that passed stays in Full
-instead of failing on its own days and falling back to Return setpoint.
-Right after the minimum is first set, while the usual pattern still comes
-from days without it, the self-check can drop back to Return setpoint for a
-few days; after about two weeks that settles.
+ The floor-and-room model is learned and checked every
+night, also in Full; the hour-by-hour house model's self-check (Indoor tab)
+no longer decides whether floor control may switch. Diagnostics: the floor's
+`rc` - the model (`ok`, `reason`, `params`, `check` with `mae_6h_c`,
+`rmse_24h_c`), what it sees now (`state`: floor, room, sun), this hour's plan
+(`plan`: heat and room per hour), the correction (`offset_c`, today's
+`day_error_c`) and the safety net (`fallback_until`, `too_cold_since`,
+`too_warm_since`).
 
 The supply and return sensors sit in the heat pump: with the circulation
 pump stopped they warm up from the cabinet, so only samples with the pump

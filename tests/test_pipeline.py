@@ -4540,12 +4540,13 @@ _t = 1_800_000_000.0
 _r = fcm.control_step(_st, _t, 2.0, 0.0, 20.0, 20.5, 1.5, 4.0)
 check("floor: idle and nothing owed yet -> stays off", not _r["on"])
 _ons = []
-for k in range(1, 40):   # a minute apart, 2 kW planned, nothing delivered
+for k in range(1, 70):   # a minute apart, 2 kW planned, nothing delivered
     _r = fcm.control_step(_st, _t + 60 * k, 2.0, 0.0, 20.0, 20.5, 1.5, 4.0)
     _ons.append(_r["on"])
 _first_on = _ons.index(True) + 1 if True in _ons else None
+# (2026.11.70) once START_DEBT_RUNS minimum runs are owed: 1.5 x 1.5 kW x 45 min = 1.69 kWh, 51 minutes at 2 kW
 check("floor: starts once enough heat is owed (and the minimum off time - here the first start)",
-      _first_on is not None and _first_on >= 20 and _r["reason"] in ("heat_owed", "running"))
+      _first_on is not None and 50 <= _first_on <= 53 and _r["reason"] in ("heat_owed", "running"))
 _t_on = _st["since"]
 _r = fcm.control_step(_st, _t_on + 60, 0.0, 5.0, 20.6, 20.5, 1.5, 4.0)
 check("floor: delivered more than owed, but the minimum run time holds it on", _r["on"])
@@ -4564,7 +4565,8 @@ check("floor: target power while on = plan + owed, within the heat pump's range"
       _r["on"] and abs(_r["p_target"] - min(max(1.0 + _r["debt"], 1.5), 4.0)) < 1e-6)
 _st5 = {"on": False, "since": _t - 7200, "debt": 2.9, "last": _t - 60, "hour": int(_t // 3600) - 1}
 fcm.control_step(_st5, _t + 1, 0.0, 0.0, 20.5, 20.5, 1.5, 4.0)
-check("floor: at a new hour only a small rest of the heat owed carries over", _st5["debt"] <= 1.5 * fcm.MIN_RUN_S / 3600 + 1e-6)
+check("floor: at a new hour only a small rest of the heat owed carries over",
+      _st5["debt"] <= 1.5 * fcm.MIN_RUN_S / 3600 * max(1.0, fcm.START_DEBT_RUNS) + 1e-6 and _st5["debt"] < 2.9)
 # stages
 check("floor: stages need the one before",
       fcm.effective_stage("full", False, False, False, True) == ("watch", ["emission"])
@@ -6266,6 +6268,9 @@ check("charge imports: the cheap sunny hour is chosen (before: the dearer hours 
 # 2026.11.35: the house model's self-check in blocks of 6 hours, each started from the
 # measured room - and floor control "full": the hours ESS Manager switched the heat demand
 # played as it plans them (smooth controller), so the model stays in "full"
+# (2026.11.70) the old self-check is played with the switching it was made for
+_fz_start_runs = floor_control.START_DEBT_RUNS
+floor_control.START_DEBT_RUNS = 0.5
 _fz_w = _hh.kernel(3.0)
 _fz_rnd = _rnd.Random(5)
 _fz_noise = _rnd.Random(11)
@@ -7235,6 +7240,7 @@ check("the self-check's block model: q_min only in hours ESS switched with a min
       _hh._with_ess_min(_mf_mod, None, _mf_day, 10, 14)["q_min"] == [3.5, 3.5, 0.0, 0.0]
       and _hh._with_ess_min(_mf_mod, None, _mf_day, 12, 18) is _mf_mod
       and _hh._with_ess_min(_mf_mod, None, {"q": [1.0] * 24, "ess": [True] * 24}, 0, 6) is _mf_mod)
+floor_control.START_DEBT_RUNS = _fz_start_runs
 # the runtime: the minimum's heat per ESS hour (the hour's highest), kept and stored; read back once for older hours
 _mf_rt = heatpump_runtime.HeatPumpRuntime()
 _mf_h = 1794441600
@@ -7319,6 +7325,86 @@ check("house data: 5-minute slots from the slot the start falls in",
 check("house data: every floor record as a row",
       house_data.floor_rows([{"h": 1, "run_s": 0}, {"h": 2, "th_kwh": 1.0}], ("h", "run_s"))
       == {"keys": ["h", "run_s"], "rows": [[1, 0], [2, None]]})
+
+
+# 2026.11.70: floor control's own model of the floor and the room (house_rc)
+house_rc = _load("house_rc")
+_rc_true = [20.0, 6.0, 2.0, 0.066, 0.6, 0.05, 2.0]
+_rc_rnd = _rnd.Random(3)
+_rc_t0 = int(datetime(2026, 10, 1, tzinfo=_tzA).timestamp())
+_rc_in, _rc_out, _rc_q, _rc_sun = {}, {}, {}, {}
+_rc_tf, _rc_tr, _rc_on, _rc_sf = 22.0, 21.0, False, 0.0
+for _i in range(60 * 24):
+    _h = _rc_t0 + _i * 3600
+    _hr = datetime.fromtimestamp(_h, _tzA).hour
+    _to = 6 + 4 * _tmath.sin(_i / 24 * 0.4) + 3 * _tmath.sin((_hr - 9) / 24 * 2 * _tmath.pi)
+    _sun = max(0.0, _tmath.sin((_hr - 8) / 8.5 * _tmath.pi)) * (2.0 + 1.5 * _tmath.sin(_i / 24 * 1.3)) if 8 <= _hr <= 16 else 0.0
+    _rc_sf = _tmath.exp(-1 / 2.0) * _rc_sf + (1 - _tmath.exp(-1 / 2.0)) * _sun
+    # a thermostat on the room (20.8 on, 21.2 off), 3.5 kW while on
+    if _rc_on and _rc_tr >= 21.2:
+        _rc_on = False
+    elif not _rc_on and _rc_tr <= 20.8:
+        _rc_on = True
+    _q = 3.5 if _rc_on else 0.0
+    _tf2, _tr2 = house_rc._step(_rc_true, _rc_tf, _rc_tr, _q, _to, _rc_sf)
+    _rc_in[_h] = round((_rc_tr + _tr2) / 2 + _rc_rnd.gauss(0, 0.03), 2)
+    _rc_out[_h], _rc_q[_h], _rc_sun[_h] = round(_to, 2), _q, round(_sun, 3)
+    _rc_tf, _rc_tr = _tf2, _tr2
+_rc_end = _rc_t0 + 60 * 24 * 3600
+_rc = house_rc.fit(_rc_in, _rc_out, _rc_q, _rc_sun, None, _rc_end)
+_rcp = _rc.get("params") or {}
+check("floor-room model: a known house learned back (losses, floor, sun), checked on its last 7 days",
+      _rc["ok"] and _rc["check"]["mae_6h_c"] < 0.08 and abs(_rcp["Ua"] - 0.066) < 0.01
+      and abs(_rcp["Uf"] - 2.0) < 0.6 and abs(_rcp["ks"] - 0.6) < 0.15 and _rc["n"] >= 150)
+check("floor-room model: too few hours -> not used",
+      house_rc.fit({h: v for h, v in _rc_in.items() if h >= _rc_end - 5 * 86400}, _rc_out, _rc_q, _rc_sun, None,
+                   _rc_end)["reason"] == "too_few_hours")
+_rcl = house_rc.params_of(_rc)
+_st0 = {"tf": 22.0, "tr": 21.0, "sun_f": 0.0}
+_cold = [2.0] * 30
+_pl = house_rc.plan(_rcl, _st0, _cold, [0.0] * 30, [21.0] * 30, [False] * 30, [0.0] * 30, 4.0)
+check("plan: the heat within 0..max, the room held near the wanted temperature",
+      _pl and all(0.0 <= q <= 4.0 + 1e-9 for q in _pl["q"]) and all(abs(t - 21.0) < 0.15 for t in _pl["temps"][6:]))
+_sunny = [0.0] * 6 + [3.0] * 6 + [0.0] * 18
+_pls = house_rc.plan(_rcl, _st0, _cold, _sunny, [21.0] * 30, [False] * 30, [0.0] * 30, 4.0)
+_sf_c = []
+_acc = 0.0
+for _v in _sunny:
+    _acc = _tmath.exp(-1 / _rcl[6]) * _acc + (1 - _tmath.exp(-1 / _rcl[6])) * _v
+    _sf_c.append(_acc)
+_as_without, _, _ = house_rc.run(_rcl, 22.0, 21.0, _pl["q"], _cold, _sf_c)
+check("plan: sun coming - less heat in the hours before it, the room's peak lower than heating on as without sun",
+      sum(_pls["q"][:12]) < sum(_pl["q"][:12]) - 1.0 and max(_pls["temps"]) < max(_as_without) - 0.1)
+_nt = [21.0] * 2 + [20.0] * 7 + [21.0] * 21
+_pln = house_rc.plan(_rcl, _st0, _cold, [0.0] * 30, _nt, [t < 21.0 for t in _nt], [0.0] * 30, 4.0)
+check("plan: a night setback - less heat in the night, the room back by the morning",
+      sum(_pln["q"][:9]) < sum(_pl["q"][:9]) and abs(_pln["temps"][12] - 21.0) < 0.3)
+check("plan: a lower bound per hour is kept",
+      house_rc.plan(_rcl, _st0, [12.0] * 30, [0.0] * 30, [21.0] * 30, [False] * 30, [1.0] * 30, 4.0)["q"][0] >= 1.0 - 1e-9)
+_ob = None
+for _k in range(120):
+    _ob = house_rc.observe(_rcl, _ob, 60.0, 1.0, 5.0, 0.0, 20.5)
+check("observer: follows the measured room, the floor somewhere above it",
+      abs(_ob["tr"] - 20.5) < 0.1 and _ob["tf"] > _ob["tr"])
+check("target correction: half the day's error off, at most 0.3",
+      house_rc.next_offset(0.0, 0.2) == -0.1 and house_rc.next_offset(-0.25, 0.4) == -0.3
+      and house_rc.next_offset(0.1, None) == 0.1)
+# the return setpoint while running (measured on a Qube: it stops once the return is above it)
+check("return setpoint follows the return: never below it plus the margin, on the step, within limits",
+      fcm.follow_return(26.0, 27.4, 0.0, 0.5, 20.0, 29.0) == 27.5 and fcm.follow_return(28.5, 27.4, 0.0, 0.5, 20.0, 29.0) == 28.5
+      and fcm.follow_return(26.0, 27.4, 0.5, 0.5, 20.0, 29.0) == 28.0 and fcm.follow_return(26.0, 29.6, 0.0, 0.5, 20.0, 29.0) == 29.0
+      and fcm.follow_return(26.0, None, 0.0, 0.5, 20.0, 29.0) == 26.0)
+check("stopped by itself: was running, not now, heat demand on, not hot water",
+      fcm.short_cycle(True, False, True, "standby", "ch") and not fcm.short_cycle(True, False, False, "standby", "ch")
+      and not fcm.short_cycle(True, False, True, "heating_dhw", "dhw") and not fcm.short_cycle(False, False, True, None, None))
+check("margin: a step up after a stop by itself (at most 2), half a step back after a clean run",
+      fcm.next_margin(0.0, True, 0.5) == 0.5 and fcm.next_margin(2.0, True, 0.5) == 2.0
+      and fcm.next_margin(0.5, False, 0.5) == 0.25 and fcm.next_margin(0.0, False, 0.5) == 0.0)
+_cb, _trip = fcm.comfort_watch({}, 1000.0, 20.2, 21.0)
+_cb, _trip2 = fcm.comfort_watch(_cb, 1000.0 + 2 * 3600, 20.2, 21.0)
+_cw, _trip3 = fcm.comfort_watch({}, 0.0, 21.5, 21.0)
+check("safety net: too cold for 2 hours (0.7 under) trips, sun-warm 0.5 over doesn't",
+      _trip is None and _trip2 == "cold" and _trip3 is None and _cw["warm"] is None)
 
 
 if FAILURES:

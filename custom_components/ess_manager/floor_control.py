@@ -95,6 +95,10 @@ COMFORT_HARD = 1.5           # degC: also outside the minimum run / off time
 MIN_FLOOR_COMFORT_BAND = 2.0
 MIN_FLOOR_COMFORT_HARD = 2.5
 DEBT_CAP_H = 2.0             # heat owed / ahead at most this many hours of maximum power
+# (as of 2026.11.70) a run starts once the heat owed is worth this many minimum
+# runs - more than half a run: fewer, longer runs (the minimum run time stays a
+# minimum, the run goes on until the owed heat is in)
+START_DEBT_RUNS = 1.5
 RECORD_HOURS = 21 * 24
 DEFAULT_P_MIN = 1.0          # kW, until learned
 DEFAULT_COP = 3.5
@@ -330,6 +334,71 @@ def step_down(sp_new: Optional[float], sp_now: Optional[float], t_ret: Optional[
     return round(max(sp_new, sp_now - (step if step and step > 0 else 0.5)), 2)
 
 
+# (as of 2026.11.70) the return setpoint follows the return while the compressor
+# runs: measured on a Qube, it hardly modulates on its setpoint (3.3-3.7 kW
+# either side of it) but switches off once the return is 0.4-2.2 degC above it
+# (mostly ~1.3) and starts again after a ~12 minute pause - with the floor
+# warming up during a run the return keeps rising, so a setpoint worked out
+# for the floor at rest made it stop and start every 25 minutes. Kept at or
+# just above the return it runs on until ESS Manager (or the thermostat) ends
+# the heat demand; a stop anyway (`short_cycle`) raises the margin a step.
+RETURN_MARGIN_MAX = 2.0
+
+
+def follow_return(sp_goal: Optional[float], t_ret: Optional[float], margin: float, step: float,
+                  lo: float, hi: float) -> Optional[float]:
+    """The return setpoint while the compressor runs: the planned one, but
+    never below the return plus `margin`, rounded up to the entity's step."""
+    if sp_goal is None:
+        return None
+    if t_ret is None:
+        return sp_goal
+    st = step if step and step > 0 else 0.5
+    need = math.ceil((t_ret + max(margin, 0.0)) / st - 1e-9) * st
+    return round(min(max(sp_goal, need, lo), hi), 2)
+
+
+def short_cycle(was_running: bool, running: bool, demand_on: Optional[bool], hp_state: Optional[str],
+                valve: Optional[str]) -> bool:
+    """The compressor stopped by itself: it ran, it doesn't now, the heat
+    demand is still on and it's not hot water."""
+    return bool(was_running and not running and demand_on and valve != VALVE_HOT_WATER
+                and hp_state not in HP_HOT_WATER)
+
+
+def next_margin(margin: float, short: bool, step: float) -> float:
+    """The margin above the return after a run: a step more after a stop by
+    itself (at most RETURN_MARGIN_MAX), half a step back after a run the
+    heat demand ended (not below 0)."""
+    st = step if step and step > 0 else 0.5
+    if short:
+        return round(min(margin + st, RETURN_MARGIN_MAX), 2)
+    return round(max(margin - st / 2, 0.0), 2)
+
+
+# (as of 2026.11.70) the safety net on the outcome: steering by the plan steps
+# back to the setpoint stage (the thermostat switches) for the rest of the day
+# when the room stays this far off the wanted temperature this long
+NET_COLD_C, NET_COLD_S = 0.7, 2 * 3600
+NET_WARM_C, NET_WARM_S = 1.2, 3 * 3600
+
+
+def comfort_watch(bad: dict[str, Optional[float]], now_ts: float, room: Optional[float],
+                  target: Optional[float]) -> tuple[dict[str, Optional[float]], Optional[str]]:
+    """Since when the room is too cold / too warm, and which of the two has
+    lasted too long ("cold" / "warm", None while it's fine)."""
+    out = {"cold": bad.get("cold"), "warm": bad.get("warm")}
+    if room is None or target is None:
+        return out, None
+    out["cold"] = (out["cold"] or now_ts) if target - room >= NET_COLD_C else None
+    out["warm"] = (out["warm"] or now_ts) if room - target >= NET_WARM_C else None
+    if out["cold"] is not None and now_ts - out["cold"] >= NET_COLD_S:
+        return out, "cold"
+    if out["warm"] is not None and now_ts - out["warm"] >= NET_WARM_S:
+        return out, "warm"
+    return out, None
+
+
 def comfort_power(p_kw: float, room: Optional[float], target: Optional[float], p_min: float, p_max: float) -> float:
     """More power when the room lags the wanted temperature: from 0.2 degC
     too cold on, full power at COMFORT_BAND + 0.2 - a safety net for a
@@ -366,7 +435,7 @@ def control_step(
     if st.get("hour") is not None and st["hour"] != hour:
         # the plan is worked out again every hour from what was delivered,
         # so only a small rest carries over (enough to gather a run)
-        debt = min(max(debt, -p_min * 0.5), p_min * MIN_RUN_S / 3600)
+        debt = min(max(debt, -p_min * 0.5), p_min * MIN_RUN_S / 3600 * max(1.0, START_DEBT_RUNS))
     debt = min(max(debt + (plan_kw - delivered_kw) * dt, -cap), cap)
     on = bool(st.get("on"))
     since = st.get("since") or now_ts
@@ -388,7 +457,7 @@ def control_step(
         elif elapsed >= MIN_OFF_S and (warm is False or warm < band):
             if warm is not False and -warm >= COMFORT_BAND:
                 on, reason = True, "too_cold"
-            elif debt >= p_min * MIN_RUN_S / 3600 * 0.5:
+            elif debt >= p_min * MIN_RUN_S / 3600 * START_DEBT_RUNS:
                 on, reason = True, "heat_owed"
             elif floor_cold:
                 on, reason = True, "floor_cold"
@@ -438,10 +507,25 @@ class FloorRuntime:
         self.last_sp: Optional[float] = None
         self.last_sp_ts: float = 0.0
         self.cold: bool = False                       # the measured floor below its minimum (2026.11.61)
+        # (as of 2026.11.70) the floor-and-room model (house_rc) and what steering by it keeps
+        self.rc: dict[str, Any] = {}                  # the last fit (house_rc.fit)
+        self.rc_state: Optional[dict[str, float]] = None   # the observer: floor, room, sun
+        self.rc_ts: Optional[float] = None
+        self.rc_plan: Optional[dict[str, Any]] = None      # this hour's heat plan
+        self.rc_offset: float = 0.0                   # the target's own correction
+        self.rc_day: dict[str, Any] = {}              # today's room error while steering {d, sum, s}
+        self.ret_margin: float = 0.0                  # the setpoint's margin above the return
+        self.was_running: bool = False
+        self.runs: dict[str, Any] = {}                # today's starts / stops by itself {d, starts, short}
+        self.bad: dict[str, Optional[float]] = {}     # since when the room is far off the wanted (full)
+        self.fallback_until: Optional[float] = None   # full steps back to the setpoint stage until then
 
     def as_store(self) -> dict[str, Any]:
         return {"records": self.records, "model": self.model, "ctl": self.ctl, "stage": self.stage,
-                "setpoint_since": self.setpoint_since, "baseline_sp": self.baseline_sp}
+                "setpoint_since": self.setpoint_since, "baseline_sp": self.baseline_sp,
+                "rc": self.rc, "rc_state": self.rc_state, "rc_ts": self.rc_ts, "rc_offset": self.rc_offset,
+                "rc_day": self.rc_day, "ret_margin": self.ret_margin, "runs": self.runs,
+                "fallback_until": self.fallback_until}
 
     def restore(self, data: Optional[dict[str, Any]]) -> None:
         if not data:
@@ -452,6 +536,14 @@ class FloorRuntime:
         self.stage = data.get("stage") if data.get("stage") in MODES else MODE_WATCH
         self.setpoint_since = data.get("setpoint_since")
         self.baseline_sp = data.get("baseline_sp")
+        self.rc = dict(data.get("rc") or {})
+        self.rc_state = data.get("rc_state") or None
+        self.rc_ts = data.get("rc_ts")
+        self.rc_offset = float(data.get("rc_offset") or 0.0)
+        self.rc_day = dict(data.get("rc_day") or {})
+        self.ret_margin = float(data.get("ret_margin") or 0.0)
+        self.runs = dict(data.get("runs") or {})
+        self.fallback_until = data.get("fallback_until")
 
     # -- the measurements ------------------------------------------------------------
     def sample(self, now_ts: float, r: dict[str, Optional[float]], p_target: Optional[float], plan_kw: Optional[float],

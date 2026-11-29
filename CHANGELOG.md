@@ -12,6 +12,46 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.70] - 2026-11-29
+
+### Changed
+- **Floor control steers by its own model of the floor and the room.** Two
+  temperatures - the floor with the water in it, and the room - learned once
+  a day from the house's hours of the last 60 days (heat loss, the floor's
+  heat into the room, the sun coming in a little late, the house's own heat)
+  and checked on the last 7 days it doesn't learn from (the room 6 hours
+  ahead within 0.15 °C). Every hour it plans the heat of the next 30 hours
+  that keeps the room nearest its wanted temperature, within the heat pump's
+  power: less heat before a sunny afternoon, warming up after a night
+  setback spread out to the morning. Every minute it follows the house,
+  nudged to the measured room. It needs a heat meter. Full is allowed once
+  this model passes its check; the hour-by-hour house model's self-check no
+  longer decides it. Played on two months of measured data of a floor-heated
+  house: twice as many day hours within ±0.2 °C of the wanted temperature as
+  with the thermostat, the same energy.
+- **Its own correction:** the room's mean error over the day's hours while it
+  steers - half of it is taken off the next day's plan (at most 0.3 °C); the
+  wanted temperature stays what's set.
+- **Safety net:** in Full, a room 0.7 °C too cold for 2 hours or 1.2 °C too
+  warm for 3 hours hands the heat demand back to the thermostat until
+  midnight (the card says why).
+- **The return setpoint follows the return while the compressor runs**, in
+  the Return setpoint and the Full stage: never below the return (rounded up
+  to the setpoint's step, raised at once as it rises). Measured on a Qube it
+  hardly modulates on its setpoint but switches off once the return is a
+  little above it and starts again after a pause - with the return rising
+  during a run, a setpoint for the floor at rest made it stop and start
+  every 25 minutes, half of all starts. The run now ends when the heat demand
+  does; a stop by itself all the same raises a margin above the return a
+  step. Replaces lowering the setpoint step by step while running.
+- **Fewer, longer runs:** a run starts once the heat owed is worth one and a
+  half minimum runs (was half). The 45 minutes on / 20 off stay minimums.
+- **The minimum floor temperature only with a floor sensor** - the measured
+  screed. Without one (or while it has no value) it asks for nothing and
+  floor control steers by the room; the card says the minimum needs a
+  sensor. The planned minimum on the water temperature is gone: on mild or
+  sunny days it made the house warmer than wanted.
+
 ## [2026.11.69] - 2026-11-29
 
 ### Added

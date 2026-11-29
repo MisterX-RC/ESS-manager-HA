@@ -222,6 +222,7 @@ const I18N = {
     hp_floor_min_t: "Min. floor temperature",
     hp_floor_min_meas: (t) => `Measured in the screed: ${t} °C`, hp_floor_min_cold: "floor too cold - heating",
     hp_floor_min_season: (t, tb) => `Not today: outdoor ${t} °C on average, at or above the heating limit of ${tb} °C`,
+    hp_floor_min_nosensor: "Only with a floor sensor (Configure) - without one floor control steers by the room",
     hp_floor_min_warn: (lim, tgt) => `Above ${lim} °C the house gets warmer than the wanted ${tgt} °C over the next 24 hours: the floor then gives off more heat than the house loses.`,
     fl_stage_watch: "Watching along: the thermostat switches, ESS Manager learns the floor",
     fl_stage_setpoint: "ESS Manager sets the return setpoint, the thermostat switches heat demand",
@@ -231,7 +232,8 @@ const I18N = {
     fl_wait_emission: (n, need) => `the floor's heat output: ${n} of ${need} running hours`,
     fl_wait_emission_err: (e) => `the floor's heat output fits better (now ${e} % off)`,
     fl_wait_response: (n, need, p, mp) => `the heat pump following the setpoint: ${n} of ${need} running hours` + (mp ? `, ${p} of ${mp} separate periods` : ``),
-    fl_wait_house: "the house model's self-check (Indoor tab)", fl_wait_thermostat_off: "the thermostat switched on again (it's off: no heating)",
+    fl_wait_house: "the floor-and-room model (learned once a day from the house's hours, checked on the last 7 days)",
+    fl_wait_comfort: "the room was too far off for hours - the thermostat switches until midnight", fl_wait_thermostat_off: "the thermostat switched on again (it's off: no heating)",
     fl_u_t: "Floor output", fl_u_unit: "kW per °C", fl_p_t: "Heat pump", fl_p_unit: "kW min - max", fl_delta_t: "Supply - return",
     fl_sp_t: "Return setpoint", fl_sp_unit: "planned / now", fl_debt_t: "Heat owed", fl_slab_t: "Floor", fl_slab_unit: "in the screed",
     fl_would: (on, why) => `${on ? "Would heat now" : "Wouldn't heat now"} - ${why}`,
@@ -454,6 +456,7 @@ const I18N = {
     hp_floor_min_t: "Min. vloertemperatuur",
     hp_floor_min_meas: (t) => `Gemeten in de dekvloer: ${t} °C`, hp_floor_min_cold: "vloer te koud - verwarmt",
     hp_floor_min_season: (t, tb) => `Vandaag niet: buiten gemiddeld ${t} °C, op of boven de stookgrens van ${tb} °C`,
+    hp_floor_min_nosensor: "Alleen met een vloersensor (Configureren) - zonder sensor regelt de vloersturing op de kamer",
     hp_floor_min_warn: (lim, tgt) => `Boven ${lim} °C wordt het huis de komende 24 uur warmer dan de gewenste ${tgt} °C: de vloer geeft dan meer warmte af dan het huis verliest.`,
     hp_tab_floor: "Vloer", fl_mode: "Vloersturing", fl_mode_watch: "Meekijken", fl_mode_setpoint: "Retoursetpoint", fl_mode_full: "Volledig",
     fl_stage_watch: "Meekijken: de thermostaat schakelt, ESS Manager leert de vloer",
@@ -464,7 +467,8 @@ const I18N = {
     fl_wait_emission: (n, need) => `de warmteafgifte van de vloer: ${n} van ${need} draaiuren`,
     fl_wait_emission_err: (e) => `een betere fit van de warmteafgifte (nu ${e} % ernaast)`,
     fl_wait_response: (n, need, p, mp) => `de warmtepomp die het setpoint volgt: ${n} van ${need} draaiuren` + (mp ? `, ${p} van ${mp} aparte perioden` : ``),
-    fl_wait_house: "de zelfcontrole van het huismodel (tabblad Binnen)", fl_wait_thermostat_off: "de thermostaat weer aan (hij staat uit: niet stoken)",
+    fl_wait_house: "het vloer-kamermodel (1× per dag geleerd uit de uren van het huis, gecontroleerd op de laatste 7 dagen)",
+    fl_wait_comfort: "de kamer zat urenlang te ver ernaast - de thermostaat schakelt tot middernacht", fl_wait_thermostat_off: "de thermostaat weer aan (hij staat uit: niet stoken)",
     fl_u_t: "Afgifte vloer", fl_u_unit: "kW per °C", fl_p_t: "Warmtepomp", fl_p_unit: "kW min - max", fl_delta_t: "Aanvoer - retour",
     fl_sp_t: "Retoursetpoint", fl_sp_unit: "gepland / nu", fl_debt_t: "Warmte te goed", fl_slab_t: "Vloer", fl_slab_unit: "in de dekvloer",
     fl_would: (on, why) => `${on ? "Zou nu stoken" : "Zou nu niet stoken"} - ${why}`,
@@ -4632,6 +4636,7 @@ class EssManagerHeatPumpCard extends EssChartCard {
         waits.push(this._t("fl_wait_response")(rs.n || 0, rs.needed || rs.min_hours || 24, rs.periods || 0, rs.min_periods || 0));
       }
       else if (w === "house") waits.push(this._t("fl_wait_house"));
+      else if (w === "comfort") waits.push(this._t("fl_wait_comfort"));
       else if (w === "thermostat_off") waits.push(this._t("fl_wait_thermostat_off"));
     }
     if (waits.length && mode !== stage) html += `<div class="hp-note">${esc(this._t("fl_waits"))}: ${waits.map(esc).join(" · ")}</div>`;
@@ -4870,6 +4875,10 @@ class EssManagerHeatPumpCard extends EssChartCard {
     const sea = mf.season || {};
     if (v > 0 && mf.mode === "off_season" && sea.t_out_c != null && sea.balance_c != null) {
       html += `<div style="opacity:.75;font-size:12px;margin:-4px 0 6px">${esc(this._t("hp_floor_min_season")(this._num(sea.t_out_c, 1), this._num(sea.balance_c, 1)))}</div>`;
+    }
+    // (2026.11.70) only with a floor sensor
+    if (v > 0 && mf.mode === "no_sensor") {
+      html += `<div style="opacity:.75;font-size:12px;margin:-4px 0 6px">${esc(this._t("hp_floor_min_nosensor"))}</div>`;
     }
     if (v > 0 && mf.sensor && mf.t_slab != null) {
       const cold = mf.floor_cold ? ` · <b>${esc(this._t("hp_floor_min_cold"))}</b>` : "";
