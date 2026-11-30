@@ -33,8 +33,9 @@ around the same prices.
   (from the weather, the sun and the wind), a learned thermostat, steering
   of the day / night temperature and buffering heat at cheap moments, and
   floor heating control for a Qube heat pump: its own model of the floor
-  and the room plans the heat ahead (sun included) and sets the return
-  setpoint and heat demand.
+  and the room plans the heat ahead (sun included), sets the return
+  setpoint and heat demand, and gives the battery planning the heat pump's
+  usage.
 - **Insight** - a forecast check (how good the usage and solar forecasts
   were, with a Safety buffer advice), what the battery saved against the
   same house without one, problem notices and diagnostics. When the price
@@ -87,7 +88,7 @@ predicted sessions of the coming days.
 
 **Heat pump** - the forecast per day from the weather, and in the other
 tabs the energy signature, what the model has learned, the indoor model
-and floor control.
+and floor control (the room against the comfort band).
 
 ![Heat pump card](https://raw.githubusercontent.com/MisterX-RC/ESS-manager-HA/main/docs/images/heatpump-card.jpg)
 

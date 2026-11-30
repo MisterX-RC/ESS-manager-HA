@@ -12,6 +12,34 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.76] - 2026-11-30
+
+### Changed
+- **Heat pump forecast from floor control's plan.** With floor control in
+  Full the heat pump runs by the floor-and-room model's plan, so the battery
+  planning now takes the heat pump's electricity for the hours that plan
+  covers (30) from it: the planned heat over the COP, plus the day model's
+  base with one total meter. Past the plan, and in the other stages, the day
+  model stays; the card's day totals follow. Played on three weeks of
+  measured data: 0.9 instead of 1.1 kWh a day off on average (per 6 hours
+  0.8 instead of 0.9).
+- **Heat pump card, Floor tab:** a chart of the room under the heat chart -
+  measured per hour, as the plan expects it, and the comfort band (wanted
+  temperature ± 0.2 °C) - and tiles with the floor-and-room model's accuracy
+  (6 hours ahead), its own correction of the target and today's starts (with
+  how many the heat pump stopped by itself).
+- **Heat pump card, Indoor tab:** with floor control in Full it shows the
+  floor-and-room model (when learned, its check, its plan for the room and
+  the heat pump's electricity, heat loss and floor-to-room figures) instead
+  of the hourly model's self-check, which doesn't decide anything there. The
+  notice "house warmer/colder than usual" isn't shown then either - the plan
+  is the forecast. Without floor control in Full nothing changes.
+
+### Fixed
+- **Floor tab: no text for "room below the comfort band".** Since 2026.11.73
+  a run started because the room was below the comfort band showed an empty
+  reason on the card.
+
 ## [2026.11.75] - 2026-11-30
 
 ### Fixed

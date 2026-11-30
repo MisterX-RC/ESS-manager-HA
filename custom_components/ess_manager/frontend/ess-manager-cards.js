@@ -240,6 +240,14 @@ const I18N = {
     fl_is: (on, why) => `${on ? "Heating" : "Not heating"} - ${why}`,
     fl_r_heat_owed: "heat owed", fl_r_running: "heat still owed", fl_r_delivered: "the planned heat is in", fl_r_too_warm: "room too warm",
     fl_r_too_cold: "room too cold", fl_r_idle: "no heat owed", fl_r_floor_cold: "floor below its minimum",
+    fl_r_heat_owed_low_room: "room below the comfort band - heat owed",
+    hp_rc_banner: "Floor-and-room model: steers the floor",
+    hp_rc_check: (d, n, e) => `Learned on ${d} from ${n} stretches of 24 hours; checked on the last 7 days: \u00b1${e} \u00b0C, 6 hours ahead.`,
+    hp_loss_t: "Heat loss", hp_loss_unit: "kW per \u00b0C indoor - outdoor", hp_uf_t: "Floor to room", hp_uf_unit: "kW per \u00b0C floor - room",
+    fl_room_meas: "room", fl_room_exp: "room expected", fl_band: "comfort band",
+    fl_rc_t: "Floor-and-room model", fl_rc_unit: "off on average, 6 hours ahead", fl_rc_wait: "not learned yet",
+    fl_off_t: "Target correction", fl_off_unit: (t) => `aims at ${t} \u00b0C`,
+    fl_runs_t: "Starts today", fl_runs_unit: (n) => `${n} stopped by itself`,
     fl_ref_slab: "to the screed", fl_ref_room: "to the room",
     fl_delivered: "heat delivered", fl_planned: "heat planned", fl_sp_actual: "return setpoint", fl_sp_plan: "planned return setpoint",
     fl_note: "Heat in thermal kWh per hour. The supply and return temperatures only count with the circulation pump running.",
@@ -475,6 +483,14 @@ const I18N = {
     fl_is: (on, why) => `${on ? "Stookt" : "Stookt niet"} - ${why}`,
     fl_r_heat_owed: "warmte te goed", fl_r_running: "nog warmte te goed", fl_r_delivered: "de geplande warmte zit erin", fl_r_too_warm: "kamer te warm",
     fl_r_too_cold: "kamer te koud", fl_r_idle: "geen warmte te goed", fl_r_floor_cold: "vloer onder het minimum",
+    fl_r_heat_owed_low_room: "kamer onder de comfortband - warmte te goed",
+    hp_rc_banner: "Vloer-kamermodel: stuurt de vloer",
+    hp_rc_check: (d, n, e) => `Geleerd op ${d} uit ${n} stukken van 24 uur; controle op de laatste 7 dagen: \u00b1${e} \u00b0C, 6 uur vooruit.`,
+    hp_loss_t: "Warmteverlies", hp_loss_unit: "kW per \u00b0C binnen - buiten", hp_uf_t: "Vloer naar kamer", hp_uf_unit: "kW per \u00b0C vloer - kamer",
+    fl_room_meas: "kamer", fl_room_exp: "kamer verwacht", fl_band: "comfortband",
+    fl_rc_t: "Vloer-kamermodel", fl_rc_unit: "gemiddeld ernaast, 6 uur vooruit", fl_rc_wait: "nog niet geleerd",
+    fl_off_t: "Doelcorrectie", fl_off_unit: (t) => `stuurt op ${t} \u00b0C`,
+    fl_runs_t: "Starts vandaag", fl_runs_unit: (n) => `${n} zelf afgeslagen`,
     fl_ref_slab: "naar de dekvloer", fl_ref_room: "naar de kamer",
     fl_delivered: "warmte geleverd", fl_planned: "warmte gepland", fl_sp_actual: "retoursetpoint", fl_sp_plan: "gepland retoursetpoint",
     fl_note: "Warmte in thermische kWh per uur. De aanvoer- en retourtemperatuur tellen alleen als de circulatiepomp draait.",
@@ -4554,7 +4570,8 @@ class EssManagerHeatPumpCard extends EssChartCard {
         </div>
       </div>`;
     html += this._banner(hp, correcting, corr);
-    html += this._houseBanner(hp);
+    // (2026.11.76) with floor control's plan as the forecast the old house banner doesn't apply
+    if (!(hp.forecast_source && hp.forecast_source.kind === "floor_plan")) html += this._houseBanner(hp);
     html += `
       <div class="hp-tabs" role="tablist" aria-label="${esc(this._t("hp_view"))}">
         <button type="button" role="tab" data-tab="forecast" aria-selected="${tab === "forecast"}">${esc(this._t("hp_tab_forecast"))}</button>
@@ -4685,6 +4702,41 @@ class EssManagerHeatPumpCard extends EssChartCard {
       html += `<div class="chart" style="height:${h}px">${svg}</div>`;
       html += `<div class="hp-legend"><span><i style="display:inline-block;width:10px;height:8px;background:${opt.hp_color};opacity:.85"></i>${esc(this._t("fl_delivered"))}</span><span><i style="display:inline-block;width:10px;height:8px;border:1px dashed #aaa"></i>${esc(this._t("fl_planned"))}</span><span><i style="display:inline-block;width:14px;height:2px;background:var(--primary-text-color,#f0f0f0)"></i>${esc(this._t("fl_sp_actual"))}</span><span><i style="display:inline-block;width:14px;height:0;border-top:2px dashed var(--primary-text-color,#f0f0f0)"></i>${esc(this._t("fl_sp_plan"))}</span></div>`;
     }
+    // (2026.11.76) the room: measured per hour, expected by the floor-and-room
+    // model's plan, and the comfort band around the wanted temperature
+    const roomPast = recent.filter((r) => r.room != null).map((r) => [r.h * 1000 + 1800000, r.room]);
+    const roomNext = next.filter((r) => r.temp != null).map((r) => [r.h * 1000 + 1800000, r.temp]);
+    if (roomPast.length + roomNext.length > 1) {
+      const w = this._chartWidth();
+      const h = 150;
+      const left = 30, right = 34, top = 10, bottom = 24;
+      const hours = recent.map((r) => r.h * 1000).concat(next.map((r) => r.h * 1000));
+      const xMin = Math.min(...hours), xMax = Math.max(...hours) + 3600000;
+      const X = (t) => left + ((t - xMin) / Math.max(xMax - xMin, 1)) * (w - left - right);
+      const tgt = n.target != null ? Number(n.target) : null;
+      const vals = roomPast.concat(roomNext).map((p) => p[1]).concat(tgt != null ? [tgt - 0.3, tgt + 0.3] : []);
+      const lo = Math.floor(Math.min(...vals) * 2) / 2, hi = Math.ceil(Math.max(...vals) * 2) / 2;
+      const Y = (v) => top + (1 - (v - lo) / Math.max(hi - lo, 0.1)) * (h - top - bottom);
+      let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block">`;
+      for (let v = lo; v <= hi + 1e-9; v += 0.5) {
+        svg += `<line x1="${left}" y1="${Y(v).toFixed(1)}" x2="${w - right}" y2="${Y(v).toFixed(1)}" stroke="rgba(127,127,127,.18)"></line><text x="${left - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${esc(this._num(v, 1))}</text>`;
+      }
+      if (tgt != null) {
+        svg += `<rect x="${left}" y="${Y(tgt + 0.2).toFixed(1)}" width="${w - left - right}" height="${(Y(tgt - 0.2) - Y(tgt + 0.2)).toFixed(1)}" fill="${opt.hp_color}" fill-opacity=".13"></rect>`;
+        svg += `<line x1="${left}" y1="${Y(tgt).toFixed(1)}" x2="${w - right}" y2="${Y(tgt).toFixed(1)}" stroke="${opt.hp_color}" stroke-opacity=".45" stroke-dasharray="2 3"></line>`;
+      }
+      const line = (pts) => pts.map(([t, v], i) => `${i ? "L" : "M"} ${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ");
+      if (roomPast.length > 1) svg += `<path d="${line(roomPast)}" fill="none" stroke="${opt.hp_color}" stroke-width="2"></path>`;
+      const nextPts = roomPast.length && roomNext.length ? [roomPast[roomPast.length - 1], ...roomNext] : roomNext;
+      if (nextPts.length > 1) svg += `<path d="${line(nextPts)}" fill="none" stroke="var(--primary-text-color,#f0f0f0)" stroke-width="1.6" stroke-dasharray="4 4"></path>`;
+      if (next.length) svg += `<line x1="${X(next[0].h * 1000).toFixed(1)}" y1="${top}" x2="${X(next[0].h * 1000).toFixed(1)}" y2="${h - bottom}" stroke="rgba(127,127,127,.6)"></line>`;
+      for (let t = Math.ceil(xMin / 21600000) * 21600000; t <= xMax; t += 21600000) svg += `<text x="${X(t).toFixed(1)}" y="${h - 6}" text-anchor="middle">${esc(f.time(t))}</text>`;
+      svg += "</svg>";
+      html += `<div class="chart" style="height:${h}px">${svg}</div>`;
+      html += `<div class="hp-legend"><span><i style="display:inline-block;width:12px;height:2px;background:${opt.hp_color};vertical-align:middle"></i>${esc(this._t("fl_room_meas"))}</span><span><i style="display:inline-block;width:12px;border-top:2px dashed var(--primary-text-color,#f0f0f0);vertical-align:middle"></i>${esc(this._t("fl_room_exp"))}</span>`
+        + (tgt != null ? `<span><i style="display:inline-block;width:10px;height:8px;background:${opt.hp_color};opacity:.25"></i>${esc(this._t("fl_band"))} ${esc(this._num(tgt - 0.2, 1))}-${esc(this._num(tgt + 0.2, 1))}</span>` : "")
+        + `</div>`;
+    }
     const tiles = [];
     // (2026.11.61) which reference the emission in use has: the screed (floor sensor) or the room
     if (m.u) tiles.push([this._t("fl_u_t"), this._num(m.u, 2), `${this._t("fl_u_unit")} ${this._t(m.slab ? "fl_ref_slab" : "fl_ref_room")}`]);
@@ -4693,6 +4745,13 @@ class EssManagerHeatPumpCard extends EssChartCard {
     tiles.push([this._t("fl_sp_t"), `${n.sp_planned != null ? this._num(n.sp_planned, 1) : "\u2014"} / ${n.sp != null ? this._num(n.sp, 1) : "\u2014"} \u00b0C`, this._t("fl_sp_unit")]);
     tiles.push([this._t("fl_debt_t"), `${this._num(Math.max(n.debt_kwh || 0, 0), 1)} kWh`, ""]);
     if (n.t_slab != null) tiles.push([this._t("fl_slab_t"), `${this._num(n.t_slab, 1)} \u00b0C`, this._t("fl_slab_unit")]);
+    // (2026.11.76) the floor-and-room model: how well it predicts, its own
+    // correction of the target, today's starts
+    const rc = fl.rc || {};
+    if (rc.ok && rc.check && rc.check.mae_6h_c != null) tiles.push([this._t("fl_rc_t"), `\u00b1${this._num(rc.check.mae_6h_c, 2)} \u00b0C`, this._t("fl_rc_unit")]);
+    else if (fl.rc) tiles.push([this._t("fl_rc_t"), "\u2014", this._t("fl_rc_wait")]);
+    if (rc.ok && n.target != null) tiles.push([this._t("fl_off_t"), `${(rc.offset_c || 0) >= 0 ? "+" : "\u2212"}${this._num(Math.abs(rc.offset_c || 0), 2)} \u00b0C`, this._t("fl_off_unit")(this._num(Number(n.target) + (rc.offset_c || 0), 2))]);
+    if (rc.runs_today) tiles.push([this._t("fl_runs_t"), String(rc.runs_today.starts || 0), this._t("fl_runs_unit")(rc.runs_today.short || 0)]);
     html += `<div class="hp-tiles">${tiles.map(([a, b, c]) => `<div class="hp-tile"><span>${esc(a)}</span><span>${esc(b)}</span><span>${esc(c)}</span></div>`).join("")}</div>`;
     if (m.n && m.err != null) html += `<div class="hp-note">${esc(this._t("fl_learned")(m.n, Math.round(m.err * 100)))}</div>`;
     html += `<div class="hp-note">${esc(this._t("fl_note"))}</div>`;
@@ -4755,9 +4814,17 @@ class EssManagerHeatPumpCard extends EssChartCard {
   _indoor(hp, opt) {
     // the house hour by hour (2026.10.17): measured, forecast, the target
     const hm = hp.house_model;
-    const stageText = this._t("hp_stage_" + (hm.stage || "learning"));
-    const rev = hm.review || {};
-    let html = `<div class="hp-banner${hm.stage === "used" || hm.stage === "steering" ? " house" : ""}">${icon("home", "var(--hp)", 18)}<div><b>${esc(stageText)}</b>`;
+    // (2026.11.76) floor control in Full steers by the floor-and-room model: its
+    // status, plan and figures here instead of the hourly model's self-check
+    const fl = hp.floor || {};
+    const rcm = fl.rc || {};
+    const rcOn = fl.stage === "full" && !!rcm.ok;
+    const stageText = rcOn ? this._t("hp_rc_banner") : this._t("hp_stage_" + (hm.stage || "learning"));
+    const rev = rcOn ? {} : hm.review || {};
+    let html = `<div class="hp-banner${rcOn || hm.stage === "used" || hm.stage === "steering" ? " house" : ""}">${icon("home", "var(--hp)", 18)}<div><b>${esc(stageText)}</b>`;
+    if (rcOn && rcm.check) {
+      html += `<br>${esc(this._t("hp_rc_check")(String(rcm.day || "").split("-").reverse().join("-"), rcm.n || 0, this._num(rcm.check.mae_6h_c, 2)))}`;
+    }
     if (rev.hour_error_kwh != null) {
       // per block of rev.block_hours since 2026.11.35 (per hour before)
       html += `<br>${esc(this._t("hp_review")(rev.days, this._num(rev.hour_error_kwh, 2), this._num(rev.pattern_error_kwh, 2), this._num(rev.temp_error_c, 1), rev.block_hours || 1))}`;
@@ -4767,11 +4834,11 @@ class EssManagerHeatPumpCard extends EssChartCard {
       // the days needed follow their spread (2026.11.43)
       else if (!rev.passed && rev.needed_raw != null && rev.needed_raw > 14) html += `<br>${esc(this._t("hp_review_spread")(rev.days))}`;
       else if (!rev.passed && rev.needed_days != null && rev.days < rev.needed_days) html += `<br>${esc(this._t("hp_review_days")(rev.days, rev.needed_days))}`;
-    } else if (hm.stage !== "learning") {
+    } else if (!rcOn && hm.stage !== "learning") {
       html += `<br>${esc(this._t("hp_review_wait")(rev.days || 0, rev.needed_days || 6))}`;
     }
     // the learned thermostat (2026.11.36: how many switches are needed depends on their spread)
-    const th = hm.thermostat;
+    const th = rcOn ? null : hm.thermostat;
     if (th && th.kind === "learning" && th.needed_on) {
       html += `<br>${esc(this._t("hp_thermo_learning")(th.n_on, th.needed_on, th.n_off, th.needed_off))}`;
     } else if (th && th.kind === "on_off") {
@@ -4779,7 +4846,14 @@ class EssManagerHeatPumpCard extends EssChartCard {
       html += `<br>${esc(this._t("hp_thermo_learned")(sg(th.on_c), sg(th.off_c)))}`;
     }
     html += "</div></div>";
-    const fc = hm.forecast;
+    let fc = hm.forecast;
+    if (rcOn && rcm.plan && rcm.plan.temps && (fl.next || []).length) {
+      // the plan's room, from now on; its heat pump electricity is the forecast's first hours
+      const now = fl.now || {};
+      const tgt = (hm.forecast && hm.forecast.target) || rcm.plan.temps.map(() => now.target);
+      fc = { start: fl.next[0].h, temps: [now.room != null ? now.room : rcm.plan.temps[0], ...rcm.plan.temps],
+        kwh: (hp.forecast_120h || []).slice(0, rcm.plan.temps.length), target: tgt.slice(0, rcm.plan.temps.length + 1).filter((v) => v != null) };
+    }
     if (fc && fc.temps && fc.temps.length > 1) {
       const w = this._chartWidth();
       const h = 220;
@@ -4826,7 +4900,7 @@ class EssManagerHeatPumpCard extends EssChartCard {
       html += `<div class="chart" style="height:${h}px">${svg}</div>`;
       html += `<div class="hp-legend"><span><i style="display:inline-block;width:14px;height:2px;background:${opt.hp_color}"></i>${esc(this._t("hp_measured_in"))}</span><span><i style="display:inline-block;width:14px;height:2px;background:var(--primary-text-color,#f0f0f0)"></i>${esc(this._t("hp_expected_in"))}</span><span><i style="display:inline-block;width:14px;height:0;border-top:2px dashed #a0a0a0"></i>${esc(this._t("hp_target_in"))}</span>${qMeas.length ? `<span><i style="display:inline-block;width:10px;height:8px;background:${opt.hp_color};opacity:.85"></i>${esc(this._t("hp_heat_meas"))}</span>` : ""}<span><i style="display:inline-block;width:10px;height:8px;background:${opt.hp_color};opacity:.4"></i>${esc(this._t(qMeas.length ? "hp_heat_exp" : "hp_heat_kwh"))}</span></div>`;
     }
-    const plan = hm.plan;
+    const plan = rcOn ? null : hm.plan;
     if (plan && (plan.boost || plan.dip)) {
       const f = formats(this._hass);
       const parts = [];
@@ -4836,7 +4910,10 @@ class EssManagerHeatPumpCard extends EssChartCard {
     }
     const tiles = [];
     if (hm.cop) tiles.push([this._t("hp_cop_t"), `${this._num(hm.cop.at_7, 1)} / ${this._num(hm.cop.at_minus_2, 1)}`, this._t("hp_cop_unit")]);
-    if (hm.model) {
+    if (rcOn && rcm.params) {
+      tiles.push([this._t("hp_loss_t"), this._num(rcm.params.Ua, 3), this._t("hp_loss_unit")]);
+      tiles.push([this._t("hp_uf_t"), this._num(rcm.params.Uf, 2), this._t("hp_uf_unit")]);
+    } else if (hm.model) {
       tiles.push([this._t("hp_floor_t"), `${this._num(hm.model.tau, 0)} h`, this._t("hp_floor_unit")]);
       tiles.push([this._t("hp_heatup_t"), `${this._num(hm.model.g * 10, 2)} \u00b0C`, this._t(hm.model.thermal ? "hp_heatup_unit_th" : "hp_heatup_unit_el")]);
     }
@@ -4853,7 +4930,7 @@ class EssManagerHeatPumpCard extends EssChartCard {
       html += row(this._t("hp_day_t"), c.day, "\u00b0C", 1) + row(this._t("hp_night_t"), c.night, "\u00b0C", 1)
         + row(this._t("hp_day_from_t"), c.day_from, this._t("hp_hour"), 0) + row(this._t("hp_night_from_t"), c.night_from, this._t("hp_hour"), 0)
         + row(this._t("hp_delta_t"), c.delta, "\u00b0C", 1) + this._floorMin(hp);
-      if (on && hm.stage !== "steering") html += `<div class="hp-note">${esc(this._t("hp_steer_wait"))}</div>`;
+      if (on && !rcOn && hm.stage !== "steering") html += `<div class="hp-note">${esc(this._t("hp_steer_wait"))}</div>`;
       if (hm.steer && hm.steer.override_until) html += `<div class="hp-note">${esc(this._t("hp_override")(formats(this._hass).time(hm.steer.override_until * 1000)))}</div>`;
     } else {
       html += this._floorMin(hp);

@@ -508,3 +508,30 @@ async def test_floor_hot_water_heat_not_counted_for_the_floor(hass, freezer, mon
     now_d = co.data["heat_pump"]["floor"]["now"]
     assert now_d["would_heat"] and now_d["debt_kwh"] > 0.3
     assert not any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
+
+
+async def test_floor_plan_drives_the_heat_pump_forecast_in_full(hass, freezer):
+    """2026.11.76: in Full the heat pump's electricity of the hours the
+    floor-and-room plan covers is its planned heat over the COP (the card's
+    day totals follow); past the plan, or outside Full, the day model stays."""
+    co, _ = await _floor_a(hass, freezer)
+    tz = dt_util.get_default_time_zone()
+    hour0 = int(dt_util.now().replace(minute=0, second=0, microsecond=0).timestamp())
+    co.floor.rc_plan = {"key": [hour0, [21.0] * 30, 0.0], "q": [3.0] * 30, "temps": [21.0] * 30}
+    co.hp.house = {"cop": {"c0": 3.0, "c1": 0.0}}
+    hourly = [(5.0, 0.0, 0.0)] * 120
+    today = dt_util.now().date().isoformat()
+
+    def attr(stage):
+        return {"used": True, "floor": {"stage": stage}, "days": [{"date": today, "kwh": 5.0}], "total_kwh": 5.0}
+
+    a = attr("full")
+    out = co._hp_total_from_floor([0.2] * 120, a, "separate", hour0, hourly, tz)
+    assert out[0] == 1.0 and out[29] == 1.0 and out[30] == 0.2
+    assert a["forecast_source"]["kind"] == "floor_plan" and a["days"][0]["kwh"] > 5.0
+    a = attr("setpoint")
+    assert co._hp_total_from_floor([0.2] * 120, a, "separate", hour0, hourly, tz) == [0.2] * 120
+    assert "forecast_source" not in a
+    # a plan from an earlier hour isn't used
+    co.floor.rc_plan["key"][0] = hour0 - 3600
+    assert co._hp_total_from_floor([0.2] * 120, attr("full"), "separate", hour0, hourly, tz) == [0.2] * 120

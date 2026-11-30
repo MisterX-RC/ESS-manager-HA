@@ -7421,6 +7421,17 @@ _r0 = fcm.control_step({**_stl, "debt": 0.0}, 1_800_000_000.0, 0.0, 0.0, 20.7, 2
 check("floor: room under the band (20.7 for 21.0) -> starts with a little owed; in the band it waits for a run's worth; nothing owed -> no start",
       _rl["on"] and _rl["reason"] == "heat_owed_low_room" and not _rn["on"] and not _r0["on"])
 
+# 2026.11.76: every floor control reason has a text on the card (en + nl), the
+# floor tab shows the room and the model, the indoor tab the floor-and-room model
+import re as _re_fl
+_fl_reasons = set(_re_fl.findall(r'reason = (?:True|False), "([a-z_]+)"', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "custom_components", "ess_manager", "floor_control.py"), encoding="utf-8").read()))
+_fl_reasons |= {"idle", "running"}
+check("floor card: a text for every floor control reason, in both languages",
+      _fl_reasons and all(_tpl.count("fl_r_" + r + ":") >= 2 for r in _fl_reasons))
+check("floor card: room chart with the comfort band, model tiles; indoor tab with the floor-and-room model",
+      "fl_room_exp" in _tpl and "fl_rc_t" in _tpl and "fl_runs_t" in _tpl and "rcOn" in _tpl
+      and 'hp.forecast_source.kind === "floor_plan"' in _tpl)
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

@@ -249,7 +249,8 @@ or a correction (the last days used more or less than the model said, with
 the thermostat change when a wanted temperature is set). With the house
 warmer or colder than usual a second notice says so: "House 1.9 °C warmer
 than usual at this time: expected to heat again from 02:00 (1.0 kWh less)",
-or the kWh extra to warm it up. Three tabs:
+or the kWh extra to warm it up (not while floor control in Full plans the
+heat pump - its plan is the forecast then). The tabs:
 
 - **Forecast** (open by default): each day with its temperature, wind,
   direction and sun, a bar with the model's energy and a marker for what
@@ -274,6 +275,20 @@ or the kWh extra to warm it up. Three tabs:
   cooler when, what it saves); COP at 7 and −2 °C, the floor's delay, the
   heat-up per 10 kWh. With step 2 the steering switch and the day/night
   temperatures, their hours and the buffer range, with − and + buttons.
+  With floor control in Full the floor-and-room model steers: the tab shows
+  when it was learned and how well it predicts (the room 6 hours ahead on the
+  last 7 days), the room it expects with its plan for the next 30 hours, the
+  heat pump electricity of that plan, and the house's heat loss and the
+  floor's heat to the room instead of the hourly model's self-check.
+- **Floor** (with floor control): the stage and why it heats or not, the
+  stage buttons, the highest return setpoint; a chart of the heat per hour
+  (measured and planned the last 24 hours, planned the next 12) with the
+  return setpoint, and under it the room: measured, as the plan expects it,
+  and the comfort band (the wanted temperature ± 0.2 °C); tiles with the
+  floor's output, the heat pump's power, supply - return, the return
+  setpoint, the heat owed, the floor-and-room model's accuracy, its own
+  correction of the target and today's starts (and how many the heat pump
+  stopped by itself).
 
 | Option | Default | What it does |
 |---|---|---|

@@ -2826,7 +2826,44 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             attribute["floor"] = await self._async_floor(conf, now, hour0, indoor, hourly, setpoint, attribute)
         except Exception as err:  # noqa: BLE001 - floor control must never stop the planning
             _LOGGER.warning("ESS Manager (%s): floor control skipped this cycle: %s", self.entry.title, err)
+        total = self._hp_total_from_floor(total, attribute, meter, hour0, hourly, tz)
         return total, attribute
+
+    def _hp_total_from_floor(self, total: Optional[list[float]], attribute: dict[str, Any], meter: str,
+                             hour0: int, hourly: list, tz: Any) -> Optional[list[float]]:
+        """(as of 2026.11.76) floor control in Full switches the heat pump by the
+        floor-and-room model's plan: the heat pump's electricity of the hours that
+        plan covers is its planned heat over the COP (with a total meter plus the
+        day model's base - hot water, standby), not the day model spread over the
+        hours. The card's day totals follow; past the plan the day model stays."""
+        fl = attribute.get("floor") or {}
+        plan = self.floor.rc_plan
+        if (not total or meter == HP_METER_NONE or not attribute.get("used") or fl.get("stage") != fc.MODE_FULL
+                or not plan or (plan.get("key") or [None])[0] != hour0 or not plan.get("q")):
+            return total
+        copm = (self.hp.house or {}).get("cop")
+        base = 0.0
+        if meter == HP_METER_TOTAL:
+            coef = (self.hp.model or {}).get("coef") or [0.0]
+            base = max(coef[0], 0.0) / 24.0
+        out = list(total)
+        per_day: dict[str, float] = {}
+        n = min(len(plan["q"]), len(out), len(hourly))
+        for i in range(n):
+            t_out = hourly[i][0] if hourly[i] else None
+            cop = heatpump_house.cop_at(copm, t_out) if copm else (fl.get("cop") or fc.DEFAULT_COP)
+            v = round(base + max(float(plan["q"][i]), 0.0) / max(cop, 1.0), 3)
+            d = datetime.fromtimestamp(hour0 + i * 3600, tz).date().isoformat()
+            per_day[d] = per_day.get(d, 0.0) + (v - out[i])
+            out[i] = v
+        for day in attribute.get("days") or []:
+            if day.get("kwh") is not None and day.get("date") in per_day:
+                day["kwh"] = round(max(day["kwh"] + per_day[day["date"]], 0.0), 2)
+        if attribute.get("total_kwh") is not None:
+            attribute["total_kwh"] = round(sum(d["kwh"] for d in attribute.get("days") or [] if d.get("kwh") is not None), 2)
+        attribute["forecast_120h"] = out
+        attribute["forecast_source"] = {"kind": "floor_plan", "hours": n}
+        return out
 
     # -- usage forecast sources ---------------------------------------------------
     async def _async_get_measured_usage_forecast(self, conf: dict[str, Any], now: datetime) -> list[float]:

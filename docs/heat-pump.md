@@ -380,7 +380,13 @@ before that it took days, so a floor the model believed warm held back the
 heat while the room sat under the band). The plan keeps the room near the wanted temperature with
 the heat pump's power as the limit, smooth from hour to hour; at night (a
 lower wanted temperature) the room counts half, so warming up after a night
-setback is spread out and ends when the day temperature starts.
+setback is spread out and ends when the day temperature starts. In Full the
+heat pump's electricity for the battery planning comes from this plan for
+the hours it covers (the planned heat over the COP, plus the day model's base
+with one total meter); past it, and in the other stages, the day model
+stays. Played on three weeks of measured data the plan's day totals were
+closer to the measured heating electricity than the day model's (0.9 against
+1.1 kWh a day off on average, per 6 hours 0.8 against 0.9).
 
  **Its own correction.** While floor control steers, the
 room's mean error over the day's hours (07:00-23:00) is kept; the next day
