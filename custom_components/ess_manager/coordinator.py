@@ -2447,7 +2447,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             keep = float(floor.ctl.get("debt") or 0.0) if recent else 0.0
             floor.ctl.update({"on": bool(demand_on), "since": now_ts - max(fc.MIN_RUN_S, fc.MIN_OFF_S),
                               "debt": keep, "last": now_ts})
-        delivered = (readings["p_th"] or 0.0) if demand_on is not False else 0.0
+        # (as of 2026.11.75) heat into hot water (the Qube's status or its valve)
+        # isn't delivered to the floor - the heat owed runs on, the floor gets it
+        # as soon as the heat pump is back on the floor
+        hot_water = readings["valve"] == fc.VALVE_HOT_WATER or readings["hp_state"] in fc.HP_HOT_WATER
+        delivered = (readings["p_th"] or 0.0) if (demand_on is not False and not hot_water) else 0.0
         step = fc.control_step(floor.ctl, now_ts, plan_kw or 0.0, delivered, indoor, setpoint, p_min, p_max,
                                floor_cold=floor.cold, min_band=min_band)
 

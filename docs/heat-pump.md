@@ -508,7 +508,11 @@ themselves, and only the minutes it really heats the floor count: status
 there. Its start-up, the waits after it reached the return setpoint (heat
 demand stays on, the pump runs, no heat) and hot water - also inside a
 heating run - don't. Once hours come with the status, the floor is learned
-from those only (`floor_records` in the diagnostics: `heat_s`, `dhw_s`).
+from those only (`floor_records` in the diagnostics: `heat_s`, `dhw_s`). In Full, heat
+made while the status or the valve says hot water (also anti-legionella) is
+never counted as delivered to the floor: the heat owed runs on and the heat
+demand stays on, so the floor gets its heat as soon as the heat pump is back
+on it.
 
 **Setting it up:**
 

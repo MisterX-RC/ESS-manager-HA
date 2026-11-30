@@ -12,6 +12,21 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.75] - 2026-11-30
+
+### Fixed
+- **Floor control counted hot-water heat as heat for the floor.** In Full the
+  heat delivered was the measured heat whenever the heat demand was on - also
+  while the heat pump made hot water (a hot-water or anti-legionella run, the
+  three-way valve on hot water), when none of it goes into the floor. A run
+  then ended as "delivered" after its minimum time and, once the hot water
+  was done, floor control waited for a new run's worth of heat owed while
+  the room was already below the comfort band. With the heat pump's status or
+  valve on hot water the heat now isn't counted: the heat owed runs on, the
+  heat demand stays on and the floor is heated as soon as the heat pump is
+  back on it. Without a heat pump status/valve nothing changes (hot water
+  can't be told apart from the measured heat alone).
+
 ## [2026.11.74] - 2026-11-30
 
 ### Fixed

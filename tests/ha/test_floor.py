@@ -479,3 +479,32 @@ async def test_floor_run_goes_on_over_a_restart(hass, freezer, monkeypatch):
     freezer.tick(timedelta(minutes=1))
     await co.async_refresh()
     assert any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
+
+
+async def test_floor_hot_water_heat_not_counted_for_the_floor(hass, freezer, monkeypatch):
+    """2026.11.75: while the Qube makes hot water (anti-legionella, valve on
+    hot water) the measured heat isn't delivered to the floor - the heat owed
+    runs on and the demand stays on instead of ending as "delivered"."""
+    from custom_components.ess_manager import floor_control
+
+    device, ids = charger_device(hass, "qube_heatpump", [
+        ("sensor", "q-status", "status_heatpump", "qube_status"),
+        ("sensor", "q-valve", "threeway_valve_status", "qube_valve"),
+    ])
+    hass.states.async_set(ids["qube_status"], "anti_legionella")
+    hass.states.async_set(ids["qube_valve"], "dhw")
+    co, _ = await _floor_a(hass, freezer, extra={"floor_qube_device": device})
+    monkeypatch.setattr(floor_control, "effective_stage", lambda *a, **k: ("full", []))
+    co._floor_rc_plan = lambda *a, **k: {"q": [1.4] * 30, "temps": [20.7] * 30}
+    hass.states.async_set("sensor.indoor", "20.7", {"unit_of_measurement": "°C"})
+    switch_calls = []
+    record_calls(hass, "switch", "turn_off", switch_calls)
+    now = dt_util.now().timestamp()
+    co.floor.stage = "watch"
+    co.floor.ctl = {"on": True, "since": now - 3600, "debt": 0.3, "last": now - 60, "hour": int(now // 3600)}
+    for _ in range(15):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    now_d = co.data["heat_pump"]["floor"]["now"]
+    assert now_d["would_heat"] and now_d["debt_kwh"] > 0.3
+    assert not any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
