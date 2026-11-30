@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.74] - 2026-11-30
+
+### Fixed
+- **Floor control: the room stayed under the comfort band for hours without
+  heating.** The model of the floor and the room nudged its floor estimate
+  towards what the measured room showed only very slowly (about 0.02 °C an
+  hour). When the model believed the floor warmer than it was, it kept
+  expecting the room to warm up by itself, planned no heat and even ran
+  ahead of the plan, so nothing was owed while the room sat 0.3 °C under the
+  wanted temperature. The floor estimate now follows the difference five
+  times faster and is right again within a few hours. Played on two weeks of
+  measured data with a deliberately wrong model (sun and floor heat off), cold
+  weeks: in-band hours 14.4 -> 15.3 a day, too-cold daytime hours 1.1 -> 0.5;
+  with a right model: the same in-band hours, fewer too-cold hours. In mild
+  weeks the wrong model gains nothing (0.1 h a day more too cold).
+  Starting below the band whenever the plan asks heat (also tried) made no
+  difference in the replay and is not included.
+
 ## [2026.11.73] - 2026-11-30
 
 ### Fixed

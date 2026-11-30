@@ -242,6 +242,11 @@ def params_of(model: Optional[Mapping[str, Any]]) -> Optional[list[float]]:
 
 
 # -- every cycle ----------------------------------------------------------------
+OBS_ROOM = 0.07         # per minute: the room estimate pulled to the measurement
+OBS_FLOOR = 0.1         # ... and the floor estimate moved with the same difference (a floor
+                        # the model sees too warm is set right within hours, not days)
+
+
 def observe(p: Sequence[float], state: Optional[dict[str, float]], dt_s: float, q: float, to: Optional[float],
             sun: Optional[float], room: Optional[float]) -> dict[str, float]:
     """The floor and room as the model sees them, moved on by `dt_s` seconds
@@ -263,8 +268,8 @@ def observe(p: Sequence[float], state: Optional[dict[str, float]], dt_s: float, 
     if room is not None and h > 0:
         k = min(h * 60, 1.0)
         err = room - tr
-        tr += (1 - (1 - 0.07) ** k) * err
-        tf += (1 - (1 - 0.02) ** k) * err
+        tr += (1 - (1 - OBS_ROOM) ** k) * err
+        tf += (1 - (1 - OBS_FLOOR) ** k) * err
     return {"tf": round(tf, 4), "tr": round(tr, 4), "sun_f": round(sf, 4)}
 
 

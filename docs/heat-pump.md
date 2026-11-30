@@ -374,7 +374,10 @@ compared with the measured room. It needs the heat into the house (a heat
 meter) and is checked on the last 7 days, which it doesn't learn from: the
 room 6 hours ahead must be within 0.15 °C on average. Every minute the model
 follows the house: the floor and the room as it expects them, nudged towards
-the measured room. The plan keeps the room near the wanted temperature with
+the measured room. When the room stays colder than the model expects, the
+floor estimate comes down with it within a few hours (since 2026.11.74;
+before that it took days, so a floor the model believed warm held back the
+heat while the room sat under the band). The plan keeps the room near the wanted temperature with
 the heat pump's power as the limit, smooth from hour to hour; at night (a
 lower wanted temperature) the room counts half, so warming up after a night
 setback is spread out and ends when the day temperature starts.

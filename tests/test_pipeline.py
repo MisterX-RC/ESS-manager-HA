@@ -7386,6 +7386,12 @@ for _k in range(120):
     _ob = house_rc.observe(_rcl, _ob, 60.0, 1.0, 5.0, 0.0, 20.5)
 check("observer: follows the measured room, the floor somewhere above it",
       abs(_ob["tr"] - 20.5) < 0.1 and _ob["tf"] > _ob["tr"])
+_obw = _obm = {"tf": 22.5, "tr": 21.3, "sun_f": 0.0}
+for _k in range(180):
+    _obw = house_rc.observe(_rcl, _obw, 60.0, 0.0, 5.0, 0.0, 20.7)
+    _obm = house_rc.observe(_rcl, _obm, 60.0, 0.0, 5.0, 0.0, None)
+check("observer: a floor the model sees too warm (room measured colder) is brought down within hours",
+      house_rc.OBS_FLOOR >= 0.1 and _obm["tf"] - _obw["tf"] > 0.8 and abs(_obw["tr"] - 20.7) < 0.1)
 check("target correction: half the day's error off, at most 0.3",
       house_rc.next_offset(0.0, 0.2) == -0.1 and house_rc.next_offset(-0.25, 0.4) == -0.3
       and house_rc.next_offset(0.1, None) == 0.1)
