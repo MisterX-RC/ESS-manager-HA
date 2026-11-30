@@ -4541,7 +4541,7 @@ _r = fcm.control_step(_st, _t, 2.0, 0.0, 20.0, 20.5, 1.5, 4.0)
 check("floor: idle and nothing owed yet -> stays off", not _r["on"])
 _ons = []
 for k in range(1, 70):   # a minute apart, 2 kW planned, nothing delivered
-    _r = fcm.control_step(_st, _t + 60 * k, 2.0, 0.0, 20.0, 20.5, 1.5, 4.0)
+    _r = fcm.control_step(_st, _t + 60 * k, 2.0, 0.0, 20.4, 20.5, 1.5, 4.0)   # (2026.11.73) in the band
     _ons.append(_r["on"])
 _first_on = _ons.index(True) + 1 if True in _ons else None
 # (2026.11.71) once START_DEBT_RUNS minimum runs are owed: 1.0 x 1.5 kW x 45 min = 1.13 kWh, 34 minutes at 2 kW
@@ -7406,6 +7406,14 @@ _cw, _trip3 = fcm.comfort_watch({}, 0.0, 21.5, 21.0)
 check("safety net: too cold for 2 hours (0.7 under) trips, sun-warm 0.5 over doesn't",
       _trip is None and _trip2 == "cold" and _trip3 is None and _cw["warm"] is None)
 
+
+# 2026.11.73: the room below the comfort band - a run starts as soon as heat is owed
+_stl = {"on": False, "since": 1_800_000_000.0 - 3600, "debt": 0.3, "last": 1_800_000_000.0 - 60, "hour": int(1_800_000_000 // 3600)}
+_rl = fcm.control_step(dict(_stl), 1_800_000_000.0, 1.0, 0.0, 20.7, 21.0, 3.0, 4.0)
+_rn = fcm.control_step(dict(_stl), 1_800_000_000.0, 1.0, 0.0, 20.9, 21.0, 3.0, 4.0)
+_r0 = fcm.control_step({**_stl, "debt": 0.0}, 1_800_000_000.0, 0.0, 0.0, 20.7, 21.0, 3.0, 4.0)
+check("floor: room under the band (20.7 for 21.0) -> starts with a little owed; in the band it waits for a run's worth; nothing owed -> no start",
+      _rl["on"] and _rl["reason"] == "heat_owed_low_room" and not _rn["on"] and not _r0["on"])
 
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")

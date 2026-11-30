@@ -347,13 +347,15 @@ the sun warms the house later on - and that heat becomes
   for a floor whose pipes take less, like PVC. That also goes for the old
   setpoint it hands back when it stops;
 - **heat demand** on/off: on once the heat owed (planned minus delivered)
-  is worth one minimum run, off once it's in - runs of about 45-60 minutes
-  that keep the floor's temperature steady; at least 45 minutes on and 20 off for the compressor (minimums: a
+  is worth one minimum run (with the room more than 0.2 °C below the wanted
+  temperature: as soon as heat is owed), off once it's in - runs of about
+  45-60 minutes that keep the floor's temperature steady; at least 45 minutes on and 20 off for the compressor (minimums: a
   run goes on as long as heat is owed), and always on more than 1 °C too
   cold / off more than 1 °C too warm (1.5 °C: even within those times). A heat
   demand already on when floor control takes over (after a restart, or
   from the thermostat) isn't held for the minimum run: it ends at once when
-  nothing is owed.
+  nothing is owed; the heat owed from before a break of up to 15 minutes (a
+  restart, an update) is kept, so a run that was going on goes on.
   While the measured floor is below its minimum (below), off only from 2 °C
   too warm (2.5 °C: straight away); the too-cold side stays the same. A safety net for a floor
   that gives off less than learned: from 0.2 °C too cold the power goes up

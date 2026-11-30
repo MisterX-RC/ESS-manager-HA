@@ -102,6 +102,10 @@ DEBT_CAP_H = 2.0             # heat owed / ahead at most this many hours of maxi
 # runs of about 45-60 minutes and a steadier floor, played on measured data
 # with the same comfort (a few more starts, none by the heat pump itself)
 START_DEBT_RUNS = 1.0
+# (as of 2026.11.73) the room below the comfort band (this far under the wanted
+# temperature): a run starts as soon as heat is owed, not after a whole run's worth
+LOW_ROOM_C = 0.2
+LOW_ROOM_DEBT_KWH = 0.05
 RECORD_HOURS = 21 * 24
 DEFAULT_P_MIN = 1.0          # kW, until learned
 DEFAULT_COP = 3.5
@@ -462,6 +466,8 @@ def control_step(
                 on, reason = True, "too_cold"
             elif debt >= p_min * MIN_RUN_S / 3600 * START_DEBT_RUNS:
                 on, reason = True, "heat_owed"
+            elif warm is not False and -warm > LOW_ROOM_C + 1e-6 and debt >= LOW_ROOM_DEBT_KWH:
+                on, reason = True, "heat_owed_low_room"
             elif floor_cold:
                 on, reason = True, "floor_cold"
     if on != bool(st.get("on")):

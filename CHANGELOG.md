@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.11.73] - 2026-11-30
+
+### Fixed
+- **A run cut short by a restart or update.** Since 2026.11.72 a heat demand
+  found on when floor control takes over ends at once when no heat is owed -
+  but the heat owed from before the restart was dropped too, so a run that
+  had just started for a cooling room was stopped and floor control had to
+  gather a whole run's worth again. The heat owed is now kept over a break
+  of up to 15 minutes: the run goes on; a demand with nothing owed still
+  ends at once.
+
+### Changed
+- **The room below the comfort band: a run starts as soon as heat is owed**
+  (more than 0.2 °C under the wanted temperature), instead of waiting until a
+  whole minimum run's worth is owed. In the band it still gathers a run's
+  worth (runs of about 45-60 minutes). Played on two weeks of measured data:
+  a little less time too cold, hardly more starts.
+
 ## [2026.11.72] - 2026-11-29
 
 ### Fixed

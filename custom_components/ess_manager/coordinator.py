@@ -2441,7 +2441,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # ESS Manager just started: no minimum run or pause held for it, it
             # ends at once when nothing is owed (it kept a needless run going for
             # 45 minutes after each restart)
-            floor.ctl.update({"on": bool(demand_on), "since": now_ts - max(fc.MIN_RUN_S, fc.MIN_OFF_S), "debt": 0.0})
+            # (as of 2026.11.73) the heat owed kept from before a short break (a
+            # restart, an update): a run the restart cut into goes on
+            recent = floor.ctl.get("last") is not None and now_ts - float(floor.ctl["last"]) <= 900
+            keep = float(floor.ctl.get("debt") or 0.0) if recent else 0.0
+            floor.ctl.update({"on": bool(demand_on), "since": now_ts - max(fc.MIN_RUN_S, fc.MIN_OFF_S),
+                              "debt": keep, "last": now_ts})
         delivered = (readings["p_th"] or 0.0) if demand_on is not False else 0.0
         step = fc.control_step(floor.ctl, now_ts, plan_kw or 0.0, delivered, indoor, setpoint, p_min, p_max,
                                floor_cold=floor.cold, min_band=min_band)

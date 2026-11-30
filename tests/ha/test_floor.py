@@ -448,3 +448,34 @@ async def test_floor_taking_over_a_heat_demand_that_is_on(hass, freezer, monkeyp
     assert co.floor.stage == "full"
     assert any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
     assert co.data["heat_pump"]["floor"]["now"]["would_heat"] is False
+
+
+async def test_floor_run_goes_on_over_a_restart(hass, freezer, monkeypatch):
+    """2026.11.73: the heat owed from before a short break (a restart, an
+    update) is kept - a run the restart cut into goes on; from longer ago it
+    isn't (and nothing owed still ends a demand found on at once)."""
+    from custom_components.ess_manager import floor_control
+
+    co, _ = await _floor_a(hass, freezer)
+    monkeypatch.setattr(floor_control, "effective_stage", lambda *a, **k: ("full", []))
+    co._floor_rc_plan = lambda *a, **k: {"q": [1.4] * 30, "temps": [20.8] * 30}
+    switch_calls = []
+    record_calls(hass, "switch", "turn_off", switch_calls)
+    now = dt_util.now().timestamp()
+    # as restored after a restart: running, 1.5 kWh still owed, last cycle 2 minutes ago
+    co.floor.stage = "watch"
+    co.floor.ctl = {"on": True, "since": now - 900, "debt": 1.5, "last": now - 120, "hour": int(now // 3600)}
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    now_d = co.data["heat_pump"]["floor"]["now"]
+    assert co.floor.stage == "full" and now_d["would_heat"] and now_d["debt_kwh"] > 1.0
+    assert not any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
+    # from an hour ago: not kept - with nothing owed the demand goes off
+    co.floor.stage = "watch"
+    co.floor.ctl = {"on": True, "since": now - 7200, "debt": 1.5, "last": now - 3600, "hour": int(now // 3600) - 1}
+    co._floor_rc_plan = lambda *a, **k: {"q": [0.0] * 30, "temps": [21.0] * 30}
+    co.floor.rc_plan = None
+    hass.states.async_set("sensor.indoor", "21.0", {"unit_of_measurement": "°C"})
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert any(c[2].get("entity_id") == "switch.qube_demand" for c in switch_calls)
