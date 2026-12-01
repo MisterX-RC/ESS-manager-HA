@@ -391,8 +391,11 @@ closer to the measured heating electricity than the day model's (0.9 against
  **Its own correction.** While floor control steers, the
 room's mean error over the day's hours (07:00-23:00) is kept; the next day
 the plan aims half of it lower (too warm) or higher (too cold), at most
-0.3 °C off the wanted temperature. The wanted temperature itself stays what
-you set.
+0.3 °C off the wanted temperature. Hot water (also anti-legionella) and the
+catching up after it don't count - until the room is back within 0.2 °C, at
+most 4 hours - since the floor gets nothing then, which isn't the model's
+error (`day_skipped_h` in the diagnostics). The wanted temperature itself
+stays what you set.
 
  **Safety net.** While floor control switches the heat
 demand (Full), a room 0.7 °C or more too cold for 2 hours, or 1.2 °C or more

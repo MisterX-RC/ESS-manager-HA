@@ -106,6 +106,7 @@ START_DEBT_RUNS = 1.0
 # temperature): a run starts as soon as heat is owed, not after a whole run's worth
 LOW_ROOM_C = 0.2
 LOW_ROOM_DEBT_KWH = 0.05
+HW_RECOVER_S = 4 * 3600   # (2026.11.77) after hot water: the day error waits at most this long for the room
 RECORD_HOURS = 21 * 24
 DEFAULT_P_MIN = 1.0          # kW, until learned
 DEFAULT_COP = 3.5

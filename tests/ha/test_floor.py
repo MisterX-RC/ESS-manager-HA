@@ -535,3 +535,41 @@ async def test_floor_plan_drives_the_heat_pump_forecast_in_full(hass, freezer):
     # a plan from an earlier hour isn't used
     co.floor.rc_plan["key"][0] = hour0 - 3600
     assert co._hp_total_from_floor([0.2] * 120, attr("full"), "separate", hour0, hourly, tz) == [0.2] * 120
+
+
+async def test_floor_day_error_leaves_out_hot_water_and_its_catching_up(hass, freezer, monkeypatch):
+    """2026.11.77: the target's own correction counts the room's error only
+    outside hot water and the catching up after it (until the room is back
+    within 0.2 degC, at most 4 hours)."""
+    from custom_components.ess_manager import floor_control
+
+    device, ids = charger_device(hass, "qube_heatpump", [
+        ("sensor", "q-status", "status_heatpump", "qube_status"),
+        ("sensor", "q-valve", "threeway_valve_status", "qube_valve"),
+    ])
+    hass.states.async_set(ids["qube_status"], "anti_legionella")
+    hass.states.async_set(ids["qube_valve"], "dhw")
+    co, _ = await _floor_a(hass, freezer, extra={"floor_qube_device": device})
+    monkeypatch.setattr(floor_control, "effective_stage", lambda *a, **k: ("full", []))
+    freezer.move_to(dt_util.as_utc(datetime(2026, 11, 11, 13, 0, 30, tzinfo=dt_util.get_default_time_zone())))
+    hass.states.async_set("sensor.indoor", "20.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("climate.house", "heat", {"hvac_action": "idle", "temperature": 21.0, "current_temperature": 20.5})
+    for _ in range(30):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    day = co.floor.rc_day
+    assert day.get("s", 0.0) == 0.0 and day.get("skip_s", 0.0) >= 25 * 60
+    # hot water done, the room still low: still left out
+    hass.states.async_set(ids["qube_status"], "standby")
+    hass.states.async_set(ids["qube_valve"], "ch")
+    for _ in range(10):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    assert co.floor.rc_day.get("s", 0.0) == 0.0
+    # back within 0.2 degC: counted again
+    hass.states.async_set("sensor.indoor", "20.9", {"unit_of_measurement": "°C"})
+    hass.states.async_set("climate.house", "heat", {"hvac_action": "idle", "temperature": 21.0, "current_temperature": 20.9})
+    for _ in range(10):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    assert co.floor.rc_day.get("s", 0.0) >= 8 * 60 and co.floor.rc_day.get("hw_end") is None

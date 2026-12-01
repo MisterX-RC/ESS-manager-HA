@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.0] - 2026-12-01
+
+### Changed
+- **Floor control's own target correction leaves out hot water.** The room's
+  mean error over the day, which the next day's target is corrected by, no
+  longer counts the minutes the heat pump makes hot water (also an
+  anti-legionella run) nor the catching up after it - until the room is back
+  within 0.2 °C of the wanted temperature, at most 4 hours. A long hot-water
+  run lets the room cool through no fault of the model; counted, it raised
+  the next day's target. The diagnostics show the hours left out
+  (`day_skipped_h`).
+
 ## [2026.11.76] - 2026-11-30
 
 ### Changed

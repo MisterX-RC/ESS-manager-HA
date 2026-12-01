@@ -2505,11 +2505,24 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 floor.rc_offset = house_rc.next_offset(floor.rc_offset, day["sum"] / day["s"])
                 _LOGGER.info("ESS Manager (%s): floor control - the room was %+.2f degC off on %s: target correction %+.2f",
                              self.entry.title, day["sum"] / day["s"], day.get("d"), floor.rc_offset)
-            floor.rc_day = day = {"d": today, "sum": 0.0, "s": 0.0, "last": now_ts}
+            floor.rc_day = day = {"d": today, "sum": 0.0, "s": 0.0, "last": now_ts, "hw_end": day.get("hw_end")}
+        # (as of 2026.11.77) hot water (a hot-water or anti-legionella run) and
+        # the catching up after it aren't the model's error: those minutes don't
+        # count - until the room is back within LOW_ROOM_C of the wanted
+        # temperature, at most HW_RECOVER_S after the hot water ended
+        if hot_water:
+            day["hw_end"] = now_ts + fc.HW_RECOVER_S
+        elif day.get("hw_end") is not None and (
+                now_ts >= day["hw_end"] or (indoor is not None and setpoint is not None
+                                            and indoor >= setpoint - fc.LOW_ROOM_C - 1e-6)):
+            day["hw_end"] = None
+        dt_day = min(max(now_ts - (day.get("last") or now_ts), 0.0), 300.0)
         if stage == fc.MODE_FULL and indoor is not None and setpoint is not None and 7 <= now.hour < 23:
-            dt_day = min(max(now_ts - (day.get("last") or now_ts), 0.0), 300.0)
-            day["sum"] = day.get("sum", 0.0) + (indoor - setpoint) * dt_day
-            day["s"] = day.get("s", 0.0) + dt_day
+            if hot_water or day.get("hw_end") is not None:
+                day["skip_s"] = day.get("skip_s", 0.0) + dt_day
+            else:
+                day["sum"] = day.get("sum", 0.0) + (indoor - setpoint) * dt_day
+                day["s"] = day.get("s", 0.0) + dt_day
         day["last"] = now_ts
 
         # stage changes
@@ -2571,6 +2584,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "params": floor.rc.get("params"), "check": floor.rc.get("check"), "rmse_24h_c": floor.rc.get("rmse_24h_c"),
                 "n": floor.rc.get("n"), "state": floor.rc_state, "offset_c": floor.rc_offset,
                 "day_error_c": round(floor.rc_day["sum"] / floor.rc_day["s"], 3) if floor.rc_day.get("s") else None,
+                "day_skipped_h": round(floor.rc_day.get("skip_s", 0.0) / 3600, 2),
                 "plan": {k: (floor.rc_plan or {}).get(k) for k in ("q", "temps", "at")} if floor.rc_plan else None,
                 "return_margin_c": floor.ret_margin, "runs_today": dict(floor.runs),
                 "fallback_until": floor.fallback_until, "too_cold_since": floor.bad.get("cold"),
