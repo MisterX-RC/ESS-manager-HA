@@ -12,6 +12,20 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.4] - 2026-12-02
+
+### Changed
+- **A spike plan without a sale is shown as what it is.** When the spike
+  plan finds nothing worth selling at the peak, its charge is an ordinary
+  charge: the price and battery cards label it "Buy" and the status card's
+  block has no spike chip. The spike tile reads "Charge only" with the price
+  spread, dimmed with an outline, plus why there's no sale - below the floor
+  (in kWh), less than 1 kWh, or buying back would cost more. The plan has a
+  new `sale_reason` (`planned`, `below_floor`, `too_small`,
+  `bought_back_dear`), and the Spike status sensor reads
+  "Charge only (€… → €…)" instead of "Active (…)" - an automation that
+  matches on "Active" sees the difference.
+
 ## [2026.12.3] - 2026-12-02
 
 ### Fixed

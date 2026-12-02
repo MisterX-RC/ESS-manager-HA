@@ -97,6 +97,15 @@ plans, solar, usage and the price; tap the same spot again to close.
 | `soc_color` / `solar_color` / `usage_color` | green / yellow / grey | colours (`[r, g, b]` or `"#rrggbb"`) |
 | `sell_color` / `buy_color` | red / blue | the colours of a sale / charge |
 
+**A spike plan that only charges.** When the spike plan finds nothing worth
+selling at the peak (see [Spike arbitrage plan](battery-planning.md)), its
+charge is just a charge: the cards call it "Buy" and the block gets no spike
+chip. The spike tile shows "Charge only" with the price spread, dimmed with a
+spike-coloured outline, and why there's no sale: below the floor (the Spike
+minimum SOC plus the Safety buffer, in kWh), less than 1 kWh, or buying back
+would cost more. The Spike status sensor then reads "Charge only (€… → €…)".
+Only with a planned sale does it say "Spike", "Active" and show the sale.
+
 **Price card.** Always two whole days: today and tomorrow (that half
 stays empty until tomorrow's prices are published), as bars coloured by price level: a gradient from cheap (green) via average
 to expensive (orange), negative prices in turquoise. Every planned buy

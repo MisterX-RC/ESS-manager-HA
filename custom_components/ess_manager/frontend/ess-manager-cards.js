@@ -49,7 +49,9 @@ const I18N = {
     soc: "SOC", without_plans: "Without plans", solar: "Solar", usage: "Usage", price: "Price",
     min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
     // plans (battery + price card)
-    plan_sell: "Sell", plan_buy: "Buy", plan_spike: "Spike", plan_negative: "Negative price",
+    plan_sell: "Sell", plan_buy: "Buy", plan_spike: "Spike", plan_negative: "Negative price", charge_only: "Charge only",
+    no_sale_below_floor: (d) => `no sale: below the floor ${d}`, no_sale_too_small: "no sale: less than 1 kWh",
+    no_sale_bought_back_dear: "no sale: buying back costs more",
     pp_title: "Planning", pp_close: "Close", pp_none: "Nothing planned", pp_now: "now", pp_next: "next",
     pp_charge: "Charge", pp_sell: "Sale", pp_grid: "From the grid", pp_full_charge: "Full charge", pp_balancing: "Balancing",
     pp_spike_charge: "Spike: charge", pp_spike_sell: "Spike: sale", pp_negative_charge: "Negative price: charge",
@@ -298,7 +300,9 @@ const I18N = {
     offgrid_days: "zonder stroomnet 5+ dagen", measured: "gemeten", expected: "verwacht",
     soc: "SOC", without_plans: "Zonder plannen", solar: "Zon", usage: "Verbruik", price: "Prijs",
     min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
-    plan_sell: "Verkoop", plan_buy: "Laden", plan_spike: "Piek", plan_negative: "Negatieve prijs",
+    plan_sell: "Verkoop", plan_buy: "Laden", plan_spike: "Piek", plan_negative: "Negatieve prijs", charge_only: "Alleen laden",
+    no_sale_below_floor: (d) => `geen verkoop: onder ondergrens ${d}`, no_sale_too_small: "geen verkoop: minder dan 1 kWh",
+    no_sale_bought_back_dear: "geen verkoop: terugkopen is duurder",
     pp_title: "Planning", pp_close: "Sluiten", pp_none: "Niets gepland", pp_now: "nu", pp_next: "volgende",
     pp_charge: "Laden", pp_sell: "Verkoop", pp_grid: "Uit het net", pp_full_charge: "Volle lading", pp_balancing: "Balanceren",
     pp_spike_charge: "Piek: laden", pp_spike_sell: "Piek: verkoop", pp_negative_charge: "Negatieve prijs: laden",
@@ -791,16 +795,25 @@ const PLAN_KIND_WINDOW = {
   negative_sell: ["sell", "sell", "negative_price"],
 };
 
+// a spike plan that only charges (no sale planned, as of 2026.12.4): its
+// charge is a pre-charge for a dear day, not spike trading
+function spikeChargeOnly(attrs) {
+  const sp = attrs.spike_plan || {};
+  return !!sp.active && !(Number(sp.discharge_target_kwh) > 0);
+}
+
 function planWindows(attrs) {
   const plans = attrs.card_plans || {};
   const out = [];
+  const prefill = spikeChargeOnly(attrs);
   if (Array.isArray(plans.all)) {
     for (const p of plans.all) {
       const m = p && PLAN_KIND_WINDOW[p.kind];
       if (!m) continue;
       const start = Date.parse(p.start);
       const stop = Date.parse(p.stop);
-      if (stop > start) out.push({ side: m[0], kind: m[1], source: m[2], start, stop });
+      const source = prefill && p.kind === "spike_charge" ? "prefill" : m[2];
+      if (stop > start) out.push({ side: m[0], kind: m[1], source, start, stop });
     }
     return out;
   }
@@ -2181,14 +2194,15 @@ class EssManagerStatusCard extends HTMLElement {
     return null;
   }
 
-  _block(side, plan, opt) {
+  _block(side, plan, opt, attrs = {}) {
     const sell = side === "sell";
     const color = sell ? opt.sell_color : opt.buy_color;
-    const chipInfo = plan && {
+    const prefill = plan && plan.source === "spike" && !sell && spikeChargeOnly(attrs);
+    const chipInfo = plan && (prefill ? null : {
       spike: [this._t("spike"), opt.spike_color, "spike"],
       negative_price: [this._t("negative"), opt.negative_color, "negative"],
       full_charge: [this._t("balancing"), BALANCE_COLOR, "balancing"],
-    }[plan.source];
+    }[plan.source]);
     // a running block is outlined (as of 2026.11.51): in the colour of the
     // plan that drives it (spike, negative price, full-charge balancing),
     // else in the block's own colour; a planned block has no outline - the
@@ -2372,15 +2386,28 @@ class EssManagerStatusCard extends HTMLElement {
     const isSpike = kind === "spike";
     const color = isSpike ? opt.spike_color : opt.negative_color;
     const active = !!(plan && plan.active);
-    let detail = this._t(active ? "active" : "inactive");
+    const chargeOnly = isSpike && active && !(Number(plan.discharge_target_kwh) > 0);
+    let reasonHtml = "";
+    let detail = this._t(chargeOnly ? "charge_only" : active ? "active" : "inactive");
     const money = (v) => formats(this._hass).money(v);
     if (active && isSpike && plan.day_min_price != null) {
       detail += ` \u00b7 ${money(plan.day_min_price)} \u2192 ${money(plan.day_max_price)}`;
+      if (chargeOnly) {
+        const why = plan.sale_reason || plan.sale_dropped;
+        const kwh = (v) => `${formats(this._hass).num(v, 1)} kWh`;
+        const reason = why === "bought_back_dear" ? this._t("no_sale_bought_back_dear")
+          : why === "too_small" ? this._t("no_sale_too_small")
+          : this._t("no_sale_below_floor")(kwh(plan.floor_kwh));
+        reasonHtml = `<span class="treason">${esc(reason)}</span>`;
+      }
     } else if (active && !isSpike && plan.threshold != null) {
       detail += ` \u00b7 ${this._t("below")} ${money(plan.threshold)}`;
     }
-    return `<div class="tile" style="background:${active ? tint(color, 0.16) : "rgba(127,127,127,.12)"}">${icon(isSpike ? "spike" : "negative", active ? color : "#a0a0a0", 20)}
-      <div class="col"><span class="tname">${esc(this._t(isSpike ? "spike" : "negative"))}</span><span class="tdetail" style="color:${active ? color : "var(--secondary-text-color, #a0a0a0)"}">${esc(detail)}</span></div></div>`;
+    const bg = chargeOnly ? tint(color, 0.06) : active ? tint(color, 0.16) : "rgba(127,127,127,.12)";
+    const border = chargeOnly ? `;box-shadow:inset 0 0 0 1px ${tint(color, 0.45)}` : "";
+    const fg = chargeOnly ? tint(color, 0.8) : color;
+    return `<div class="tile" style="background:${bg}${border}">${icon(isSpike ? "spike" : "negative", active ? fg : "#a0a0a0", 20)}
+      <div class="col"><span class="tname">${esc(this._t(isSpike ? "spike" : "negative"))}</span><span class="tdetail" style="color:${active ? fg : "var(--secondary-text-color, #a0a0a0)"}">${esc(detail)}</span>${reasonHtml}</div></div>`;
   }
 
   async _loadHistory(entityId, hours) {
@@ -2564,6 +2591,7 @@ class EssManagerStatusCard extends HTMLElement {
       .col { display: flex; flex-direction: column; min-width: 0; }
       .tname { font-size: 13px; font-weight: 600; }
       .tdetail { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .treason { font-size: 11px; color: var(--secondary-text-color, #a0a0a0); line-height: 1.3; }
       .switch { width: 44px; height: 26px; border-radius: 999px; border: none; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; margin-left: 4px; }
       .switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: #ffffff; transition: left .15s; }
       .switch.on span { left: 21px; }
@@ -2591,7 +2619,7 @@ class EssManagerStatusCard extends HTMLElement {
     `;
     // the grid block when the integration plans grid use (the attribute is there)
     const gridOn = Array.isArray(attrs.grid_use) && attrs.grid_use_enabled !== false && this._config.show_grid !== false;
-    const blockHtml = [this._block("sell", plans.sell, opt), this._block("buy", plans.buy, opt)];
+    const blockHtml = [this._block("sell", plans.sell, opt, attrs), this._block("buy", plans.buy, opt, attrs)];
     if (gridOn) blockHtml.push(this._gridBlock(attrs.grid_use, opt));
     // all blocks empty: they share the row evenly (no narrow strips)
     const allNone = gridOn && blockHtml.every((b) => /^<div class="block[^"]* none"/.test(b));

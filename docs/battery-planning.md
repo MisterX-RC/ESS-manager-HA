@@ -95,8 +95,10 @@ detail in the code (`custom_components/ess_manager/plans.py`):
      expensive day with a cheap night before it, the plan is often just
      "fill up cheap, live on the battery" with no sale at all. The
      diagnostics show the plan's `floor_kwh`, `level_at_peak_kwh`,
-     `recharge_from_unit` and, for a dropped sale,
-     `sale_dropped: bought_back_dear`.
+     `recharge_from_unit` and `sale_reason` (`planned`, `below_floor`,
+     `too_small` or `bought_back_dear`); without a sale the cards show the
+     charge as an ordinary charge and the spike tile "Charge only" with the
+     reason (see [cards](cards.md)).
 5. **Negative price plan** - when the price goes low enough that charging
    pays you outright, buys as much as your hardware can take in that
    window, clearing room beforehand if needed.

@@ -7540,6 +7540,24 @@ check("cards: the spike's house-from-the-grid quarters join the low plan's, none
 check("balance hold: a charge has to end at least this full", plans.BALANCE_HOLD_SOC == 99.5)
 
 
+# ---------------------------------------------------------------------------
+# 2026.12.4: a spike plan without a sale says why, and its status says it
+# only charges.
+# ---------------------------------------------------------------------------
+check("spike sale reason: planned when it sells", _sp_hi["sale_reason"] == "planned")
+check("spike sale reason: too small (< 1 kWh)", _sp_small["sale_reason"] == "too_small")
+_sp_floor = plans.compute_spike_plan(None, cur_unit=0, all_price=_pk, battery_forecast=[25.0] * 30,
+                                     spike_floor_kwh=31.0, **_skw2)
+check("spike sale reason: below the floor", _sp_floor["sale_reason"] == "below_floor" and _sp_floor["discharge_target_kwh"] == 0)
+check("spike sale reason: bought back dearer", _nos["sale_reason"] == "bought_back_dear")
+check("spike status: Charge only when nothing is sold",
+      display.spike_status_text({"active": True, "day_min_price": 0.38, "day_max_price": 0.93, "discharge_target_kwh": 0.0})
+      == "Charge only (€0.38 → €0.93)")
+check("spike status: Active when it sells",
+      display.spike_status_text({"active": True, "day_min_price": 0.38, "day_max_price": 0.93, "discharge_target_kwh": 3.9})
+      .startswith("Active"))
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

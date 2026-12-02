@@ -126,6 +126,9 @@ def discharge_display(
 
 def spike_status_text(spike: dict) -> str:
     if spike.get("active"):
+        # (as of 2026.12.4) a plan without a sale only charges
+        if not (spike.get("discharge_target_kwh") or 0) > 0:
+            return f"Charge only (€{spike['day_min_price']} → €{spike['day_max_price']})"
         return f"Active (€{spike['day_min_price']} → €{spike['day_max_price']})"
     return "Inactive"
 

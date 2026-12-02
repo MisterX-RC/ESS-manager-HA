@@ -1435,6 +1435,13 @@ def compute_spike_plan(
     # Never more than worked out above (as of 2026.12.1): the last quarter
     # stops early. Nothing to sell = no sale window at all.
     discharge_target_kwh = round(min(discharge_units_needed * effective_discharge_per_unit, desired_discharge_kwh), 2)
+    # why there's no sale (as of 2026.12.4, for the cards and the status)
+    if desired_discharge_kwh >= MIN_SPIKE_SALE_KWH:
+        sale_reason = "planned"
+    elif desired_discharge_kwh > 0:
+        sale_reason = "too_small"
+    else:
+        sale_reason = "below_floor"
     if desired_discharge_kwh < MIN_SPIKE_SALE_KWH:
         discharge_start = discharge_end = high_abs
         discharge_target_kwh = 0.0
@@ -1471,6 +1478,7 @@ def compute_spike_plan(
         "discharge_target_kwh": discharge_target_kwh,
         "discharge_desired_kwh": round(desired_discharge_kwh, 2),
         "floor_kwh": round(floor_kwh, 2),
+        "sale_reason": sale_reason,
         "capped_by_energy_limit": capped_by_energy_limit,
         "discharge_price_floor": round(discharge_price_floor, 3),
         "discharge_capped_by_price": discharge_capped_by_price,
@@ -1521,6 +1529,7 @@ def without_spike_sale(spike: dict) -> dict:
     out["discharge_start_unit"] = out["discharge_end_unit"] = out.get("high_price_unit", 0)
     out["discharge_target_kwh"] = 0.0
     out["sale_dropped"] = "bought_back_dear"
+    out["sale_reason"] = "bought_back_dear"
     return out
 
 
