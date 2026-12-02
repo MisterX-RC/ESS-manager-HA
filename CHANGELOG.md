@@ -12,6 +12,15 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.3] - 2026-12-02
+
+### Fixed
+- **Price card and battery forecast card show every planned block.** They
+  drew only the next charge and the next sale, so a later block of another
+  plan - for instance the low charge plan's evening charge behind a spike
+  charge - was missing from the price card (the battery forecast's line did
+  show it). Both now draw every block from the planning panel's list.
+
 ## [2026.12.2] - 2026-12-02
 
 ### Changed

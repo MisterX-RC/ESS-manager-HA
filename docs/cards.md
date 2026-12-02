@@ -99,8 +99,9 @@ plans, solar, usage and the price; tap the same spot again to close.
 
 **Price card.** Always two whole days: today and tomorrow (that half
 stays empty until tomorrow's prices are published), as bars coloured by price level: a gradient from cheap (green) via average
-to expensive (orange), negative prices in turquoise. The planned buy and
-sell moments (the same as the status card's blocks) keep their full
+to expensive (orange), negative prices in turquoise. Every planned buy
+and sell block (the same list as the status card's planning panel - a
+spike charge and the low charge plan's later blocks alike) keeps its full
 colour, with a light column and a line under it in the plan's colour and
 a label ("Sell 19:15", "Negative price 13:00"); the other bars are dimmed.
 Everything before "now" sits under a darker layer; the plans that ran

@@ -775,9 +775,35 @@ function extraWindows(attrs) {
 
 // The upcoming / running Buy and Sell windows (the Status sensor's
 // card_plans, the same the status card shows): [{side, kind, source, start, stop}].
+// every planned block (as of 2026.12.3): card_plans.all, the same list as the
+// planning panel - before, only the next buy and sell plan were drawn, so a
+// later charge of another plan (e.g. the low charge plan's evening block
+// behind a spike charge) was missing. The house from the grid and solar
+// export come from their own attributes.
+const PLAN_KIND_WINDOW = {
+  charge: ["buy", "buy", "low_charge"],
+  spike_charge: ["buy", "buy", "spike"],
+  full_charge: ["buy", "buy", "full_charge"],
+  balancing: ["buy", "buy", "full_charge"],
+  negative_charge: ["buy", "negative", "negative_price"],
+  sell: ["sell", "sell", "high_discharge"],
+  spike_sell: ["sell", "spike", "spike"],
+  negative_sell: ["sell", "sell", "negative_price"],
+};
+
 function planWindows(attrs) {
   const plans = attrs.card_plans || {};
   const out = [];
+  if (Array.isArray(plans.all)) {
+    for (const p of plans.all) {
+      const m = p && PLAN_KIND_WINDOW[p.kind];
+      if (!m) continue;
+      const start = Date.parse(p.start);
+      const stop = Date.parse(p.stop);
+      if (stop > start) out.push({ side: m[0], kind: m[1], source: m[2], start, stop });
+    }
+    return out;
+  }
   for (const side of ["buy", "sell"]) {
     const p = plans[side];
     if (!p || !p.start || !p.stop) continue;
