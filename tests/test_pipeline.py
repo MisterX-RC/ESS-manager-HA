@@ -7432,6 +7432,81 @@ check("floor card: room chart with the comfort band, model tiles; indoor tab wit
       "fl_room_exp" in _tpl and "fl_rc_t" in _tpl and "fl_runs_t" in _tpl and "rcOn" in _tpl
       and 'hp.forecast_source.kind === "floor_plan"' in _tpl)
 
+# ---------------------------------------------------------------------------
+# 2026.12.1: the spike plan's forecast and sale. The forecast with the plan
+# follows the battery: the charge stops at the target (past it the grid feeds
+# the house), the house uses the battery after the charge, the sale comes off
+# what's really left. The sale is sized down to the Spike minimum SOC (plus
+# what the house uses until buying back pays), nothing is forced, and a sale
+# the low charge plan would buy back dearer first is dropped.
+# ---------------------------------------------------------------------------
+_lv = plans.spike_levels([10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0], 0, 0, 8, 3.0, 15.0)
+check("spike levels: the charge stops at the target (15), not raw + all the charge",
+      max(_lv) <= 15.0 + 1e-9 and _lv[0] == 15.0 and _lv[1] == 15.0)
+check("spike levels: after the charge the battery runs down with the house (raw's slope)",
+      abs((_lv[2] - _lv[3]) - 1.0) < 1e-9 and abs(_lv[7] - 9.0) < 1e-9)
+_lv2 = plans.spike_levels([10.0, 9.0, 8.0, 7.0, 6.0, 5.0], 0, 0, 4, 3.0, 15.0, sale_unit=12, sale_kwh=2.0)
+check("spike levels: the sale comes off the real level (13 - 2 = 11 at hour 3, from 13 at hour 2... )",
+      abs(_lv2[2] - 13.0) < 1e-9 and abs(_lv2[3] - 10.0) < 1e-9)
+_cmp = plans.compose_forecast_with_spike(
+    [10.0, 9.0, 8.0, 7.0, 6.0, 5.0],
+    {"active": True, "charge_start_unit": 0, "charge_end_unit": 4, "effective_charge_per_unit": 3.0,
+     "charge_needed_kwh": 12.0, "charge_target_level_kwh": 15.0, "discharge_start_unit": 12, "discharge_target_kwh": 2.0},
+    cur_unit=0, now=now_top_of_hour, cap=30.0)
+check("spike forecast: no jump up after the sale (was the target minus the sale)", _cmp[3] < _cmp[2])
+
+_skw2 = dict(usage=[0.0] * 40, low_threshold_kwh=9.0, upper_limit_kwh=30.0, high_threshold_kwh=33.0,
+             spike_margin=0.10, charge_speed_kw=7.0, spike_discharge_speed_kw=15.0, neg_plan={"active": False},
+             minimum_charge_target_kwh=2.0)
+_pk = [0.10] * 30 + [0.80] * 4 + [0.10] * 62
+_sp_hi = plans.compute_spike_plan(None, cur_unit=0, all_price=_pk, battery_forecast=[25.0] * 30,
+                                  spike_floor_kwh=4.5, **_skw2)
+check("spike sale: sized down to the spike floor (30 at the peak - 4.5 = 25.5 wanted)",
+      _sp_hi["active"] and abs(_sp_hi["discharge_desired_kwh"] - 25.5) < 1e-6
+      and 0 < _sp_hi["discharge_target_kwh"] <= 25.5 + 1e-6 and _sp_hi["floor_kwh"] == 4.5)
+_sp_30 = plans.compute_spike_plan(None, cur_unit=0, all_price=_pk, battery_forecast=[25.0] * 30,
+                                  spike_floor_kwh=22.0, **_skw2)
+check("spike sale: a higher spike floor sells less (30 - 22 = 8)", abs(_sp_30["discharge_desired_kwh"] - 8.0) < 1e-6)
+check("spike sale: without a spike floor the low threshold counts (30 - 9 = 21)",
+      abs(plans.compute_spike_plan(None, cur_unit=0, all_price=_pk, battery_forecast=[25.0] * 30,
+                                   **_skw2)["discharge_desired_kwh"] - 21.0) < 1e-6)
+_sp_small = plans.compute_spike_plan(None, cur_unit=0, all_price=_pk, battery_forecast=[25.0] * 30,
+                                     spike_floor_kwh=29.5, **_skw2)
+check("spike sale: less than 1 kWh to sell = no sale at all (no forced quarter)",
+      _sp_small["active"] and _sp_small["discharge_target_kwh"] == 0
+      and _sp_small["discharge_start_unit"] == _sp_small["discharge_end_unit"])
+# the house uses 1 kWh an hour after the peak; buying back pays only from unit 46 (4 hours on)
+_fc_down = [25.0] * 8 + [25.0 - i for i in range(1, 23)]
+_pk2 = [0.10] * 30 + [0.80] * 4 + [0.75] * 12 + [0.10] * 50
+_sp_dec = plans.compute_spike_plan(None, cur_unit=0, all_price=_pk2, battery_forecast=_fc_down,
+                                   spike_floor_kwh=4.5, min_block_units=2, **_skw2)
+check("spike sale: the house's use until buying back pays comes off (first paying 2-quarter run ends at unit 48)",
+      _sp_dec["recharge_from_unit"] == 48 and _sp_dec["discharge_desired_kwh"] < 25.5 - 3.0)
+check("spike plan: the charge into the battery is what fits (30 - 25 = 5), not more",
+      _sp_hi["charge_battery_kwh"] <= 5.0 + 1e-9)
+
+_sale = {"active": True, "discharge_start_unit": 30, "discharge_end_unit": 32, "discharge_target_kwh": 5.0,
+         "day_max_price": 0.80, "high_price_unit": 30, "charge_start_unit": 0, "charge_end_unit": 4}
+_buy = [0.10] * 10 + [0.75] * 20 + [0.80] * 4 + [0.10] * 62
+_lowdear = {"active": True, "blocks": [{"start_unit": 12, "end_unit": 15}], "grid_units": []}
+check("spike guard: the low plan buying at 0.75 before the sale (> (0.80 - 0.10) x 0.9) drops the sale",
+      plans.spike_sale_bought_back_dear(_sale, _lowdear, _buy, 0, 0.9, 0.10) is True)
+check("spike guard: buying back cheap before the sale is fine",
+      plans.spike_sale_bought_back_dear(_sale, {"active": True, "blocks": [{"start_unit": 2, "end_unit": 5}]},
+                                        _buy, 0, 0.9, 0.10) is False)
+check("spike guard: a charge after the sale doesn't count",
+      plans.spike_sale_bought_back_dear(_sale, {"active": True, "blocks": [{"start_unit": 40, "end_unit": 44}]},
+                                        [0.90] * 96, 0, 0.9, 0.10) is False)
+check("spike guard: the house from the grid in a dear quarter before the sale counts too",
+      plans.spike_sale_bought_back_dear(_sale, {"active": True, "blocks": [], "grid_units": [20]}, _buy, 0, 0.9, 0.10))
+check("spike guard: a sale already running is never dropped",
+      plans.spike_sale_bought_back_dear(_sale, _lowdear, _buy, 31, 0.9, 0.10) is False)
+_nos = plans.without_spike_sale({**_sale, "charge_needed_kwh": 4.0})
+check("spike guard: dropping the sale keeps the charge",
+      _nos["discharge_target_kwh"] == 0 and _nos["discharge_start_unit"] == _nos["discharge_end_unit"]
+      and _nos["charge_end_unit"] == 4 and _nos["charge_needed_kwh"] == 4.0)
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

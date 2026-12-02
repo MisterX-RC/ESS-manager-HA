@@ -74,6 +74,26 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    than scheduling a trivial charge just to close a tiny forecasted dip.
    Between the charge and the sale it keeps re-planning on the live SOC
    (see "When plans move" below).
+   - **The charge** fills the battery up to full; once it's full the rest
+     of the window the house runs on the grid at those cheap prices. The
+     forecast and the cards show the battery that way: full at the end of
+     the charge, then running down with the house's use until the peak.
+     The card shows what goes into the battery.
+   - **The sale** is sized on what the battery really holds at the peak,
+     down to the **Spike minimum SOC** (never below the low charge plan's
+     own floor, plus the **Safety buffer** like any sale). When buying back
+     later pays (a quarter whose buy price is at least the **Spike margin**
+     below the peak, after losses), what the house uses from the peak
+     until the first run of such quarters - as long as the shortest charge
+     block - is kept back too, so the battery can be refilled there. Less
+     than 1 kWh to sell: no sale. And if the low charge plan would have to
+     buy before the sale's end at a price where selling doesn't pay, the
+     sale is dropped and the plans are worked out again without it. On an
+     expensive day with a cheap night before it, the plan is often just
+     "fill up cheap, live on the battery" with no sale at all. The
+     diagnostics show the plan's `floor_kwh`, `level_at_peak_kwh`,
+     `recharge_from_unit` and, for a dropped sale,
+     `sale_dropped: bought_back_dear`.
 5. **Negative price plan** - when the price goes low enough that charging
    pays you outright, buys as much as your hardware can take in that
    window, clearing room beforehand if needed.

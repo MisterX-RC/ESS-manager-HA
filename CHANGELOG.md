@@ -12,6 +12,40 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.1] - 2026-12-02
+
+### Added
+- **Spike minimum SOC** (number, with the other spike settings): how far a
+  spike sale may take the battery down, plus the Safety buffer and never
+  below the low charge plan's own floor. It starts at the (solar deficit)
+  minimum SOC, so nothing changes until it's set lower.
+
+### Changed
+- **Spike sale sized on what's really there.** The sale is worked out on the
+  battery's level at the peak with the plan's charge - which stops at full,
+  the house using the battery after it - down to the Spike minimum SOC. When
+  buying back later pays, the house's use from the peak until the first
+  paying stretch (as long as the shortest charge block) is kept back too.
+  Less than 1 kWh to sell means no sale; up to now one quarter was always
+  sold, even when the plan itself found nothing to spare.
+- **A spike sale that would have to be bought back dearer is dropped.** If
+  the low charge plan would buy - a charge or the house from the grid -
+  before the sale ends at a price where selling doesn't pay, the sale is
+  left out and the plans are worked out again without it. The charge stays.
+
+### Fixed
+- **Battery forecast with a spike plan.** The forecast kept the battery full
+  from the end of the spike charge until the peak and, after the sale, put it
+  at the charge target minus the sale - so the chart jumped up after the
+  sale, the low charge plan didn't see the evening's real need until the
+  sale had ended, and a long charge window showed a "solar surplus" in the
+  night. Now the charge stops at the target (the grid feeds the house for the
+  rest of the window), the battery runs down with the house's use until the
+  peak, and the sale comes off what's really left.
+- **Cards:** a spike charge shows what goes into the battery, not the whole
+  window's energy (which includes what the house takes from the grid); a
+  spike sale shows the level it really ends at; no sale = no sale block.
+
 ## [2026.12.0] - 2026-12-01
 
 ### Changed

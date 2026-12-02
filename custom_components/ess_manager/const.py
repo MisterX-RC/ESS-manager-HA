@@ -392,6 +392,8 @@ NUM_NEGATIVE_PRICE_CHARGE_SPEED_KW = "negative_price_charge_speed_kw"
 NUM_SPIKE_DISCHARGE_SPEED_KW = "spike_discharge_speed_kw"
 NUM_NEGATIVE_PRICE_THRESHOLD = "negative_price_threshold"
 NUM_SPIKE_MARGIN = "spike_margin"
+# (as of 2026.12.1) how far a spike sale may take the battery down
+NUM_SPIKE_MIN_SOC_PERCENT = "spike_min_soc_percent"
 NUM_MINIMUM_CHARGE_TARGET_KWH = "minimum_charge_target_kwh"
 NUM_MINIMUM_CHARGE_MINUTES = "minimum_charge_minutes"
 NUM_SAFETY_BUFFER_PERCENT = "safety_buffer_percent"
@@ -521,6 +523,20 @@ NUMBER_DEFINITIONS = [
         lambda data: 0.40,
     ),
     (
+        # (as of 2026.12.1) the floor a spike sale is sized down to. No seed
+        # of its own: the coordinator copies the deficit minimum's CURRENT
+        # value into it on its first update, so nothing changes until it's
+        # set lower.
+        NUM_SPIKE_MIN_SOC_PERCENT,
+        "Spike minimum SOC",
+        "mdi:battery-arrow-down-outline",
+        0,
+        100,
+        1,
+        "%",
+        lambda data: None,
+    ),
+    (
         # The smallest amount any charge buys (as of v0.2.17) - see
         # compute_low_charge_plan / compute_spike_plan.
         NUM_MINIMUM_CHARGE_TARGET_KWH,
@@ -642,6 +658,7 @@ PLAN_ENTITY_KEYS = {
     CONF_ENABLE_SPIKE_PLAN: (
         NUM_SPIKE_MARGIN,
         NUM_SPIKE_DISCHARGE_SPEED_KW,
+        NUM_SPIKE_MIN_SOC_PERCENT,
         "spike_status",
     ),
     # the heat pump model's diagnostic sensor (as of 2026.10.16)

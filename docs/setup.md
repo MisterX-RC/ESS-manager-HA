@@ -170,7 +170,7 @@ and are listed on the device page under "hidden entities"):
 | Switched off in Configure | Hidden |
 |---|---|
 | Negative price plan | Negative price status, Negative price threshold, Negative price charge speed |
-| Spike arbitrage plan | Spike status, Spike margin, Spike discharge speed |
+| Spike arbitrage plan | Spike status, Spike margin, Spike discharge speed, Spike minimum SOC |
 | Full-charge balancing | Next full charge in, Full charge interval, Full charge max hold, Full charge target voltage |
 | Direct control ("Status sensor only") | Automatic control |
 | Electric car off, or without a charger of its own (Victron / zappi) | EV charger control |
@@ -195,6 +195,7 @@ Manager device in Settings -> Devices & Services -> Entities:
 | Spike discharge speed | The same, during a spike-arbitrage discharge |
 | Negative price threshold | Price (EUR/kWh) below which charging is considered "getting paid" |
 | Spike margin | Minimum day price spread (EUR/kWh) to treat a day as spike-worthy |
+| Spike minimum SOC | Battery % a spike sale may go down to (plus the Safety buffer, never below the low charge plan's own floor) - see [Spike arbitrage plan](battery-planning.md). Starts at the deficit minimum SOC, so nothing changes until it's set lower |
 | Minimum charge target | The smallest amount (kWh) any charge buys. Low charge plan: the dip is lifted back to the low threshold; if that needs less than this, the charge is rounded up to it (but never so far that a later peak would cross your max SOC and just be sold again). Spike plan: a pre-peak top-up smaller than this is skipped. Full-charge balancing and the negative price plan are not affected |
 | Minimum charge/sale duration | The shortest charge or sale block, in minutes (15-120 in steps of 15, default 30). A charge may be split over the cheapest quarters before it's needed, a sale over the priciest ones, but never into blocks shorter than this |
 | Safety buffer | % of battery capacity kept on top of your min SOC (default 5%), both ways. With the **Automatic safety buffer** switch on the forecast check's advice is used instead - see [Forecast check](battery-planning.md#forecast-check). Selling: a sale never brings the forecast below min SOC + buffer - e.g. min SOC 10% + buffer 5% = sales stop at 15%, so a sale doesn't end in buying energy back. Charging: a charge lifts the dip to min SOC + buffer, not just to min SOC, so a bit more usage or less sun than forecast doesn't take the battery just under it (when to charge still follows min SOC itself - except for the rest of a charge in several blocks whose first block has run, which counts from min SOC + buffer until its last block; only what keeps that rest's dip at min SOC itself is due before the dip: the buffer on top comes with the next charge, in its cheaper quarters, before the end of the known prices - and isn't bought at all when it doesn't fit under 100% there, e.g. because the sun fills the battery after it anyway). 0 = right down to / up to min SOC |

@@ -1082,6 +1082,8 @@ def compute_spike_plan(
     max_discharge_kw: Optional[float] = None,
     today_units: int = 96,
     charge_imports: Optional[list[float]] = None,
+    spike_floor_kwh: Optional[float] = None,
+    min_block_units: int = 1,
 ) -> dict:
     """`all_price` is the sell price, `buy_price` what buying costs (price
     + transport, as of v0.4.0; defaults to all_price). The spread is the
@@ -1115,7 +1117,14 @@ def compute_spike_plan(
     price cap, the sale's price floor) it's that gain.
 
     The day's lowest buy price is the lowest one still ahead (as of
-    2026.11.32), unless this spike's charge has already run."""
+    2026.11.32), unless this spike's charge has already run.
+
+    The sale is sized down to `spike_floor_kwh` (as of 2026.12.1, the Spike
+    minimum SOC; None = the low threshold): what the battery really holds
+    at the peak - the forecast with this plan's charge, never above its
+    target - minus that floor and, when a cheaper recharge follows, minus
+    the house's use until it. Nothing worth selling = no sale; up to
+    2026.12.0 one quarter was always sold."""
     prev = prev or {"active": False}
     if not replan and prev.get("active") and (
         prev.get("charge_start_unit", -1) <= cur_unit < prev.get("charge_end_unit", -1)
@@ -1311,22 +1320,46 @@ def compute_spike_plan(
     avg_usage_per_unit_d = avg_usage_kwh_d / 4
     effective_discharge_per_unit = min(discharge_per_unit + avg_usage_per_unit_d, _max_per_unit(max_discharge_kw)) / discharge_efficiency
 
-    forecast_min = min(forecast) if forecast else low_threshold_kwh
-    max_safe_surplus = max(forecast_min - low_threshold_kwh, 0)
-    # What the battery is expected to hold at the peak: the charge target -
-    # or, once the charge has run, the live forecast plus any top-up still
-    # bought (which may fall short of the target, see above).
-    level_at_peak = charge_target_level
-    if topup:
-        level_at_peak = min(solar_only_level + charge_needed_kwh, charge_target_level)
-    aggressive_target_kwh = max(level_at_peak - low_threshold_kwh, 0)
+    floor_kwh = low_threshold_kwh if spike_floor_kwh is None else spike_floor_kwh
+    forecast_min = min(forecast) if forecast else floor_kwh
+    max_safe_surplus = max(forecast_min - floor_kwh, 0)
+    # What the battery is expected to hold at the peak (as of 2026.12.1):
+    # the forecast with this plan's charge, which stops at the target - the
+    # house uses the battery between the charge and the peak. Once the
+    # charge has run, the live forecast plus any top-up still bought.
+    if forecast:
+        levels = spike_levels(
+            forecast, cur_unit - cur_unit % 4, charge_start, charge_end,
+            effective_charge_per_unit if charge_needed_kwh > 0 else 0.0, charge_target_level,
+        )
+        level_at_peak = min(levels[hour_index_high], charge_target_level)
+    else:
+        level_at_peak = charge_target_level
+    aggressive_target_kwh = max(level_at_peak - floor_kwh, 0)
+    recharge_from_unit = None
     if recharge_qualifies:
-        hour_index_recharge = min(max((recharge_unit - cur_unit) // 4, hour_index_high), len(forecast) - 1) if forecast else 0
-        natural_decline_to_recharge = max(solar_only_level - (float(forecast[hour_index_recharge]) if forecast else 0.0), 0)
+        # the house's use from the peak until buying back pays (as of
+        # 2026.12.1): to the end of the first run of quarters after the peak
+        # whose buy price clears the margin, as long as the shortest charge
+        # block - from there a charge is cheaper than what the sale brought
+        # in, so the low charge plan can buy it back there and not before
+        # the peak. The deepest the forecast goes below its level at the
+        # peak in between.
+        def pays(u: int) -> bool:
+            return day_max - buy[u] / losses > spike_margin
+        n = max(int(min_block_units), 1)
+        recharge_from_unit = next(
+            (u + n for u in range(high_abs + 1, len(buy) - n + 1) if all(pays(x) for x in range(u, u + n))),
+            recharge_unit,
+        )
+        hour_index_recharge = min(max((recharge_from_unit - cur_unit) // 4, hour_index_high), len(forecast) - 1) if forecast else 0
+        lowest = min(float(x) for x in forecast[hour_index_high:hour_index_recharge + 1]) if forecast else 0.0
+        natural_decline_to_recharge = max(solar_only_level - lowest, 0)
         raw_desired_discharge_kwh = max(aggressive_target_kwh - natural_decline_to_recharge, 0)
+        desired_discharge_kwh = raw_desired_discharge_kwh
     else:
         raw_desired_discharge_kwh = aggressive_target_kwh
-    desired_discharge_kwh = min(raw_desired_discharge_kwh, max_safe_surplus)
+        desired_discharge_kwh = min(raw_desired_discharge_kwh, max_safe_surplus)
     capped_by_energy_limit = desired_discharge_kwh < raw_desired_discharge_kwh
 
     desired_units = max(math.ceil(desired_discharge_kwh / effective_discharge_per_unit), 1)
@@ -1360,7 +1393,19 @@ def compute_spike_plan(
                 best_start = s
         discharge_start = best_start
     discharge_end = discharge_start + discharge_units_needed
-    discharge_target_kwh = round(discharge_units_needed * effective_discharge_per_unit, 2)
+    # Never more than worked out above (as of 2026.12.1): the last quarter
+    # stops early. Nothing to sell = no sale window at all.
+    discharge_target_kwh = round(min(discharge_units_needed * effective_discharge_per_unit, desired_discharge_kwh), 2)
+    if desired_discharge_kwh < MIN_SPIKE_SALE_KWH:
+        discharge_start = discharge_end = high_abs
+        discharge_target_kwh = 0.0
+    # what this plan's charge really puts in the battery: up to the target
+    # from the level at its start (the rest of the window feeds the house)
+    if charge_needed_kwh > 0 and forecast:
+        start_idx = min(max((charge_start - cur_unit) // 4, 0), len(forecast) - 1)
+        charge_battery_kwh = min(charge_needed_kwh, max(charge_target_level - float(forecast[start_idx]), 0))
+    else:
+        charge_battery_kwh = charge_needed_kwh
 
     return {
         "active": True,
@@ -1371,8 +1416,10 @@ def compute_spike_plan(
         "day_max_price": day_max,
         "recharge_qualifies": recharge_qualifies,
         "recharge_unit": recharge_unit,
+        "recharge_from_unit": recharge_from_unit,
         "charge_target_level_kwh": round(charge_target_level, 2),
         "charge_needed_kwh": round(charge_needed_kwh, 2),
+        "charge_battery_kwh": round(charge_battery_kwh, 2),
         "topup": topup,
         "topup_price_cap": round(topup_price_cap, 4) if topup_price_cap is not None else None,
         "level_at_peak_kwh": round(level_at_peak, 2),
@@ -1380,6 +1427,7 @@ def compute_spike_plan(
         "charge_end_unit": charge_end,
         "discharge_target_kwh": discharge_target_kwh,
         "discharge_desired_kwh": round(desired_discharge_kwh, 2),
+        "floor_kwh": round(floor_kwh, 2),
         "capped_by_energy_limit": capped_by_energy_limit,
         "discharge_price_floor": round(discharge_price_floor, 3),
         "discharge_capped_by_price": discharge_capped_by_price,
@@ -1390,29 +1438,90 @@ def compute_spike_plan(
     }
 
 
+# The smallest spike sale worth making (as of 2026.12.1): less is left
+# alone, a few hundred Wh isn't worth a sale window.
+MIN_SPIKE_SALE_KWH = 1.0
+
+
+def spike_sale_bought_back_dear(
+    spike: Optional[dict], low: Optional[dict], buy: list[float], cur_unit: int, losses: float, margin: float
+) -> bool:
+    """Whether the low charge plan buys - a charge block or the house from
+    the grid - in a quarter before the end of the spike sale at a price
+    where selling doesn't pay (as of 2026.12.1): above (peak price -
+    margin) x losses, the top-up's price cap. The sale is then dropped:
+    what it sells would have to be bought back dearer first. A sale already
+    running is never dropped."""
+    spike = spike or {}
+    low = low or {}
+    if not spike.get("active") or not (spike.get("discharge_target_kwh") or 0) > 0:
+        return False
+    if spike.get("discharge_start_unit", 0) < cur_unit:
+        return False
+    end = spike.get("discharge_end_unit", 0)
+    cap = (spike.get("day_max_price", 0.0) - margin) * max(losses, 0.01)
+    units: set[int] = set()
+    if low.get("active"):
+        for b in low.get("blocks") or [{"start_unit": low.get("start_unit", 0), "end_unit": low.get("end_unit", 0)}]:
+            units.update(range(b.get("start_unit", 0), b.get("end_unit", 0)))
+        units.update(low.get("grid_units") or [])
+    return any(cur_unit <= u < end and u < len(buy) and buy[u] > cap for u in units)
+
+
+def without_spike_sale(spike: dict) -> dict:
+    """The spike plan with its sale taken out (its charge stays)."""
+    out = dict(spike)
+    out["discharge_start_unit"] = out["discharge_end_unit"] = out.get("high_price_unit", 0)
+    out["discharge_target_kwh"] = 0.0
+    out["sale_dropped"] = "bought_back_dear"
+    return out
+
+
 def compose_forecast_with_spike(
     raw: list[float], spike: dict, cur_unit: int, now: datetime, cap: float
 ) -> list[float]:
     if not spike.get("active"):
         return list(raw)
 
-    hour0_start_unit = _hour0_start_unit(cur_unit, now)
-    post_discharge_level = spike["charge_target_level_kwh"] - spike["discharge_target_kwh"]
+    per_unit = spike["effective_charge_per_unit"] if spike.get("charge_needed_kwh", 0) > 0 else 0.0
+    levels = spike_levels(
+        raw, _hour0_start_unit(cur_unit, now), spike["charge_start_unit"], spike["charge_end_unit"], per_unit,
+        min(cap, spike.get("charge_target_level_kwh", cap)), spike["discharge_start_unit"],
+        spike.get("discharge_target_kwh", 0) or 0.0,
+    )
+    # capped up to the sale, as the charge side always was; after it as it is
+    hour0 = _hour0_start_unit(cur_unit, now)
+    sale_hour = max((spike["discharge_start_unit"] - hour0) // 4, 0)
+    return [round(min(v, cap) if h < sale_hour else v, 2) for h, v in enumerate(levels)]
+
+
+def spike_levels(
+    raw: list[float], hour0_start_unit: int, charge_start: int, charge_end: int, per_unit: float,
+    top: float, sale_unit: Optional[int] = None, sale_kwh: float = 0.0,
+) -> list[float]:
+    """The battery per hour with a spike plan (as of 2026.12.1): the raw
+    forecast plus the charge bought so far, the charge never taking the
+    battery over `top` (the target: past it the grid feeds the house, it
+    isn't stored), minus the sale from the hour it starts in - so the
+    battery runs down with the house's use between the charge and the peak
+    and the sale comes off what's really left. Up to 2026.12.0 each hour
+    was the raw forecast plus all the charge so far, capped, which kept the
+    battery full until the peak, and after it the target minus the sale."""
     values: list[float] = []
-    shift: Optional[float] = None
-    charge_delta = 0.0
+    delta = 0.0
+    sold = False
     for h in range(len(raw)):
         hour_start_unit = hour0_start_unit + (h * 4)
         hour_end_unit = hour_start_unit + 4
-        if hour_end_unit <= spike["discharge_start_unit"]:
-            charge_overlap = max(min(hour_end_unit, spike["charge_end_unit"]) - max(hour_start_unit, spike["charge_start_unit"]), 0)
-            charge_delta += charge_overlap * spike["effective_charge_per_unit"]
-            values.append(round(min(raw[h] + charge_delta, cap), 2))
-        elif shift is None:
-            shift = raw[h] - post_discharge_level
-            values.append(round(raw[h] - shift, 2))
-        else:
-            values.append(round(raw[h] - shift, 2))
+        overlap = max(min(hour_end_unit, charge_end) - max(hour_start_unit, charge_start), 0)
+        if overlap and per_unit > 0:
+            delta += overlap * per_unit
+            if raw[h] + delta > top:
+                delta = max(top - raw[h], 0.0)
+        if not sold and sale_kwh > 0 and sale_unit is not None and hour_end_unit > sale_unit:
+            sold = True
+            delta -= sale_kwh
+        values.append(raw[h] + delta)
     return values
 
 

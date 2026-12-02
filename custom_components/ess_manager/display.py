@@ -108,7 +108,7 @@ def discharge_display(
             _format_time(now, cur_unit, neg["discharge_start_unit"]),
             _format_time(now, cur_unit, neg["discharge_end_unit"]),
         )
-    if spike.get("active") and cur_unit < spike.get("discharge_end_unit", -1):
+    if spike.get("active") and cur_unit < spike.get("discharge_end_unit", -1) and spike.get("discharge_target_kwh", 0) > 0:
         return (
             round(spike["discharge_target_kwh"], 2),
             _format_time(now, cur_unit, spike["discharge_start_unit"]),
@@ -382,7 +382,8 @@ def card_plans(
         )
     elif spike.get("active") and cur_unit < spike.get("charge_end_unit", -1) and spike.get("charge_needed_kwh", 0) > 0:
         buy = _card_side(
-            "spike", True, spike["charge_start_unit"], spike["charge_end_unit"], spike.get("charge_needed_kwh", 0),
+            "spike", True, spike["charge_start_unit"], spike["charge_end_unit"],
+            spike.get("charge_battery_kwh", spike.get("charge_needed_kwh", 0)),
             spike.get("charge_target_level_kwh"), spike.get("effective_charge_per_unit", 0) * 4, False, *common,
         )
     elif low.get("active"):
@@ -401,8 +402,8 @@ def card_plans(
             "negative_price", False, neg["discharge_start_unit"], neg["discharge_end_unit"], neg.get("discharge_needed_kwh", 0),
             neg.get("target_after_discharge_kwh"), neg.get("effective_discharge_per_unit", 0) * 4, False, *common,
         )
-    elif spike.get("active") and cur_unit < spike.get("discharge_end_unit", -1):
-        level = spike.get("charge_target_level_kwh")
+    elif spike.get("active") and cur_unit < spike.get("discharge_end_unit", -1) and spike.get("discharge_target_kwh", 0) > 0:
+        level = spike.get("level_at_peak_kwh", spike.get("charge_target_level_kwh"))
         target = (level - spike.get("discharge_target_kwh", 0)) if level is not None else None
         sell = _card_side(
             "spike", False, spike["discharge_start_unit"], spike["discharge_end_unit"], spike.get("discharge_target_kwh", 0),
@@ -521,11 +522,13 @@ def plan_overview(
                     min(float(b.get("target_level_kwh") or capacity_kwh), capacity_kwh), **extra)
     if spike.get("active"):
         if spike.get("charge_needed_kwh", 0) > 0:
-            add("spike_charge", spike["charge_start_unit"], spike["charge_end_unit"], spike.get("charge_needed_kwh"),
+            add("spike_charge", spike["charge_start_unit"], spike["charge_end_unit"],
+                spike.get("charge_battery_kwh", spike.get("charge_needed_kwh")),
                 spike.get("charge_target_level_kwh"))
-        level = spike.get("charge_target_level_kwh")
-        add("spike_sell", spike["discharge_start_unit"], spike["discharge_end_unit"], spike.get("discharge_target_kwh"),
-            (level - spike.get("discharge_target_kwh", 0)) if level is not None else None, selling=True)
+        level = spike.get("level_at_peak_kwh", spike.get("charge_target_level_kwh"))
+        if spike.get("discharge_target_kwh", 0) > 0:
+            add("spike_sell", spike["discharge_start_unit"], spike["discharge_end_unit"], spike.get("discharge_target_kwh"),
+                (level - spike.get("discharge_target_kwh", 0)) if level is not None else None, selling=True)
     if neg.get("active"):
         if neg.get("discharge_needed_kwh", 0) > 0:
             add("negative_sell", neg["discharge_start_unit"], neg["discharge_end_unit"], neg.get("discharge_needed_kwh"),

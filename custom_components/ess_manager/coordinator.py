@@ -163,6 +163,7 @@ from .const import (
     NUM_PLANNING_HORIZON_HOURS,
     NUM_SPIKE_DISCHARGE_SPEED_KW,
     NUM_SPIKE_MARGIN,
+    NUM_SPIKE_MIN_SOC_PERCENT,
     PLAN_ENABLED_DEFAULTS,
     STORAGE_VERSION,
     STORAGE_KEY_SUFFIX,
@@ -3761,6 +3762,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if surplus_entity is not None:
             surplus_entity.seed_if_unset(min_soc_deficit_percent)
         min_soc_surplus_percent = self.get_number(NUM_MIN_SOC_SURPLUS_PERCENT, min_soc_deficit_percent)
+        spike_min_entity = self._numbers.get(NUM_SPIKE_MIN_SOC_PERCENT)
+        if spike_min_entity is not None:
+            spike_min_entity.seed_if_unset(min_soc_deficit_percent)
+        spike_min_soc_percent = self.get_number(NUM_SPIKE_MIN_SOC_PERCENT, min_soc_deficit_percent)
         max_soc_percent = self.get_number(NUM_MAX_SOC_PERCENT, 110.0)
         charge_speed_kw = self.get_number(NUM_CHARGE_SPEED_KW, 7.0)
         discharge_speed_kw = self.get_number(NUM_DISCHARGE_SPEED_KW, 10.0)
@@ -4183,87 +4188,107 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     today_units=len(today_price) or 96,
                     max_discharge_kw=max_battery_discharge_speed_kw,
                     charge_imports=charge_imports,
+                    # the Spike minimum SOC, never under the low charge
+                    # plan's own floor, plus the safety buffer like any sale
+                    spike_floor_kwh=round(
+                        max((spike_min_soc_percent / 100) * capacity_kwh,
+                            deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh)
+                        + safety_buffer_kwh, 2),
+                    min_block_units=min_charge_units,
                 ), spike_discharge_speed_kw, night_sell_kw, now=now)
             else:
                 self._spike_plan = {"active": False}
 
-            forecast_with_spike = plans.compose_forecast_with_spike(
-                forecast_with_negative_price, self._spike_plan, current_price_unit, now, high_threshold_kwh - 0.01
-            )
-
-            # -- low charge / high discharge plans -----------------------------------
-            # The charge plan works with the forecast clipped at 100% (as of
-            # 2026.10.1): energy over the top goes to the grid, so after a day that
-            # fills the battery the next dip starts from 100%, not from the running
-            # sum. How much still fits is measured against the unclipped peak; the
-            # sale plan below keeps the unclipped forecast (its highest point is
-            # what it sells off).
-            # With a full charge scheduled or charging (as of 2026.10.33) the low
-            # charge plan works from the forecast with its quarters in it, and
-            # can't use those quarters itself (the battery charges once), so it
-            # only buys what the full charge doesn't bring in in time.
-            forecast_for_low = plans.with_full_charge(forecast_with_spike, self._full_charge_plan, current_price_unit, now)
-            full_quarters = plans.full_charge_units(self._full_charge_plan, current_price_unit)
-            low_charge_rates = (
-                [0.0 if u in full_quarters else r for u, r in enumerate(charge_rates)]
-                if charge_rates is not None and full_quarters else charge_rates
-            )
-            forecast_with_spike_clipped, _ = forecasting.clip_at_capacity(forecast_for_low, battery_now_kwh, upper_limit_kwh)
-            horizon_peak_kwh = max(forecast_for_low[0 : planning_horizon_hours + 1] or [battery_now_kwh])
             prev_low_plan = self._low_charge_plan
-            # the reference price of the last week (as of 2026.11.50): only
-            # while tomorrow's prices aren't known, see price_reference.py
-            ref_price, ref_value, ref_raw = self._price_reference_now(
-                now, bool(tomorrow_price),
-                price_reference.hours_below(forecast_for_low[0 : planning_horizon_hours + 1], low_threshold_kwh))
-
-            def _low_plan(price_ref: Optional[float]) -> dict:
-                return plans.compute_low_charge_plan(
-                    prev_low_plan,
-                    current_price_unit,
-                    forecast_with_spike_clipped,
-                    now,
-                    charge_speed_kw,
-                    low_threshold_kwh,
-                    minimum_charge_target_kwh,
-                    upper_limit_kwh,
-                    usage_forecast,
-                    plan_sell,
-                    planning_horizon_hours,
-                    battery_now_kwh,
-                    high_threshold_kwh=high_threshold_kwh,
-                    buy_price=plan_buy,
-                    charge_efficiency=charge_efficiency,
-                    discharge_efficiency=discharge_efficiency,
-                    replan=replan,
-                    floor_kwh=deficit_floor_kwh,
-                    peak_kwh=horizon_peak_kwh,
-                    charge_rates=low_charge_rates,
-                    # charge up to the low threshold plus the same Safety buffer a
-                    # sale keeps (as of 2026.10.4)
-                    charge_buffer_kwh=safety_buffer_kwh,
-                    min_charge_units=min_charge_units,
-                    hold_rates=grid_use_rates,
-                    hold_factor=discharge_efficiency,
-                    charge_imports=charge_imports,
-                    # cheap quarters from the grid on price alone with a deficit (2026.11.40)
-                    deficit=solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT,
-                    # the high side of the solar forecast for a block's stop
-                    # level (2026.11.47)
-                    sun_extra=forecasting.solar_extra_p90(solar_p90, solar_forecast),
-                    price_ref=price_ref,
+            # A spike sale the low charge plan would have to buy back before
+            # it at a price where selling doesn't pay is dropped and the
+            # plans worked out once more without it (as of 2026.12.1).
+            fill_until_before = self._price_ref_fill_until
+            for _spike_pass in range(2):
+                forecast_with_spike = plans.compose_forecast_with_spike(
+                    forecast_with_negative_price, self._spike_plan, current_price_unit, now, high_threshold_kwh - 0.01
                 )
 
-            self._low_charge_plan = _low_plan(ref_price)
-            # a charge planned while the battery was about to run low is
-            # finished without the reference (2026.11.66); once that hold
-            # ends, the plan is made again with it
-            if self._price_reference_after_plan(now, ref_value, ref_raw, ref_price,
-                                                self._low_charge_plan, current_price_unit):
-                self._low_charge_plan = _low_plan(ref_value)
-            # a quarter that started with the house from the grid is finished that way (2026.11.30)
-            if grid_use_rates is not None and not replan:
-                self._low_charge_plan = plans.keep_grid_use_quarter(prev_low_plan, self._low_charge_plan, current_price_unit)
+                # -- low charge / high discharge plans -----------------------------------
+                # The charge plan works with the forecast clipped at 100% (as of
+                # 2026.10.1): energy over the top goes to the grid, so after a day that
+                # fills the battery the next dip starts from 100%, not from the running
+                # sum. How much still fits is measured against the unclipped peak; the
+                # sale plan below keeps the unclipped forecast (its highest point is
+                # what it sells off).
+                # With a full charge scheduled or charging (as of 2026.10.33) the low
+                # charge plan works from the forecast with its quarters in it, and
+                # can't use those quarters itself (the battery charges once), so it
+                # only buys what the full charge doesn't bring in in time.
+                forecast_for_low = plans.with_full_charge(forecast_with_spike, self._full_charge_plan, current_price_unit, now)
+                full_quarters = plans.full_charge_units(self._full_charge_plan, current_price_unit)
+                low_charge_rates = (
+                    [0.0 if u in full_quarters else r for u, r in enumerate(charge_rates)]
+                    if charge_rates is not None and full_quarters else charge_rates
+                )
+                forecast_with_spike_clipped, _ = forecasting.clip_at_capacity(forecast_for_low, battery_now_kwh, upper_limit_kwh)
+                horizon_peak_kwh = max(forecast_for_low[0 : planning_horizon_hours + 1] or [battery_now_kwh])
+                # the reference price of the last week (as of 2026.11.50): only
+                # while tomorrow's prices aren't known, see price_reference.py
+                ref_price, ref_value, ref_raw = self._price_reference_now(
+                    now, bool(tomorrow_price),
+                    price_reference.hours_below(forecast_for_low[0 : planning_horizon_hours + 1], low_threshold_kwh))
+
+                def _low_plan(price_ref: Optional[float]) -> dict:
+                    return plans.compute_low_charge_plan(
+                        prev_low_plan,
+                        current_price_unit,
+                        forecast_with_spike_clipped,
+                        now,
+                        charge_speed_kw,
+                        low_threshold_kwh,
+                        minimum_charge_target_kwh,
+                        upper_limit_kwh,
+                        usage_forecast,
+                        plan_sell,
+                        planning_horizon_hours,
+                        battery_now_kwh,
+                        high_threshold_kwh=high_threshold_kwh,
+                        buy_price=plan_buy,
+                        charge_efficiency=charge_efficiency,
+                        discharge_efficiency=discharge_efficiency,
+                        replan=replan,
+                        floor_kwh=deficit_floor_kwh,
+                        peak_kwh=horizon_peak_kwh,
+                        charge_rates=low_charge_rates,
+                        # charge up to the low threshold plus the same Safety buffer a
+                        # sale keeps (as of 2026.10.4)
+                        charge_buffer_kwh=safety_buffer_kwh,
+                        min_charge_units=min_charge_units,
+                        hold_rates=grid_use_rates,
+                        hold_factor=discharge_efficiency,
+                        charge_imports=charge_imports,
+                        # cheap quarters from the grid on price alone with a deficit (2026.11.40)
+                        deficit=solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT,
+                        # the high side of the solar forecast for a block's stop
+                        # level (2026.11.47)
+                        sun_extra=forecasting.solar_extra_p90(solar_p90, solar_forecast),
+                        price_ref=price_ref,
+                    )
+
+                self._low_charge_plan = _low_plan(ref_price)
+                # a charge planned while the battery was about to run low is
+                # finished without the reference (2026.11.66); once that hold
+                # ends, the plan is made again with it
+                if self._price_reference_after_plan(now, ref_value, ref_raw, ref_price,
+                                                    self._low_charge_plan, current_price_unit):
+                    self._low_charge_plan = _low_plan(ref_value)
+                # a quarter that started with the house from the grid is finished that way (2026.11.30)
+                if grid_use_rates is not None and not replan:
+                    self._low_charge_plan = plans.keep_grid_use_quarter(prev_low_plan, self._low_charge_plan, current_price_unit)
+                if _spike_pass == 0 and plans.spike_sale_bought_back_dear(
+                        self._spike_plan, self._low_charge_plan, plan_buy, current_price_unit,
+                        charge_efficiency * discharge_efficiency, spike_margin):
+                    self._spike_plan = plans.without_spike_sale(self._spike_plan)
+                    # the first pass's fill hold isn't kept (it was made for the sale)
+                    self._price_ref_fill_until = fill_until_before
+                    continue
+                break
             # A full charge relying on a future solar peak (either genuinely
             # scheduled to buy up to it, or silently skipped because that peak
             # already reaches high_threshold_kwh on its own - see
