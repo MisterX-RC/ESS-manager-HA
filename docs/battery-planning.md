@@ -74,11 +74,14 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    than scheduling a trivial charge just to close a tiny forecasted dip.
    Between the charge and the sale it keeps re-planning on the live SOC
    (see "When plans move" below).
-   - **The charge** fills the battery up to full; once it's full the rest
-     of the window the house runs on the grid at those cheap prices. The
-     forecast and the cards show the battery that way: full at the end of
-     the charge, then running down with the house's use until the peak.
-     The card shows what goes into the battery.
+   - **The charge** fills the battery up to full in the cheapest stretch of
+     the cheap window that gets it there; the rest of the window - where
+     buying still pays, at most (peak price - Spike margin) x losses - the
+     house runs on the grid, so the battery stays as it is before the charge
+     and full after it. The forecast and the cards show it that way: a
+     "House from grid" block, the charge, and from the end of the window the
+     battery running down with the house's use until the peak. The card
+     shows what goes into the battery.
    - **The sale** is sized on what the battery really holds at the peak,
      down to the **Spike minimum SOC** (never below the low charge plan's
      own floor, plus the **Safety buffer** like any sale). When buying back
@@ -543,6 +546,18 @@ confirmed only once all three of these hold together:
 - the cell voltage differential is below the balance threshold
 - the battery pack voltage is at or above the full-charge target voltage
   minus 0.1V
+
+**Balancing for free after a charge to full.** When any charge - the low
+charge plan's or the spike plan's - ends with the battery full (SOC >= 99.5%)
+and the plan goes straight on with "House from grid", that stretch holds the
+battery full with the charge setpoint on instead of keeping it at 0 W - the
+same hold as a full-charge cycle, so the cells balance and the clock resets
+the usual way once the three conditions below hold, even when no cycle was
+due yet. It never lasts longer than the house-from-the-grid stretch itself
+(not stretched to finish the balancing), and a charge that doesn't end full,
+or isn't followed straight by the house from the grid, does nothing extra.
+`Status` shows `Start charge` / `Actief` during it; the diagnostics show
+`balance_hold`.
 
 If the battery reaches 100% (typically via solar) while no full-balance
 cycle is currently due, nothing is forced - the integration just quietly

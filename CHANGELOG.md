@@ -12,6 +12,30 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.2] - 2026-12-02
+
+### Changed
+- **Spike charge only for what fits, the rest of the window from the grid.**
+  The spike plan's cheap window was one long charge, although the battery
+  was full well before its end (after that the house simply ran on the
+  grid). Now the battery is filled in the cheapest stretch of the window
+  that gets it to full, and the rest of the window - where buying still
+  pays, at most (peak price - Spike margin) x losses - is "House from grid":
+  the battery stays as it is before the charge and full after it. The
+  battery is filled at the window's cheapest prices, and the cards and the
+  forecast show the house-from-grid block, the charge and a flat battery
+  before it.
+
+### Added
+- **Balancing for free after a charge to full.** When a charge (low charge
+  plan or spike plan) ends with the battery full and the plan goes straight
+  on with "House from grid", that stretch holds the battery full with the
+  charge setpoint on - like a full-charge cycle's hold - so the cells
+  balance and the days-since-full clock resets the usual way, even when no
+  cycle was due yet. Never longer than the house-from-grid stretch; a
+  charge that doesn't end full, or without the house from the grid right
+  after it, does nothing extra. Diagnostics: `balance_hold`.
+
 ## [2026.12.1] - 2026-12-02
 
 ### Added

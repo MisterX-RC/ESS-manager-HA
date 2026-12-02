@@ -415,6 +415,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._high_discharge_plan: Optional[dict] = None
         self._full_charge_plan: Optional[dict] = None
         self._last_full_reached: Optional[datetime] = None
+        # (as of 2026.12.2) the balancing hold after a charge to full
+        self._last_plan_action: Optional[str] = None
+        self._balance_hold = False
         self._restored = False
         # A setting changed (a number entity, or Configure saved; as of
         # v0.5.12): the next cycle checks running windows again instead of
@@ -867,6 +870,23 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not power_w or power_w <= 0:
             return 0.0
         return round(power_w / 1000.0, 1)
+
+    def _balance_hold_step(self, status: str, action: str, soc_percent: float, setpoint_w: float,
+                           charge_speed_kw: float) -> tuple[str, str]:
+        """(as of 2026.12.2) see the call: a house-from-the-grid stretch that
+        starts right as a charge ends with the battery full becomes a
+        balancing hold (charge setpoint on) until the stretch ends."""
+        prev_action = self._last_plan_action
+        self._last_plan_action = action
+        if action != control.ACTION_GRID_USE:
+            self._balance_hold = False
+            return status, action
+        if prev_action == control.ACTION_CHARGE and soc_percent >= plans.BALANCE_HOLD_SOC:
+            self._balance_hold = True
+        if not self._balance_hold:
+            return status, action
+        engaged = setpoint_w >= charge_speed_kw * 1000 * 0.5
+        return ("Actief" if engaged else "Start charge"), control.ACTION_CHARGE
 
     def _grid_use_setpoint_kw(self, conf: dict[str, Any], control_settings: ControlSettings) -> float:
         """The house from the grid (as of 2026.10.41): last minute's grid
@@ -4403,6 +4423,14 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 today_units=len(today_price) or 96,
                 sent_w=sent_w,
             )
+            # A charge to full followed straight by the house from the grid
+            # (as of 2026.12.2): that stretch holds the battery full with the
+            # charge setpoint on, so the cells balance for free - the
+            # balancing is confirmed (and the full charge's clock reset) the
+            # usual way once SOC, voltage and cell difference are there. Never
+            # longer than the house-from-the-grid stretch itself.
+            system_status, control_action = self._balance_hold_step(
+                system_status, control_action, soc_now_percent, setpoint_w, charge_speed_kw)
 
             charge_kwh, charge_start_text, charge_stop_text = display.charge_display(
                 self._full_charge_plan, self._negative_price_plan, self._spike_plan, self._low_charge_plan, current_price_unit, now
@@ -4434,7 +4462,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             # every plan in time order, for the card's planning panel (as of 2026.11.19)
             card_plans["all"] = display.plan_overview(
-                self._full_charge_plan, self._negative_price_plan, self._spike_plan, self._low_charge_plan,
+                self._full_charge_plan, self._negative_price_plan, self._spike_plan,
+                plans.with_spike_grid(self._low_charge_plan, self._spike_plan),
                 self._high_discharge_plan, current_price_unit, now, capacity_kwh, plan_buy, plan_sell,
             )
 
@@ -4452,7 +4481,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "forecast_with_negative_price": forecast_with_negative_price,
                 "forecast_with_spike": forecast_with_spike,
                 "solar_surplus": solar_surplus,
-                "grid_use": display.grid_use_windows(self._low_charge_plan, current_price_unit, now),
+                "grid_use": display.grid_use_windows(plans.with_spike_grid(self._low_charge_plan, self._spike_plan), current_price_unit, now),
                 "solar_export_expected": export_expected,
                 "system_status": system_status,
             }

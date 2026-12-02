@@ -7507,6 +7507,39 @@ check("spike guard: dropping the sale keeps the charge",
       and _nos["charge_end_unit"] == 4 and _nos["charge_needed_kwh"] == 4.0)
 
 
+# ---------------------------------------------------------------------------
+# 2026.12.2: the spike charge window split - the battery filled in the
+# cheapest run that brings it to full, the rest of the window (where buying
+# pays) the house from the grid; the battery holds still there.
+# ---------------------------------------------------------------------------
+_wkw = dict(usage=[1.6] * 40, low_threshold_kwh=3.0, upper_limit_kwh=30.0, high_threshold_kwh=33.0,
+            spike_margin=0.10, charge_speed_kw=7.0, spike_discharge_speed_kw=15.0, neg_plan={"active": False},
+            minimum_charge_target_kwh=2.0, spike_floor_kwh=4.5, min_block_units=3)
+# night 0.40 (units 0-31) with the cheapest stretch 0.38 at units 20-31, a dear day, peak 0.95 at unit 64
+_wp = [0.40] * 20 + [0.38] * 12 + [0.85] * 32 + [0.95] * 4 + [0.40] * 28
+_wf = [12.0 - 1.6 * h for h in range(30)]
+_ws = plans.compute_spike_plan(None, cur_unit=0, all_price=_wp, battery_forecast=_wf, **_wkw)
+check("spike split: the charge is the cheapest stretch that fills the battery, inside the window",
+      _ws["active"] and _ws["window_start_unit"] <= _ws["charge_start_unit"] < _ws["charge_end_unit"] <= _ws["window_end_unit"]
+      and _ws["charge_end_unit"] - _ws["charge_start_unit"] < _ws["window_end_unit"] - _ws["window_start_unit"])
+check("spike split: the rest of the window is the house from the grid, never in the charge",
+      _ws["grid_units"] and not any(_ws["charge_start_unit"] <= u < _ws["charge_end_unit"] for u in _ws["grid_units"]))
+check("spike split: the house from the grid only where buying pays (<= (0.95 - 0.10) x losses), not at 0.85",
+      all(_wp[u] <= (0.95 - 0.10) for u in _ws["grid_units"]))
+_wl = plans.spike_levels(_wf, 0, _ws["charge_start_unit"], _ws["charge_end_unit"], _ws["effective_charge_per_unit"],
+                         30.0, grid_units=_ws["grid_units"])
+check("spike split: full by the end of its charge", _wl[min((_ws["charge_end_unit"] - 1) // 4, len(_wl) - 1)] >= 30.0 - 0.05)
+_hl = plans.spike_levels([10.0, 9.0, 8.0, 7.0], 0, 12, 12, 0.0, 30.0, grid_units=range(0, 8))
+check("spike levels: the house from the grid holds the battery (hours 1-2 stay at 10)",
+      abs(_hl[1] - 10.0) < 1e-9 and abs(_hl[2] - 9.0) < 1e-9)
+_mg = plans.with_spike_grid({"active": True, "grid_units": [5, 30], "grid_unit_kwh": [0.4, 0.4]},
+                            {"active": True, "grid_units": [1, 2], "grid_unit_kwh": [0.3, 0.3],
+                             "charge_start_unit": 3, "charge_end_unit": 8})
+check("cards: the spike's house-from-the-grid quarters join the low plan's, none inside the spike charge",
+      _mg["grid_units"] == [1, 2, 30])
+check("balance hold: a charge has to end at least this full", plans.BALANCE_HOLD_SOC == 99.5)
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

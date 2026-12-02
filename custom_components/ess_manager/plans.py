@@ -1128,6 +1128,7 @@ def compute_spike_plan(
     prev = prev or {"active": False}
     if not replan and prev.get("active") and (
         prev.get("charge_start_unit", -1) <= cur_unit < prev.get("charge_end_unit", -1)
+        or prev.get("window_start_unit", -1) <= cur_unit < prev.get("window_end_unit", -1)
         or prev.get("discharge_start_unit", -1) <= cur_unit < prev.get("discharge_end_unit", -1)
     ):
         return prev
@@ -1314,6 +1315,43 @@ def compute_spike_plan(
             charge_start = charge_end = cur_unit
             charge_units_needed = 0
 
+    # The charge only for what fits in the battery (as of 2026.12.2): the
+    # window above is as long as the whole need to the peak - the house's
+    # use included - but once the battery is full the rest of it is the
+    # house from the grid. The battery is filled in the cheapest run of the
+    # window that brings it from where it is at the window's start to the
+    # target; the window's other quarters are the house from the grid (the
+    # battery stays as it is before the charge, full after it).
+    window_start, window_end = charge_start, charge_end
+    grid_units: list[int] = []
+    if not topup and charge_end - charge_start > 1 and forecast and charge_needed_kwh > 0:
+        # Only where the grid is as cheap as it pays to buy for the peak: the
+        # top-up's cap, (peak - margin) x losses. A window running into
+        # dearer quarters doesn't take the house from the grid there.
+        paying = (day_max - spike_margin) * losses
+        h0 = cur_unit - cur_unit % 4
+        top = charge_target_level
+        per = effective_charge_per_unit
+        best_block = None
+        span = charge_end - charge_start
+        for n in range(max(int(min_block_units), 1), span):
+            cands = []
+            for s0 in range(charge_start, charge_end - n + 1):
+                cands.append((sum(masked_prices[s0:s0 + n]), s0))
+            for _cost, s0 in sorted(cands):
+                hold = [u for u in range(charge_start, charge_end)
+                        if not s0 <= u < s0 + n and masked_prices[u] <= paying]
+                lv = spike_levels(forecast, h0, s0, s0 + n, per, top, grid_units=hold)
+                end_idx = min(max((s0 + n - 1 - h0) // 4, 0), len(lv) - 1)
+                if lv[end_idx] >= top - 0.05:
+                    best_block = (s0, s0 + n, hold)
+                break  # only the cheapest window of this length
+            if best_block is not None:
+                break
+        if best_block is not None:
+            charge_start, charge_end, grid_units = best_block
+    hold_unit_kwh = round(avg_usage_per_unit, 3)
+
     discharge_per_unit = spike_discharge_speed_kw / 4
     relevant_usage_d = usage[0 : hour_index_high + 1]
     avg_usage_kwh_d = sum(relevant_usage_d) / len(relevant_usage_d) if relevant_usage_d else 0
@@ -1331,6 +1369,7 @@ def compute_spike_plan(
         levels = spike_levels(
             forecast, cur_unit - cur_unit % 4, charge_start, charge_end,
             effective_charge_per_unit if charge_needed_kwh > 0 else 0.0, charge_target_level,
+            grid_units=grid_units,
         )
         level_at_peak = min(levels[hour_index_high], charge_target_level)
     else:
@@ -1402,7 +1441,7 @@ def compute_spike_plan(
     # what this plan's charge really puts in the battery: up to the target
     # from the level at its start (the rest of the window feeds the house)
     if charge_needed_kwh > 0 and forecast:
-        start_idx = min(max((charge_start - cur_unit) // 4, 0), len(forecast) - 1)
+        start_idx = min(max((window_start - cur_unit) // 4, 0), len(forecast) - 1)
         charge_battery_kwh = min(charge_needed_kwh, max(charge_target_level - float(forecast[start_idx]), 0))
     else:
         charge_battery_kwh = charge_needed_kwh
@@ -1420,6 +1459,10 @@ def compute_spike_plan(
         "charge_target_level_kwh": round(charge_target_level, 2),
         "charge_needed_kwh": round(charge_needed_kwh, 2),
         "charge_battery_kwh": round(charge_battery_kwh, 2),
+        "window_start_unit": window_start,
+        "window_end_unit": window_end,
+        "grid_units": grid_units,
+        "grid_unit_kwh": [hold_unit_kwh] * len(grid_units),
         "topup": topup,
         "topup_price_cap": round(topup_price_cap, 4) if topup_price_cap is not None else None,
         "level_at_peak_kwh": round(level_at_peak, 2),
@@ -1437,6 +1480,10 @@ def compute_spike_plan(
         "effective_discharge_per_unit": round(effective_discharge_per_unit, 4),
     }
 
+
+# (as of 2026.12.2) a charge that ends with the battery at least this full
+# and is followed straight by the house from the grid holds it full there
+BALANCE_HOLD_SOC = 99.5
 
 # The smallest spike sale worth making (as of 2026.12.1): less is left
 # alone, a few hundred Wh isn't worth a sale window.
@@ -1477,6 +1524,24 @@ def without_spike_sale(spike: dict) -> dict:
     return out
 
 
+def with_spike_grid(low: Optional[dict], spike: Optional[dict]) -> dict:
+    """The low charge plan with the spike plan's house-from-the-grid quarters
+    added to its own (as of 2026.12.2) - for the cards and charts only."""
+    low = dict(low or {})
+    spike = spike or {}
+    units = list(spike.get("grid_units") or []) if spike.get("active") else []
+    if not units and not (spike.get("active") and spike.get("charge_end_unit", 0) > spike.get("charge_start_unit", 0)):
+        return low
+    blk = range(spike.get("charge_start_unit", 0), spike.get("charge_end_unit", 0))
+    kwh = {u: k for u, k in zip(low.get("grid_units") or [], low.get("grid_unit_kwh") or []) if u not in blk}
+    for u, k in zip(units, spike.get("grid_unit_kwh") or [0.0] * len(units)):
+        kwh.setdefault(u, k)
+    order = sorted(kwh)
+    low["grid_units"] = order
+    low["grid_unit_kwh"] = [kwh[u] for u in order]
+    return low
+
+
 def compose_forecast_with_spike(
     raw: list[float], spike: dict, cur_unit: int, now: datetime, cap: float
 ) -> list[float]:
@@ -1487,7 +1552,7 @@ def compose_forecast_with_spike(
     levels = spike_levels(
         raw, _hour0_start_unit(cur_unit, now), spike["charge_start_unit"], spike["charge_end_unit"], per_unit,
         min(cap, spike.get("charge_target_level_kwh", cap)), spike["discharge_start_unit"],
-        spike.get("discharge_target_kwh", 0) or 0.0,
+        spike.get("discharge_target_kwh", 0) or 0.0, grid_units=spike.get("grid_units") or (),
     )
     # capped up to the sale, as the charge side always was; after it as it is
     hour0 = _hour0_start_unit(cur_unit, now)
@@ -1497,7 +1562,7 @@ def compose_forecast_with_spike(
 
 def spike_levels(
     raw: list[float], hour0_start_unit: int, charge_start: int, charge_end: int, per_unit: float,
-    top: float, sale_unit: Optional[int] = None, sale_kwh: float = 0.0,
+    top: float, sale_unit: Optional[int] = None, sale_kwh: float = 0.0, grid_units=(),
 ) -> list[float]:
     """The battery per hour with a spike plan (as of 2026.12.1): the raw
     forecast plus the charge bought so far, the charge never taking the
@@ -1510,9 +1575,17 @@ def spike_levels(
     values: list[float] = []
     delta = 0.0
     sold = False
+    held = set(grid_units or ())
     for h in range(len(raw)):
         hour_start_unit = hour0_start_unit + (h * 4)
         hour_end_unit = hour_start_unit + 4
+        # the house from the grid (as of 2026.12.2): the battery doesn't go
+        # down in those quarters - what the house uses is added back
+        hold_q = sum(1 for u in range(hour_start_unit, hour_end_unit) if u in held)
+        if hold_q and h > 0:
+            delta += max(raw[h - 1] - raw[h], 0.0) * hold_q / 4
+            if raw[h] + delta > top:
+                delta = max(top - raw[h], 0.0)
         overlap = max(min(hour_end_unit, charge_end) - max(hour_start_unit, charge_start), 0)
         if overlap and per_unit > 0:
             delta += overlap * per_unit
@@ -3642,6 +3715,9 @@ def _compute_system_status_raw(
     if spike.get("active"):
         if spike["charge_start_unit"] <= cur_unit < spike["charge_end_unit"]:
             return ("Actief" if setpoint_w >= charge_engaged_at else "Start charge"), ACTION_CHARGE
+        if cur_unit in (spike.get("grid_units") or ()):
+            # (as of 2026.12.2) the rest of the spike's charge window
+            return "House from grid", ACTION_GRID_USE
         if spike["discharge_start_unit"] <= cur_unit < spike["discharge_end_unit"]:
             return (
                 "Spike discharge" if setpoint_w <= -discharge_engaged_at else "Start spike discharge"
