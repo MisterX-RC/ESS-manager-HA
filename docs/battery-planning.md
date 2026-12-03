@@ -174,7 +174,16 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    after one block. It ends earlier when no block starts before that time
    any more or tomorrow's prices come in; a charge planned later than that
    (say a dearer morning) is held back by the reference again. **Hard** parts (below the threshold before the end of the known
-   prices) are never held back by it. The day prices come from those the
+   prices) are never held back by it. **What's needed after the known
+   prices** is also only bought in quarters **cheaper than the cheapest
+   quarter of the last known hour** (23:00-00:00) - prices usually run on
+   from there into the night, at most as dear, and a block up to midnight
+   simply carries on after it; this holds under the safety net too, so a
+   dear day no longer buys in the afternoon for tomorrow night. The battery
+   may then run into the band below the low threshold before midnight
+   (never below the surplus minimum, the hard floor) and the rest waits for
+   tomorrow's prices; from 18:00 without them it is bought tonight as
+   before. The day prices come from those the
    savings card keeps (the last 14 days; days missing are read from the
    recorder). The `price_reference` attribute shows the price, whether it
    applies (`reason`: `active`, `tomorrow_known`, `after_18`, `empty_soon`,

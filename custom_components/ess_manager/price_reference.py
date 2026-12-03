@@ -107,6 +107,18 @@ def next_fill_hold(raw_reason: str, hold_until: Optional[float], now_ts: float,
     return hold_until
 
 
+def night_estimate(today_buy: list[float], tomorrow_known: bool, local_hour: int) -> Optional[float]:
+    """The estimate for the night after the known prices (as of 2026.12.5):
+    the cheapest quarter of today's last hour - prices usually run on from
+    there into the night, at most as dear. Only while tomorrow's prices
+    aren't known and before `LAST_HOUR`; from then on (prices late) a
+    charge for after midnight is bought tonight as before. None = no limit."""
+    if tomorrow_known or local_hour >= LAST_HOUR or len(today_buy) < 4:
+        return None
+    last = [float(p) for p in today_buy[-4:] if p is not None]
+    return min(last) if last else None
+
+
 def hours_below(forecast: list[float], threshold_kwh: float) -> Optional[int]:
     """The first forecast hour (0 = this hour) below the threshold."""
     return next((h for h, v in enumerate(forecast) if v is not None and v < threshold_kwh), None)

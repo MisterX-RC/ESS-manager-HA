@@ -4289,8 +4289,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         # level (2026.11.47)
                         sun_extra=forecasting.solar_extra_p90(solar_p90, solar_forecast),
                         price_ref=price_ref,
+                        later_max=later_max,
                     )
 
+                # what's needed after the known prices only below the estimate
+                # for the night after them (2026.12.5)
+                later_max = price_reference.night_estimate(
+                    plan_buy[:len(today_price)], bool(tomorrow_price), now.hour)
                 self._low_charge_plan = _low_plan(ref_price)
                 # a charge planned while the battery was about to run low is
                 # finished without the reference (2026.11.66); once that hold

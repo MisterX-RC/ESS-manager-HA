@@ -7589,6 +7589,33 @@ check(f"night limit on the battery: a quarter adds the limit at the charge effic
       abs(_ce_r[92] - (1.2 * 0.9 + 0.2 / 0.95) / 4) < 1e-4)
 
 
+
+# ---------------------------------------------------------------------------
+# 2026.12.5: while tomorrow's prices aren't known, what's needed after the
+# known prices only in quarters cheaper than the cheapest quarter of the last
+# known hour (the estimate for the night after it) - the rest waits.
+# ---------------------------------------------------------------------------
+_lm_buy = [0.80, 0.80, 0.50, 0.50, 0.49, 0.48, 0.48, 0.48]
+_lm_est = price_reference.night_estimate(_lm_buy, False, 8)
+check("night estimate: the cheapest quarter of the last known hour", _lm_est == 0.48)
+check("night estimate: none with tomorrow's prices or from 18:00",
+      price_reference.night_estimate(_lm_buy, True, 8) is None and price_reference.night_estimate(_lm_buy, False, 18) is None)
+
+
+def _lm_plan(buy, later_max):
+    return plans._schedule_charge([(12, 2.0, True)], [1.0] * 8, buy, buy, 0, 8, 1.0, 1.0, 1, [], 0, 30.0,
+                                  later_max=later_max)
+
+
+check("after the known prices: without the estimate in the cheapest known quarters",
+      sorted(_lm_plan(_lm_buy, None)) == [5, 6])
+check("after the known prices: nothing at the night's price before midnight - it waits",
+      _lm_plan(_lm_buy, _lm_est) == [])
+_lm_cheap = [0.30, 0.31, 0.50, 0.50, 0.49, 0.48, 0.48, 0.48]
+check("after the known prices: a quarter clearly cheaper than the night is still bought",
+      sorted(_lm_plan(_lm_cheap, price_reference.night_estimate(_lm_cheap, False, 8))) == [0, 1])
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

@@ -275,6 +275,7 @@ def _schedule_charge(
     holds_out: Optional[list[int]] = None,
     deficit: bool = False,
     price_ref: Optional[float] = None,
+    later_max: Optional[float] = None,
 ) -> list[int]:
     """The cheapest quarters to charge in (as of 2026.10.6), possibly split
     over several blocks, each part of the amount bought before it's needed.
@@ -295,6 +296,13 @@ def _schedule_charge(
     what fits under `cap_kwh` goes in now. Soft parts only go in quarters at
     most the average buy price of the known quarters, so a charge is never
     stretched into the expensive hours for them.
+
+    `later_max` (as of 2026.12.5, only while tomorrow's prices aren't
+    known): a part needed after the known prices is only bought in quarters
+    cheaper than this - the cheapest quarter of the last known hour, the
+    estimate for the night after it (prices usually run on from there, and
+    a block up to midnight simply carries on after it). The rest waits for
+    the prices.
 
     `rates`: what the grid really adds per quarter (grid_charge_rates);
     cost per kWh = (bought - sent straight back) / added. `import_per_unit`
@@ -426,11 +434,15 @@ def _schedule_charge(
 
     met: list[tuple[int, float, bool]] = []
     for deadline, need, hard in sorted(requirements):
+        later = deadline > n
         if deadline > n:
             # needed after the known prices: bought now where it fits and is
             # cheap, the rest when the prices come in (as of 2026.10.40)
             hard = False
             deadline = n
+        # what's needed after them only below the estimate for the night
+        # after them (2026.12.5): an equal price after midnight is as good
+        part_max = min(soft_max, later_max - 1e-6) if (later and later_max is not None) else soft_max
         # what's in by the deadline, kept up to date as quarters are chosen
         # (as of 2026.10.44 - summed again on every step before)
         got = delivered_before(chosen, deadline)
@@ -440,7 +452,7 @@ def _schedule_charge(
             # where it fits under 100% (so a long drain is bought bit by bit,
             # not all at once); a hard need that can't fit anywhere goes in
             # anyway
-            options = [u for u in free if fits(u) and (hard or buy[u] <= soft_max + 1e-9)] or (free if hard else [])
+            options = [u for u in free if fits(u) and (hard or buy[u] <= part_max + 1e-9)] or (free if hard else [])
             # the house from the grid instead of the battery (2026.10.41) -
             # for a hard part in any quarter before its deadline (as of
             # 2026.11.33): hold_max compares with the lowest
@@ -453,11 +465,11 @@ def _schedule_charge(
             hold_options = [u for u in range(cur_unit, min(deadline, n))
                             if hrates[u] > 1e-6 and u not in chosen and u not in held
                             and (hard or buy[u] <= hold_max + 1e-9)
-                            and fits(u, hrates[u]) and (hard or buy[u] <= soft_max + 1e-9)] if hold_rates else []
+                            and fits(u, hrates[u]) and (hard or buy[u] <= part_max + 1e-9)] if hold_rates else []
             # a quarter the house is already taken from the grid in can still
             # become a charge: what it adds on top, at what that costs extra
             upgrades = [u for u in held if cur_unit <= u < min(deadline, n) and rates[u] > hrate(u) + 1e-6
-                        and fits(u, rates[u] - hrate(u)) and (hard or buy[u] <= soft_max + 1e-9)]
+                        and fits(u, rates[u] - hrate(u)) and (hard or buy[u] <= part_max + 1e-9)]
             if options or hold_options or upgrades:
                 # cheapest per kWh into the battery; equal cost: the house
                 # from the grid first (no losses), then next to a quarter
@@ -1663,6 +1675,7 @@ def compute_low_charge_plan(
     deficit: bool = False,
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
+    later_max: Optional[float] = None,
 ) -> dict:
     """The charge window is picked by `buy_price` (price + transport, as of
     v0.4.0; defaults to all_price).
@@ -1781,7 +1794,7 @@ def compute_low_charge_plan(
             forecast, cur_unit, now, charge_speed_kw, low_threshold_kwh, floor_kwh, minimum_charge_target_kwh,
             upper_limit_kwh, usage, all_price, battery_now_kwh, high_threshold_kwh, buy_price, charge_efficiency,
             discharge_efficiency, peak_kwh, charge_rates, charge_buffer_kwh, min_charge_units, follow_up,
-            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref,
+            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max,
         )
         if soft is not None:
             return _carry(soft)
@@ -1873,7 +1886,7 @@ def compute_low_charge_plan(
                 reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                 charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                 hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                price_ref=price_ref,
+                price_ref=price_ref, later_max=later_max,
             )
 
         if follow_up:
@@ -1980,6 +1993,7 @@ def _soft_low_charge(
     deficit: bool = False,
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
+    later_max: Optional[float] = None,
 ) -> Optional[dict]:
     """compute_low_charge_plan in solar deficit mode (as of v0.5.13), with
     the surplus minimum as the hard floor below the deficit minimum - see
@@ -2152,7 +2166,7 @@ def _soft_low_charge(
                     reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                     charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                     hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                    price_ref=price_ref,
+                    price_ref=price_ref, later_max=later_max,
                 )
 
             if follow_up:

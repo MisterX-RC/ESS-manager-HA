@@ -32,6 +32,19 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
   charge efficiency, so a night charge starts a little earlier. What a
   night charge costs from the grid is closer to what is really imported.
 
+### Changed
+- **No dear charge during the day for what's only needed after midnight.**
+  While tomorrow's prices aren't known yet, a charge for what's needed
+  after the known prices is only bought in quarters cheaper than the
+  cheapest quarter of the last known hour - prices usually run on from
+  there into the night, and a charge up to midnight simply carries on after
+  it. On a dear day the plan used to buy in the afternoon (the cheapest
+  quarters left today, still dear) to fill the battery by midnight; it now
+  lets the battery use the band below the low threshold (never below the
+  hard floor) and waits for tomorrow's prices. A cheaper midday is still
+  used. From 18:00 without tomorrow's prices the battery is filled tonight
+  as before.
+
 ## [2026.12.4] - 2026-12-02
 
 ### Changed
