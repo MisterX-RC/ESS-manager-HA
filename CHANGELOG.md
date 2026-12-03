@@ -12,6 +12,26 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.5] - 2026-12-03
+
+### Fixed
+- **A spike charge at night now fills the battery.** Since 2026.12.2 the
+  spike plan fills the battery in the cheapest stretch of its window and
+  takes the house from the grid in the rest. How long that stretch had to
+  be came from the window's average charge speed - with the night limit
+  on and a window starting before 22:00, the fast evening quarters made
+  that average too high, so the night block was too short and the battery
+  stopped short of full. The stretch, the level at the peak and the
+  forecast now count what each quarter really adds.
+- **Night limit on the battery: a night charge counts the charge
+  efficiency.** With the battery's power measured the night charge speed
+  is held on the battery itself, but its state of charge goes up less than
+  that power (measured: about the charge efficiency). Every plan that
+  charges at night - low charge, spike, full charge - counted the full
+  speed and came out too short; they now take the night speed at the
+  charge efficiency, so a night charge starts a little earlier. What a
+  night charge costs from the grid is closer to what is really imported.
+
 ## [2026.12.4] - 2026-12-02
 
 ### Changed

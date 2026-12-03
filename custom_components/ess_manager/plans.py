@@ -1332,6 +1332,10 @@ def compute_spike_plan(
         h0 = cur_unit - cur_unit % 4
         top = charge_target_level
         per = effective_charge_per_unit
+        # what each quarter really adds (as of 2026.12.5): the window's
+        # average overstates a block in the night limit when the window
+        # starts before it, so the block came out too short
+        unit_rate = (lambda u: charge_rates[u]) if charge_rates is not None else (lambda u: per)
         best_block = None
         span = charge_end - charge_start
         for n in range(max(int(min_block_units), 1), span):
@@ -1341,7 +1345,8 @@ def compute_spike_plan(
             for _cost, s0 in sorted(cands):
                 hold = [u for u in range(charge_start, charge_end)
                         if not s0 <= u < s0 + n and masked_prices[u] <= paying]
-                lv = spike_levels(forecast, h0, s0, s0 + n, per, top, grid_units=hold)
+                lv = spike_levels(forecast, h0, s0, s0 + n, per, top, grid_units=hold,
+                                  rates=[unit_rate(u) for u in range(s0, s0 + n)])
                 end_idx = min(max((s0 + n - 1 - h0) // 4, 0), len(lv) - 1)
                 if lv[end_idx] >= top - 0.05:
                     best_block = (s0, s0 + n, hold)
@@ -1351,6 +1356,11 @@ def compute_spike_plan(
         if best_block is not None:
             charge_start, charge_end, grid_units = best_block
     hold_unit_kwh = round(avg_usage_per_unit, 3)
+    block_rates = (
+        [round(float(charge_rates[u]), 4) if u < len(charge_rates) else round(effective_charge_per_unit, 4)
+         for u in range(charge_start, charge_end)]
+        if charge_rates is not None and charge_needed_kwh > 0 else None
+    )
 
     discharge_per_unit = spike_discharge_speed_kw / 4
     relevant_usage_d = usage[0 : hour_index_high + 1]
@@ -1369,7 +1379,7 @@ def compute_spike_plan(
         levels = spike_levels(
             forecast, cur_unit - cur_unit % 4, charge_start, charge_end,
             effective_charge_per_unit if charge_needed_kwh > 0 else 0.0, charge_target_level,
-            grid_units=grid_units,
+            grid_units=grid_units, rates=block_rates,
         )
         level_at_peak = min(levels[hour_index_high], charge_target_level)
     else:
@@ -1485,6 +1495,7 @@ def compute_spike_plan(
         "discharge_start_unit": discharge_start,
         "discharge_end_unit": discharge_end,
         "effective_charge_per_unit": round(effective_charge_per_unit, 4),
+        "grid_rates": block_rates,
         "effective_discharge_per_unit": round(effective_discharge_per_unit, 4),
     }
 
@@ -1562,6 +1573,7 @@ def compose_forecast_with_spike(
         raw, _hour0_start_unit(cur_unit, now), spike["charge_start_unit"], spike["charge_end_unit"], per_unit,
         min(cap, spike.get("charge_target_level_kwh", cap)), spike["discharge_start_unit"],
         spike.get("discharge_target_kwh", 0) or 0.0, grid_units=spike.get("grid_units") or (),
+        rates=spike.get("grid_rates") if per_unit > 0 else None,
     )
     # capped up to the sale, as the charge side always was; after it as it is
     hour0 = _hour0_start_unit(cur_unit, now)
@@ -1572,6 +1584,7 @@ def compose_forecast_with_spike(
 def spike_levels(
     raw: list[float], hour0_start_unit: int, charge_start: int, charge_end: int, per_unit: float,
     top: float, sale_unit: Optional[int] = None, sale_kwh: float = 0.0, grid_units=(),
+    rates: Optional[list[float]] = None,
 ) -> list[float]:
     """The battery per hour with a spike plan (as of 2026.12.1): the raw
     forecast plus the charge bought so far, the charge never taking the
@@ -1580,7 +1593,11 @@ def spike_levels(
     battery runs down with the house's use between the charge and the peak
     and the sale comes off what's really left. Up to 2026.12.0 each hour
     was the raw forecast plus all the charge so far, capped, which kept the
-    battery full until the peak, and after it the target minus the sale."""
+    battery full until the peak, and after it the target minus the sale.
+
+    `rates` (as of 2026.12.5): what each quarter of the charge really adds
+    (from charge_start on, forecasting.grid_charge_rates - the night limit
+    in it); without them every quarter adds `per_unit`."""
     values: list[float] = []
     delta = 0.0
     sold = False
@@ -1597,7 +1614,14 @@ def spike_levels(
                 delta = max(top - raw[h], 0.0)
         overlap = max(min(hour_end_unit, charge_end) - max(hour_start_unit, charge_start), 0)
         if overlap and per_unit > 0:
-            delta += overlap * per_unit
+            if rates:
+                first = max(hour_start_unit, charge_start)
+                delta += sum(
+                    float(rates[u - charge_start]) if 0 <= u - charge_start < len(rates) else per_unit
+                    for u in range(first, first + overlap)
+                )
+            else:
+                delta += overlap * per_unit
             if raw[h] + delta > top:
                 delta = max(top - raw[h], 0.0)
         if not sold and sale_kwh > 0 and sale_unit is not None and hour_end_unit > sale_unit:

@@ -488,7 +488,12 @@ def grid_charge_rates(
     22:00 and 07:00 (replaced it up to 2026.10.26). `night_battery` (as of
     2026.11.22): the night limit is on the battery itself - between 22:00
     and 07:00 the battery charges at exactly that (battery side), the house
-    comes from the grid on top of it."""
+    comes from the grid on top of it. As of 2026.12.5 at the charge
+    efficiency: the battery's measured power is held at the limit, but its
+    state of charge goes up less than that (a shunt counts amp-hours at the
+    battery's nominal voltage, a charge runs at a higher one, plus the
+    battery's own losses) - counted as the full limit, a night charge came
+    out too short and the battery didn't reach its target."""
     ce = charge_efficiency if charge_efficiency > 0 else 1.0
     de = discharge_efficiency if discharge_efficiency > 0 else 1.0
     cap = float(max_charge_kw) if max_charge_kw and max_charge_kw > 0 else float("inf")
@@ -519,7 +524,7 @@ def grid_charge_rates(
         is_night = night is not None and unit_is_night(u, now)
         s = night if is_night else speed
         if is_night and night_battery:
-            out[u] = round(max(min(s, cap) - base(x), 0.0) / 4, 4) if s > 0 else 0.0
+            out[u] = round(max(min(s, cap) * ce - base(x), 0.0) / 4, 4) if s > 0 else 0.0
             continue
         out[u] = round(max(with_grid(s, x) - base(x), 0.0) / 4, 4) if s > 0 else 0.0
     return out

@@ -81,7 +81,9 @@ detail in the code (`custom_components/ess_manager/plans.py`):
      and full after it. The forecast and the cards show it that way: a
      "House from grid" block, the charge, and from the end of the window the
      battery running down with the house's use until the peak. The card
-     shows what goes into the battery.
+     shows what goes into the battery. How long that stretch is comes from
+     what each quarter really adds - at night with the night limit's speed,
+     not the window's average.
    - **The sale** is sized on what the battery really holds at the peak,
      down to the **Spike minimum SOC** (never below the low charge plan's
      own floor, plus the **Safety buffer** like any sale). When buying back

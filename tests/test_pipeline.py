@@ -7558,6 +7558,37 @@ check("spike status: Active when it sells",
       .startswith("Active"))
 
 
+
+# ---------------------------------------------------------------------------
+# 2026.12.5: the spike charge block sized with what each quarter really adds.
+# A window starting before 22:00 has a few fast evening quarters, the rest at
+# the night limit - the window's average made the night block too short.
+# ---------------------------------------------------------------------------
+_nr_rates = [1.48] * 2 + [0.35] * 94                         # 21:30-22:00 fast, then the night limit
+_nr_kw = dict(_wkw, usage=[0.8] * 40, charge_speed_kw=5.5, min_block_units=3)
+_nr_p = [0.42] * 18 + [0.40] * 18 + [0.45] * 28 + [0.95] * 4 + [0.40] * 28
+_nr_f = [24.0 - 0.2 * h for h in range(30)]
+_nr = plans.compute_spike_plan(None, cur_unit=0, all_price=_nr_p, battery_forecast=_nr_f, charge_rates=_nr_rates,
+                               **{k: v for k, v in _nr_kw.items() if k != "upper_limit_kwh"}, upper_limit_kwh=30.0)
+_nr_lv = plans.spike_levels(_nr_f, 0, _nr["charge_start_unit"], _nr["charge_end_unit"], _nr["effective_charge_per_unit"],
+                            30.0, grid_units=_nr["grid_units"], rates=_nr["grid_rates"])
+check(f"spike split: the block is sized with each quarter's rate ({_nr['charge_start_unit']}-{_nr['charge_end_unit']}),"
+      " full by its end at those rates - one quarter less would fall short",
+      _nr["active"] and len(_nr["grid_rates"]) == _nr["charge_end_unit"] - _nr["charge_start_unit"]
+      and plans.spike_levels(_nr_f, 0, _nr["charge_start_unit"] + 1, _nr["charge_end_unit"], 0.46, 30.0,
+                             rates=_nr["grid_rates"][1:])[4] < 30.0 - 0.05
+      and _nr_lv[min((_nr["charge_end_unit"] - 1) // 4, len(_nr_lv) - 1)] >= 30.0 - 0.05)
+_rl = plans.spike_levels([10.0] * 4, 0, 0, 8, 1.0, 30.0, rates=[0.5] * 4 + [0.25] * 4)
+check("spike levels: per-quarter rates instead of the average (2 kWh, then 1 kWh)",
+      abs(_rl[0] - 12.0) < 1e-9 and abs(_rl[1] - 13.0) < 1e-9)
+_rl0 = plans.spike_levels([10.0] * 4, 0, 0, 8, 0.5, 30.0)
+check("spike levels: without rates every quarter adds the average", abs(_rl0[1] - 14.0) < 1e-9)
+_ce_now = datetime(2026, 11, 9, 23, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
+_ce_r = forecasting.grid_charge_rates([-0.2] * 48, _ce_now, 5.5, 5.5, 192, 0.9, 0.95, night_kw=1.2, night_battery=True)
+check(f"night limit on the battery: a quarter adds the limit at the charge efficiency ({_ce_r[92]})",
+      abs(_ce_r[92] - (1.2 * 0.9 + 0.2 / 0.95) / 4) < 1e-4)
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

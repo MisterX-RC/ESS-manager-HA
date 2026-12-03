@@ -121,8 +121,9 @@ speed from the battery - the house first, the rest to the grid; and on
 standby the battery covers the house up to the night discharge speed, a
 peak above it (the oven, the kettle, a car without control) comes from the
 grid, and back to idle when it's over (`night_grid_kw` in the decisions).
-The plans count the same way: a night charge adds the night speed plus the
-house it no longer feeds, a night sale exports the night speed minus the
+The plans count the same way: a night charge adds the night speed (at the
+charge efficiency - the battery's state of charge goes up less than its
+measured power) plus the house it no longer feeds, a night sale exports the night speed minus the
 usual night usage, and the battery forecast never gives the house more than
 the night speed at night - and a car's "full by" only gets a battery
 quarter at night when it fits under the night speed minus the house (else
