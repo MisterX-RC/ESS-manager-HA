@@ -7648,6 +7648,30 @@ check("spike edges: a dear quarter in the middle of the night doesn't split the 
 # the spike charge's quarters are blocked for the low charge plan: it takes
 # the cheapest of the others; their prices still count for its limits
 _bl_buy = [0.30, 0.30, 0.40, 0.41, 0.42, 0.50, 0.60, 0.70]
+
+# ---------------------------------------------------------------------------
+# 2026.12.7: a running spike sale comes off the forecast only for what's left
+# of it - the forecast starts from the battery as measured, with what's been
+# sold already out of it.
+# ---------------------------------------------------------------------------
+_rs_raw = [12.0, 11.0, 10.5, 9.5, 8.5]
+_rs_plan = {"active": True, "charge_start_unit": 30, "charge_end_unit": 30, "charge_needed_kwh": 0.0,
+            "effective_charge_per_unit": 2.0, "charge_target_level_kwh": 20.0,
+            "discharge_start_unit": 32, "discharge_end_unit": 40, "discharge_target_kwh": 10.0,
+            "effective_discharge_per_unit": 1.25, "grid_units": []}
+_rs = plans.compose_forecast_with_spike(_rs_raw, _rs_plan, 39, datetime(2026, 1, 15, 9, 48, 0), 20.0)
+check(f"running spike sale: only the 12 minutes left of its last quarter come off ({_rs[0]} of {_rs_raw[0]}),"
+      " not the whole sale again",
+      abs(_rs[0] - (12.0 - 1.25 * 0.8)) < 0.02 and all(abs(a - b - (_rs[0] - 12.0)) < 0.02 for a, b in zip(_rs, _rs_raw)))
+_rs_mid = plans.compose_forecast_with_spike(_rs_raw, _rs_plan, 34, datetime(2026, 1, 15, 8, 30, 0), 20.0)
+check(f"running spike sale: halfway, the quarters left of it come off ({round(_rs_raw[0] - _rs_mid[0], 2)} kWh)",
+      abs((_rs_raw[0] - _rs_mid[0]) - 6 * 1.25) < 0.02)
+_rs_ahead = plans.compose_forecast_with_spike([20.0, 19.0, 18.0, 17.0], dict(_rs_plan, discharge_start_unit=34,
+                                              discharge_end_unit=40, discharge_target_kwh=5.0), 28,
+                                              datetime(2026, 1, 15, 7, 0, 0), 20.0)
+check(f"planned spike sale: still the whole sale from the hour it starts in ({_rs_ahead})",
+      _rs_ahead[0] == 20.0 and abs(_rs_ahead[1] - 14.0) < 0.01 and abs(_rs_ahead[3] - 12.0) < 0.01)
+
 check("low charge plan: the spike charge's quarters are never chosen, the cheapest others are",
       sorted(plans._schedule_charge([(8, 2.0, True)], [1.0] * 8, _bl_buy, _bl_buy, 0, 8, 1.0, 1.0, 1, [], 0, 30.0,
                                     blocked_units={0, 1})) == [2, 3])

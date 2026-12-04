@@ -90,7 +90,9 @@ detail in the code (`custom_components/ess_manager/plans.py`):
      prices - the battery goes into the day with what the rest of the
      window brings, the sale is sized on that, and whatever the house still
      needs the low charge plan covers. The low charge plan never plans in
-     the spike charge's own quarters.
+     the spike charge's own quarters. While the sale runs, the forecast
+     starts from the battery as measured and takes off only what the rest
+     of the sale window still sells.
    - **The sale** is sized on what the battery really holds at the peak,
      down to the **Spike minimum SOC** (never below the low charge plan's
      own floor, plus the **Safety buffer** like any sale). When buying back

@@ -1640,10 +1640,24 @@ def compose_forecast_with_spike(
         return list(raw)
 
     per_unit = spike["effective_charge_per_unit"] if spike.get("charge_needed_kwh", 0) > 0 else 0.0
+    sale_unit = spike["discharge_start_unit"]
+    sale_kwh = spike.get("discharge_target_kwh", 0) or 0.0
+    # a running sale (as of 2026.12.7): the forecast starts from the battery
+    # as measured, with what's been sold already out of it - only what the
+    # rest of the sale window still takes comes off, from now. Up to then
+    # the whole sale came off again and the low charge plan saw the battery
+    # far below its floor for as long as the sale ran.
+    if sale_kwh > 0 and sale_unit <= cur_unit < spike.get("discharge_end_unit", sale_unit):
+        done_in_quarter = ((now.minute % 15) * 60 + now.second) / 900.0
+        quarters_left = max(spike["discharge_end_unit"] - cur_unit - done_in_quarter, 0.0)
+        per_sale_unit = spike.get("effective_discharge_per_unit")
+        if per_sale_unit:
+            sale_kwh = min(sale_kwh, quarters_left * float(per_sale_unit))
+        sale_unit = cur_unit
     levels = spike_levels(
         raw, _hour0_start_unit(cur_unit, now), spike["charge_start_unit"], spike["charge_end_unit"], per_unit,
-        min(cap, spike.get("charge_target_level_kwh", cap)), spike["discharge_start_unit"],
-        spike.get("discharge_target_kwh", 0) or 0.0, grid_units=spike.get("grid_units") or (),
+        min(cap, spike.get("charge_target_level_kwh", cap)), sale_unit,
+        sale_kwh, grid_units=spike.get("grid_units") or (),
         rates=spike.get("grid_rates") if per_unit > 0 else None,
     )
     # capped up to the sale, as the charge side always was; after it as it is

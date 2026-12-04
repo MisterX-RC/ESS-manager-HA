@@ -12,6 +12,19 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.7] - 2026-12-04
+
+### Fixed
+- **While a spike sale runs, the plans no longer see the battery far below
+  its floor.** Since 2026.12.1 the forecast took the whole sale off again
+  while it was already running, from a battery that had already sold most
+  of it. For as long as the sale ran, the low charge plan saw a deep
+  shortage right after it and planned the house from the grid at peak
+  prices and a charge in the evening, and the battery card showed the
+  battery running to its floor. Now only what the rest of the sale window
+  still takes comes off. When and how much is sold doesn't change; after
+  the sale everything was already planned right.
+
 ## [2026.12.6] - 2026-12-04
 
 ### Changed
