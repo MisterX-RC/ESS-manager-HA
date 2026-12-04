@@ -7616,6 +7616,50 @@ check("after the known prices: a quarter clearly cheaper than the night is still
       sorted(_lm_plan(_lm_cheap, price_reference.night_estimate(_lm_cheap, False, 8))) == [0, 1])
 
 
+# ---------------------------------------------------------------------------
+# 2026.12.6: the spike charge window without its dear edges. A window that
+# needs more than the night limit's slow quarters give grew into the evening
+# peak's flank and the morning's rise; from both ends a quarter whose buy
+# price is above the peak price x losses is left out, the night stays.
+# ---------------------------------------------------------------------------
+_ep = [0.88] * 4 + [0.70] * 2 + [0.45] * 24 + [0.40] * 4 + [0.45] * 8 + [0.75] + [0.90] * 21 + [0.95] * 4 + [0.45] * 28
+_er = [1.6] * 6 + [0.32] * 36 + [1.5] * 54          # fast evening, the night limit, fast morning
+_ef = [10.0 - 0.4 * h for h in range(30)]
+_ekw = dict(_wkw, usage=[0.4] * 40, charge_speed_kw=5.5, charge_efficiency=0.9, discharge_efficiency=0.95)
+_ecap = 0.95 * 0.9 * 0.95
+_e = plans.compute_spike_plan(None, cur_unit=0, all_price=_ep, battery_forecast=_ef, charge_rates=_er, **_ekw)
+check(f"spike edges: the dear evening and morning quarters left out ({_e['charge_start_unit']}-{_e['charge_end_unit']}),"
+      " the night in between stays",
+      _e["active"] and _e["charge_start_unit"] == 4 and _e["charge_end_unit"] == 43
+      and all(_ep[u] <= _ecap for u in (_e["charge_start_unit"], _e["charge_end_unit"] - 1)))
+check(f"spike edges: charges what the rest of the window gets ({_e['charge_needed_kwh']} kWh),"
+      f" the sale on the lower level at the peak ({_e['level_at_peak_kwh']})",
+      abs(_e["charge_needed_kwh"] - round(sum(_er[4:43]), 2)) < 0.01 and _e["level_at_peak_kwh"] < 30.0 - 1
+      and 0 < _e["discharge_target_kwh"] <= _e["level_at_peak_kwh"] - _wkw["spike_floor_kwh"] + 1e-6)
+_ep_ok = [0.80 if p > 0.45 and p < 0.95 else p for p in _ep]
+_e_ok = plans.compute_spike_plan(None, cur_unit=0, all_price=_ep_ok, battery_forecast=_ef, charge_rates=_er, **_ekw)
+check(f"spike edges: edges below the peak's worth stay in the window ({_e_ok['charge_start_unit']}-{_e_ok['charge_end_unit']})",
+      _e_ok["charge_start_unit"] == 0 and _e_ok["charge_end_unit"] > 43)
+_ep_mid = list(_ep)
+_ep_mid[20] = 0.90
+_e_mid = plans.compute_spike_plan(None, cur_unit=0, all_price=_ep_mid, battery_forecast=_ef, charge_rates=_er, **_ekw)
+check("spike edges: a dear quarter in the middle of the night doesn't split the window",
+      _e_mid["charge_start_unit"] == 4 and _e_mid["charge_end_unit"] == 43)
+# the spike charge's quarters are blocked for the low charge plan: it takes
+# the cheapest of the others; their prices still count for its limits
+_bl_buy = [0.30, 0.30, 0.40, 0.41, 0.42, 0.50, 0.60, 0.70]
+check("low charge plan: the spike charge's quarters are never chosen, the cheapest others are",
+      sorted(plans._schedule_charge([(8, 2.0, True)], [1.0] * 8, _bl_buy, _bl_buy, 0, 8, 1.0, 1.0, 1, [], 0, 30.0,
+                                    blocked_units={0, 1})) == [2, 3])
+_bl_free, _bl_hold = [], []
+plans._schedule_charge([(8, 0.5, False)], [1.0] * 8, _bl_buy, _bl_buy, 0, 8, 1.0, 1.0, 1, [], 0, 30.0,
+                       hold_rates=[0.2] * 8, hold_factor=1.0, holds_out=_bl_free)
+plans._schedule_charge([(8, 0.5, False)], [1.0] * 8, _bl_buy, _bl_buy, 0, 8, 1.0, 1.0, 1, [], 0, 30.0,
+                       hold_rates=[0.2] * 8, hold_factor=1.0, holds_out=_bl_hold, blocked_units={0, 1})
+check(f"low charge plan: no house from the grid in the spike charge's quarters ({_bl_free} -> {_bl_hold})",
+      set(_bl_free) & {0, 1} and not set(_bl_hold) & {0, 1})
+
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

@@ -4246,6 +4246,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     [0.0 if u in full_quarters else r for u, r in enumerate(charge_rates)]
                     if charge_rates is not None and full_quarters else charge_rates
                 )
+                # nor the spike plan's charge quarters (as of 2026.12.6), for a
+                # charge or the house from the grid: since the spike window
+                # leaves out dear edges it can stop short of full, and the low
+                # charge plan then picked the same night quarters for the rest -
+                # a charge the battery can't take twice. Their prices still
+                # count for its limits.
+                spike_quarters = plans.spike_charge_units(self._spike_plan, current_price_unit)
                 forecast_with_spike_clipped, _ = forecasting.clip_at_capacity(forecast_for_low, battery_now_kwh, upper_limit_kwh)
                 horizon_peak_kwh = max(forecast_for_low[0 : planning_horizon_hours + 1] or [battery_now_kwh])
                 # the reference price of the last week (as of 2026.11.50): only
@@ -4276,6 +4283,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         floor_kwh=deficit_floor_kwh,
                         peak_kwh=horizon_peak_kwh,
                         charge_rates=low_charge_rates,
+                        blocked_units=spike_quarters or None,
                         # charge up to the low threshold plus the same Safety buffer a
                         # sale keeps (as of 2026.10.4)
                         charge_buffer_kwh=safety_buffer_kwh,

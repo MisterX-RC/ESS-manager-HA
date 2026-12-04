@@ -71,6 +71,16 @@ def full_charge_units(full: Optional[dict], cur_unit: int) -> dict[int, float]:
     return out
 
 
+def spike_charge_units(spike: Optional[dict], cur_unit: int) -> set[int]:
+    """The quarters the spike plan's charge buys in, from now on (as of
+    2026.12.6). The low charge plan can't use them too: the battery charges
+    once, and its forecast already has the spike charge in it."""
+    spike = spike or {}
+    if not spike.get("active") or not (spike.get("charge_needed_kwh") or 0) > 0:
+        return set()
+    return set(range(max(int(spike.get("charge_start_unit", 0)), cur_unit), int(spike.get("charge_end_unit", 0))))
+
+
 def with_full_charge(forecast: list[float], full: Optional[dict], cur_unit: int, now: datetime) -> list[float]:
     """The forecast with a scheduled / charging full charge's quarters in it
     (as of 2026.10.33): what the low charge plan works from, so it only buys
@@ -276,6 +286,7 @@ def _schedule_charge(
     deficit: bool = False,
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
+    blocked_units: Optional[set[int]] = None,
 ) -> list[int]:
     """The cheapest quarters to charge in (as of 2026.10.6), possibly split
     over several blocks, each part of the amount bought before it's needed.
@@ -326,13 +337,24 @@ def _schedule_charge(
 
     `deficit` (as of 2026.11.40): the sun alone doesn't fill the battery
     (solar mode deficit) - see the last step, the cheap quarters taken from
-    the grid on price alone."""
+    the grid on price alone.
+
+    `blocked_units` (as of 2026.12.6): quarters another plan already
+    charges in (the spike plan's charge) - never chosen here, for a charge
+    nor the house from the grid; their prices still count for the soft
+    parts' and the house-from-the-grid limits."""
     ce = charge_efficiency if charge_efficiency > 0 else 1.0
+    blocked = set(blocked_units or ())
+    judged = rates
+    if blocked:
+        rates = [0.0 if u in blocked else r for u, r in enumerate(rates)]
     n = min(last_unit, len(rates), len(buy))
     chosen: set[int] = set()
     held: set[int] = set()
     # what the battery would give the house per quarter, as long as the rates
     hrates = list(hold_rates or [])[: len(rates)] + [0.0] * max(len(rates) - len(hold_rates or []), 0)
+    if blocked:
+        hrates = [0.0 if u in blocked else r for u, r in enumerate(hrates)]
     added = [0.0] * len(base)
 
     def hrate(u: int) -> float:
@@ -416,7 +438,7 @@ def _schedule_charge(
 
     # the cheaper part of the known quarters - at most their average buy
     # price: where soft parts may go (2026.10.40)
-    known = [buy[u] for u in range(cur_unit, n) if rates[u] > 1e-6]
+    known = [buy[u] for u in range(cur_unit, n) if judged[u] > 1e-6]
     soft_max = sum(known) / len(known) if known else math.inf
     # the house from the grid only below the lowest known price after the
     # losses of putting energy in and taking it out again (2026.10.41):
@@ -640,7 +662,7 @@ def _schedule_charge(
         # in the battery would go to the grid later (no grid use there).
         spare = {c: rates[c] for c in chosen}
         for u in sorted(range(cur_unit, n), key=lambda u: (buy[u], u)):
-            if u in chosen or u in held or buy[u] > hold_max + 1e-9:
+            if u in chosen or u in held or u in blocked or buy[u] > hold_max + 1e-9:
                 continue
             if fits(u, hrate(u)):
                 hold(u)
@@ -1136,7 +1158,12 @@ def compute_spike_plan(
     at the peak - the forecast with this plan's charge, never above its
     target - minus that floor and, when a cheaper recharge follows, minus
     the house's use until it. Nothing worth selling = no sale; up to
-    2026.12.0 one quarter was always sold."""
+    2026.12.0 one quarter was always sold.
+
+    The charge window never starts or ends in a quarter whose buy price is
+    above the peak price x losses (as of 2026.12.6): those edges are left
+    out and the battery is charged as far as the rest of the window gets
+    it."""
     prev = prev or {"active": False}
     if not replan and prev.get("active") and (
         prev.get("charge_start_unit", -1) <= cur_unit < prev.get("charge_end_unit", -1)
@@ -1326,6 +1353,38 @@ def compute_spike_plan(
         else:
             charge_start = charge_end = cur_unit
             charge_units_needed = 0
+
+    # The charge window's dear edges left out (as of 2026.12.6): a window
+    # that needs more than the cheap stretch gives (the night limit's slow
+    # quarters) grew into the evening peak's flank and the morning's rise.
+    # From both ends, a quarter whose buy price is above what its kWh brings
+    # in at the peak (peak price x losses) is dropped; the quarters in
+    # between stay, even the ones just above the top-up's cap. The battery
+    # then reaches less than full and the sale is sized on that level; what
+    # the house still needs the low charge plan covers. The top-up has its
+    # own, stricter cap and isn't trimmed here.
+    if not topup and charge_needed_kwh > 0 and charge_end > charge_start:
+        edge_cap = day_max * losses
+        edge_start, edge_end = charge_start, charge_end
+        while edge_start < edge_end and masked_prices[edge_start] > edge_cap:
+            edge_start += 1
+        while edge_end > edge_start and masked_prices[edge_end - 1] > edge_cap:
+            edge_end -= 1
+        if (edge_start, edge_end) != (charge_start, charge_end):
+            if edge_end <= edge_start:
+                charge_start = charge_end = cur_unit
+                charge_units_needed = 0
+                charge_needed_kwh = 0.0
+            else:
+                if charge_rates is not None:
+                    reach = sum(float(charge_rates[u]) if u < len(charge_rates) else effective_charge_per_unit
+                                for u in range(edge_start, edge_end))
+                else:
+                    reach = (edge_end - edge_start) * effective_charge_per_unit
+                charge_needed_kwh = min(charge_needed_kwh, reach)
+                charge_start, charge_end = edge_start, edge_end
+                charge_units_needed = edge_end - edge_start
+                effective_charge_per_unit = charge_needed_kwh / charge_units_needed
 
     # The charge only for what fits in the battery (as of 2026.12.2): the
     # window above is as long as the whole need to the peak - the house's
@@ -1676,6 +1735,7 @@ def compute_low_charge_plan(
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
+    blocked_units: Optional[set[int]] = None,
 ) -> dict:
     """The charge window is picked by `buy_price` (price + transport, as of
     v0.4.0; defaults to all_price).
@@ -1794,7 +1854,7 @@ def compute_low_charge_plan(
             forecast, cur_unit, now, charge_speed_kw, low_threshold_kwh, floor_kwh, minimum_charge_target_kwh,
             upper_limit_kwh, usage, all_price, battery_now_kwh, high_threshold_kwh, buy_price, charge_efficiency,
             discharge_efficiency, peak_kwh, charge_rates, charge_buffer_kwh, min_charge_units, follow_up,
-            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max,
+            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max, blocked_units,
         )
         if soft is not None:
             return _carry(soft)
@@ -1886,7 +1946,7 @@ def compute_low_charge_plan(
                 reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                 charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                 hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                price_ref=price_ref, later_max=later_max,
+                price_ref=price_ref, later_max=later_max, blocked_units=blocked_units,
             )
 
         if follow_up:
@@ -1994,6 +2054,7 @@ def _soft_low_charge(
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
+    blocked_units: Optional[set[int]] = None,
 ) -> Optional[dict]:
     """compute_low_charge_plan in solar deficit mode (as of v0.5.13), with
     the surplus minimum as the hard floor below the deficit minimum - see
@@ -2166,7 +2227,7 @@ def _soft_low_charge(
                     reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                     charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                     hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                    price_ref=price_ref, later_max=later_max,
+                    price_ref=price_ref, later_max=later_max, blocked_units=blocked_units,
                 )
 
             if follow_up:

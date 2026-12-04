@@ -12,6 +12,27 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.6] - 2026-12-04
+
+### Changed
+- **A spike charge no longer starts in the evening peak or runs into the
+  morning's rising prices.** With the night limit on, the night's slow
+  quarters often don't fill the battery, so the spike charge window grew
+  at both ends into quarters at full speed - the tail of the evening peak
+  and the first expensive quarters of the morning. From both ends of the
+  window, a quarter whose buy price is above what its energy is worth at
+  the peak (the peak price after the charge and discharge losses) is now
+  left out. The night in between stays as it was, so the battery still
+  goes into an expensive day well charged, just not always full; the sale
+  is sized on the level it really reaches.
+
+### Fixed
+- **The low charge plan no longer plans in the spike charge's quarters.**
+  It now leaves the quarters the spike plan already charges in alone, for
+  a charge and for the house from the grid - before, it could count the
+  same quarter twice and expect more in the battery than really goes in.
+  Their prices still count for its own limits.
+
 ## [2026.12.5] - 2026-12-03
 
 ### Fixed
