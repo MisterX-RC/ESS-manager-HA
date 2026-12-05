@@ -441,11 +441,37 @@ def unit_windows(units: list[int], kwh: dict, cur_unit: int, now) -> list[dict]:
     ]
 
 
-def grid_use_windows(low: dict, cur_unit: int, now) -> list[dict]:
+def sun_over(solar: Optional[list], hour0_unit: int, a: int, b: int) -> Optional[bool]:
+    """Whether the sun is forecast in quarters a..b (as of 2026.12.8): any of
+    their hours with at least SUN_MIN_KWH; None without a solar forecast."""
+    if solar is None:
+        return None
+    first, last = max((a - hour0_unit) // 4, 0), max((b - 1 - hour0_unit) // 4, 0)
+    return any((solar[h] or 0.0) >= SUN_MIN_KWH for h in range(first, last + 1) if h < len(solar))
+
+
+SUN_MIN_KWH = 0.02
+
+
+def grid_use_windows(low: dict, cur_unit: int, now, solar: Optional[list] = None) -> list[dict]:
     """The quarters the house is taken from the grid (as of 2026.10.41), as
-    windows for the charts."""
+    windows for the charts. With `solar` (hourly from this hour, as of
+    2026.12.8) each window says whether the sun is forecast in it (`sun`) -
+    a window of about 0 kWh without it means little use is forecast."""
     kwh = dict(zip(low.get("grid_units") or [], low.get("grid_unit_kwh") or []))
-    return unit_windows(list(low.get("grid_units") or []), kwh, cur_unit, now)
+    windows = unit_windows(list(low.get("grid_units") or []), kwh, cur_unit, now)
+    if solar is not None:
+        hour0 = cur_unit - (now.minute // 15)
+        units = sorted(u for u in (low.get("grid_units") or []) if u >= cur_unit)
+        runs: list[list[int]] = []
+        for u in units:
+            if runs and u == runs[-1][1]:
+                runs[-1][1] = u + 1
+            else:
+                runs.append([u, u + 1])
+        for w, (a, b) in zip(windows, runs):
+            w["sun"] = sun_over(solar, hour0, a, b)
+    return windows
 
 def plan_overview(
     full: dict,
@@ -458,6 +484,7 @@ def plan_overview(
     capacity_kwh: float,
     buy: Optional[list] = None,
     sell: Optional[list] = None,
+    solar: Optional[list] = None,
 ) -> list[dict]:
     """Every plan from now on, in time order (as of 2026.11.19 - the status
     card's planning panel): [{kind, start, stop, kwh, soc, price, ...}].
@@ -506,7 +533,8 @@ def plan_overview(
     run: list = []
     for u in units + [None]:
         if run and (u is None or u != run[-1] + 1):
-            add("grid", run[0], run[-1] + 1, sum(kwh.get(x, 0.0) for x in run))
+            sun = sun_over(solar, cur_unit - (now.minute // 15), run[0], run[-1] + 1)
+            add("grid", run[0], run[-1] + 1, sum(kwh.get(x, 0.0) for x in run), **({"sun": sun} if sun is not None else {}))
             run = []
         if u is not None:
             run.append(u)

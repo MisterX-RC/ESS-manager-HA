@@ -7650,6 +7650,30 @@ check("spike edges: a dear quarter in the middle of the night doesn't split the 
 _bl_buy = [0.30, 0.30, 0.40, 0.41, 0.42, 0.50, 0.60, 0.70]
 
 # ---------------------------------------------------------------------------
+# 2026.12.8: a scheduled full charge counts as a charge between a quarter
+# from the grid and the full battery; its own quarters are never held.
+# ---------------------------------------------------------------------------
+_fs_rates = [0.5] * 12 + [0.0] * 4             # the full charge takes quarters 12-15
+_fs_buy = [0.45] * 4 + [0.40] * 8 + [0.38] * 4
+_fs_base = [10.0, 9.6, 9.2, 15.0]              # ... and fills the battery in hour 3
+_fs_res = {}
+for _fs_key, _fs_spare in (("without", None), ("with", {12: 1.45, 13: 1.45, 14: 1.45, 15: 1.45})):
+    _fs_holds = []
+    plans._schedule_charge([(16, 0.3, True)], _fs_rates, _fs_buy, _fs_buy, 0, 16, 0.5, 1.0, 1, _fs_base, 0, 15.0,
+                           hold_rates=[0.1] * 16, hold_factor=1.0, holds_out=_fs_holds, deficit=True,
+                           blocked_units={12, 13, 14, 15}, spare_units=_fs_spare)
+    _fs_res[_fs_key] = _fs_holds
+check(f"full charge ahead: the cheap quarters before it go from the grid ({_fs_res['without']} -> {_fs_res['with']})",
+      not _fs_res["without"] and set(range(5, 12)) <= set(_fs_res["with"]))
+check("full charge ahead: never the house from the grid in its own quarters",
+      not set(_fs_res["with"]) & {12, 13, 14, 15})
+_sun_now = datetime(2026, 1, 15, 21, 0, 0)
+_sun_low = {"grid_units": [84, 85, 86, 87, 128, 129], "grid_unit_kwh": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+_sun_w = display.grid_use_windows(_sun_low, 84, _sun_now, solar=[0.0] * 11 + [0.3, 0.4] + [0.0] * 20)
+check(f"grid windows: sun only where it's forecast ({[w.get('sun') for w in _sun_w]})",
+      [w.get("sun") for w in _sun_w] == [False, True])
+
+# ---------------------------------------------------------------------------
 # 2026.12.7: a running spike sale comes off the forecast only for what's left
 # of it - the forecast starts from the battery as measured, with what's been
 # sold already out of it.

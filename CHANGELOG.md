@@ -12,6 +12,23 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.8] - 2026-12-05
+
+### Fixed
+- **The night before a balancing charge now goes from the grid.** With a
+  shortfall, a quarter is only taken from the grid when the battery doesn't
+  reach the top afterwards, or when a planned charge lies between - and a
+  scheduled full charge didn't count as one. The house then ran on the
+  battery through the cheap night, only for the full charge to put it back
+  a few hours later, while a block of about 0 kWh before it did go from
+  the grid. The full charge now counts like the plan's own charges (it
+  simply needs less), and its own quarters are never planned as house from
+  the grid on top of the charge.
+- **"Sun covers the house" only where the sun is forecast.** A house from
+  the grid block of about 0 kWh at night (little use forecast) now says
+  "little use expected" on the status card and in the planning panel; the
+  grid windows say whether the sun is forecast in them (`sun`).
+
 ## [2026.12.7] - 2026-12-04
 
 ### Fixed

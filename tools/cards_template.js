@@ -58,7 +58,8 @@ const I18N = {
     pp_negative_sell: "Negative price: discharge first", pp_solar_export: "Solar export", pp_surplus: "Solar surplus",
     balance_until: (t) => `balancing until ${t}`,
     plan_grid: "From the grid", no_grid: "No grid use planned", grid_kept: "kWh kept in the battery", grid_kept_short: "kWh kept", none_short: "none",
-    grid_sun: "sun covers the house", grid_sun_tip: "The sun is forecast to cover the house - an unplanned load or a peak comes from the grid, not from the battery.", grid_more_tip: (n) => `and ${n} more ${n === 1 ? "block" : "blocks"}`,
+    grid_sun: "sun covers the house", grid_sun_tip: "The sun is forecast to cover the house - an unplanned load or a peak comes from the grid, not from the battery.",
+    grid_low: "little use expected", grid_low_tip: "Hardly any use is forecast here - whatever the house does use comes from the grid at this low price, not from the battery.", grid_more_tip: (n) => `and ${n} more ${n === 1 ? "block" : "blocks"}`,
     plan_full: "Full charge", plan_charged: "Charged", plan_sold: "Sold",
     // price card
     price_title: "Electricity price", buy_price: "buy", incl_transport: "incl. transport", sell_price: "sell", incl_tax: "incl", excl_tax: "excl", switch_view: "Tap to switch between buy and sell prices",
@@ -309,7 +310,8 @@ const I18N = {
     pp_negative_sell: "Negatieve prijs: vooraf ontladen", pp_solar_export: "Teruglevering", pp_surplus: "Zonoverschot",
     balance_until: (t) => `balanceren tot ${t}`,
     plan_grid: "Uit het net", no_grid: "Geen net-gebruik gepland", grid_kept: "kWh blijft in de accu", grid_kept_short: "kWh bewaard", none_short: "geen",
-    grid_sun: "zon dekt het huis", grid_sun_tip: "Volgens de voorspelling dekt de zon het huis - een onverwacht verbruik of een piek komt uit het net, niet uit de accu.", grid_more_tip: (n) => `en nog ${n} ${n === 1 ? "blok" : "blokken"}`,
+    grid_sun: "zon dekt het huis", grid_sun_tip: "Volgens de voorspelling dekt de zon het huis - een onverwacht verbruik of een piek komt uit het net, niet uit de accu.",
+    grid_low: "weinig verbruik verwacht", grid_low_tip: "Hier wordt bijna geen verbruik voorspeld - wat het huis toch gebruikt komt tegen deze lage prijs uit het net, niet uit de accu.", grid_more_tip: (n) => `en nog ${n} ${n === 1 ? "blok" : "blokken"}`,
     plan_full: "Vol laden", plan_charged: "Geladen", plan_sold: "Verkocht",
     price_title: "Stroomprijs", buy_price: "inkoop", incl_transport: "incl. transport", sell_price: "verkoop", incl_tax: "incl", excl_tax: "excl", switch_view: "Tik om te wisselen tussen inkoop- en verkoopprijzen",
     cheapest: "goedkoopst", most_expensive: "duurst", per_kwh: "/kWh",
@@ -2304,7 +2306,8 @@ class EssManagerStatusCard extends HTMLElement {
         rows += `<div class="pp-day">${esc(d)}</div>`;
       }
       const bits = [];
-      if (i.kind === "grid") bits.push((i.kwh || 0) >= 0.05 ? `${this._num(i.kwh, 1)} ${this._t("grid_kept_short")}` : this._t("grid_sun"));
+      // (as of 2026.12.8) about 0 kWh: the sun only when it's forecast there
+      if (i.kind === "grid") bits.push((i.kwh || 0) >= 0.05 ? `${this._num(i.kwh, 1)} ${this._t("grid_kept_short")}` : this._t(i.sun === false ? "grid_low" : "grid_sun"));
       else if (i.kind === "surplus") {
         bits.push(this._t(i.reason === "rate" ? "surplus_rate" : "surplus_full"));
         if (i.kwh) bits.push(this._t("surplus_kwh")(this._num(i.kwh, 1)));
@@ -2349,7 +2352,9 @@ class EssManagerStatusCard extends HTMLElement {
     const kwh = Number(w.kwh) || 0;
     const stat = kwh >= 0.05
       ? `<div class="stat">${icon("home", color, 16)}<b>${this._num(kwh, 1)}</b><span class="dim long">${esc(this._t("grid_kept"))}</span><span class="dim short">${esc(this._t("grid_kept_short"))}</span></div>`
-      : `<div class="stat" title="${esc(this._t("grid_sun_tip"))}">${icon("sun", color, 16)}<span class="dim">${esc(this._t("grid_sun"))}</span></div>`;
+      : w.sun === false
+        ? `<div class="stat" title="${esc(this._t("grid_low_tip"))}">${icon("home", color, 16)}<span class="dim">${esc(this._t("grid_low"))}</span></div>`
+        : `<div class="stat" title="${esc(this._t("grid_sun_tip"))}">${icon("sun", color, 16)}<span class="dim">${esc(this._t("grid_sun"))}</span></div>`;
     // outlined in its colour while it runs (as of 2026.11.51)
     return `<div class="block grid-block" style="border-color:${running ? color : "transparent"}">${head}
       <div class="times"><span>${running ? "" : `<span class="dim">${esc(this._weekday(w.start))}</span> `}${esc(this._time(w.start))}</span><span>${esc(this._time(w.stop))}${more ? ` <span class="dim" title="${esc(tip)}">${esc(this._t("more_blocks")(more))}</span>` : ""}</span></div>

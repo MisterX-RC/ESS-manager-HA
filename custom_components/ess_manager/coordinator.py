@@ -4283,7 +4283,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         floor_kwh=deficit_floor_kwh,
                         peak_kwh=horizon_peak_kwh,
                         charge_rates=low_charge_rates,
-                        blocked_units=spike_quarters or None,
+                        # (the full charge's own quarters too, as of 2026.12.8: not
+                        # for the house from the grid either - it charges there)
+                        blocked_units=(spike_quarters | set(full_quarters)) or None,
+                        # a full charge counts as a charge between a quarter from
+                        # the grid and the full battery (as of 2026.12.8)
+                        spare_units=full_quarters or None,
                         # charge up to the low threshold plus the same Safety buffer a
                         # sale keeps (as of 2026.10.4)
                         charge_buffer_kwh=safety_buffer_kwh,
@@ -4478,6 +4483,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._full_charge_plan, self._negative_price_plan, self._spike_plan,
                 plans.with_spike_grid(self._low_charge_plan, self._spike_plan),
                 self._high_discharge_plan, current_price_unit, now, capacity_kwh, plan_buy, plan_sell,
+                solar=solar_forecast,
             )
 
             return {
@@ -4494,7 +4500,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "forecast_with_negative_price": forecast_with_negative_price,
                 "forecast_with_spike": forecast_with_spike,
                 "solar_surplus": solar_surplus,
-                "grid_use": display.grid_use_windows(plans.with_spike_grid(self._low_charge_plan, self._spike_plan), current_price_unit, now),
+                "grid_use": display.grid_use_windows(plans.with_spike_grid(self._low_charge_plan, self._spike_plan), current_price_unit, now,
+                                                     solar=solar_forecast),
                 "solar_export_expected": export_expected,
                 "system_status": system_status,
             }

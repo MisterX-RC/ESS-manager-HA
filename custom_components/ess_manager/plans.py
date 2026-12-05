@@ -287,6 +287,7 @@ def _schedule_charge(
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
     blocked_units: Optional[set[int]] = None,
+    spare_units: Optional[dict[int, float]] = None,
 ) -> list[int]:
     """The cheapest quarters to charge in (as of 2026.10.6), possibly split
     over several blocks, each part of the amount bought before it's needed.
@@ -342,7 +343,13 @@ def _schedule_charge(
     `blocked_units` (as of 2026.12.6): quarters another plan already
     charges in (the spike plan's charge) - never chosen here, for a charge
     nor the house from the grid; their prices still count for the soft
-    parts' and the house-from-the-grid limits."""
+    parts' and the house-from-the-grid limits.
+
+    `spare_units` (as of 2026.12.8): quarters another plan charges in that
+    the forecast `base` already has ({unit: kWh}, the full charge) - they
+    count as a planned charge between a quarter from the grid and the hour
+    the battery is full, like the plan's own: that charge then simply
+    stops sooner."""
     ce = charge_efficiency if charge_efficiency > 0 else 1.0
     blocked = set(blocked_units or ())
     judged = rates
@@ -661,6 +668,9 @@ def _schedule_charge(
         # charge then simply needs less. Without one in between, what's kept
         # in the battery would go to the grid later (no grid use there).
         spare = {c: rates[c] for c in chosen}
+        for c, kwh in (spare_units or {}).items():
+            if c >= cur_unit and c not in spare:
+                spare[c] = float(kwh)
         for u in sorted(range(cur_unit, n), key=lambda u: (buy[u], u)):
             if u in chosen or u in held or u in blocked or buy[u] > hold_max + 1e-9:
                 continue
@@ -1750,6 +1760,7 @@ def compute_low_charge_plan(
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
     blocked_units: Optional[set[int]] = None,
+    spare_units: Optional[dict[int, float]] = None,
 ) -> dict:
     """The charge window is picked by `buy_price` (price + transport, as of
     v0.4.0; defaults to all_price).
@@ -1868,7 +1879,7 @@ def compute_low_charge_plan(
             forecast, cur_unit, now, charge_speed_kw, low_threshold_kwh, floor_kwh, minimum_charge_target_kwh,
             upper_limit_kwh, usage, all_price, battery_now_kwh, high_threshold_kwh, buy_price, charge_efficiency,
             discharge_efficiency, peak_kwh, charge_rates, charge_buffer_kwh, min_charge_units, follow_up,
-            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max, blocked_units,
+            hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max, blocked_units, spare_units,
         )
         if soft is not None:
             return _carry(soft)
@@ -1960,7 +1971,7 @@ def compute_low_charge_plan(
                 reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                 charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                 hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                price_ref=price_ref, later_max=later_max, blocked_units=blocked_units,
+                price_ref=price_ref, later_max=later_max, blocked_units=blocked_units, spare_units=spare_units,
             )
 
         if follow_up:
@@ -2069,6 +2080,7 @@ def _soft_low_charge(
     price_ref: Optional[float] = None,
     later_max: Optional[float] = None,
     blocked_units: Optional[set[int]] = None,
+    spare_units: Optional[dict[int, float]] = None,
 ) -> Optional[dict]:
     """compute_low_charge_plan in solar deficit mode (as of v0.5.13), with
     the surplus minimum as the hard floor below the deficit minimum - see
@@ -2241,7 +2253,7 @@ def _soft_low_charge(
                     reqs, charge_rates, buy, all_price, cur_unit, len(buy), charge_imports or charge_speed_kw / 4,
                     charge_efficiency, max(min_charge_units, 1), forecast, hour0_unit, upper_limit_kwh,
                     hold_rates=hold_rates, hold_factor=hold_factor, holds_out=holds, deficit=deficit,
-                    price_ref=price_ref, later_max=later_max, blocked_units=blocked_units,
+                    price_ref=price_ref, later_max=later_max, blocked_units=blocked_units, spare_units=spare_units,
                 )
 
             if follow_up:

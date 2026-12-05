@@ -164,8 +164,9 @@ on the left, **Buy** on the right - with the house from
 the grid at low prices switched on a third, **From the grid**: the current
 or next window the house is taken from the grid (start and stop, "+2" for
 the later ones - hover it for their times, a bar that fills while it
-runs), and what it keeps in the battery or "sun covers the house" (then a
-peak comes from the grid). The three stay in one row:
+runs), and what it keeps in the battery - or, with about nothing to keep,
+"sun covers the house" when the sun is forecast there and "little use
+expected" when it isn't (then a peak comes from the grid). The three stay in one row:
 a block without a plan shrinks to a narrow strip (its icon,
 name and "none") and the planned ones share the rest of the width - a
 sale and a charge are never planned at the same time, so at most two are

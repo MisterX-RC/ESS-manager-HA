@@ -59,7 +59,8 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    ends at. While it's charging or balancing it comes first. While it's
    only **scheduled** it doesn't hold the other plans back: the low
    charge plan counts the full charge's quarters (it only buys what the
-   full charge doesn't bring in in time, and never in the same quarters),
+   full charge doesn't bring in in time, and never in the same quarters - not
+   for the house from the grid either),
    and a low charge, negative price or spike plan whose window is now goes
    ahead - the status says `Full charge scheduled` only when nothing else
    is going on. A sale
@@ -157,7 +158,9 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    overshoot in every later hour. And a quarter after which the battery does
    reach the top still goes from the grid when a planned charge lies between
    it and that moment - the charge then simply needs less (it stops at its
-   target). Without a charge in between, what's kept in the battery would go
+   target). A scheduled full charge counts as such a charge too: the night
+   before a balancing charge goes from the grid, and the full charge only
+   tops up the rest. Without a charge in between, what's kept in the battery would go
    to the grid later, so there it stays out. In a surplus it isn't capped.
    **A reference price from the last week** while
    tomorrow's prices aren't known yet: until they are, the planner only sees the
