@@ -3301,7 +3301,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return {"price_incl": attr if mode != pi.MODE_NONE else None, "all_buy_price_incl": None}
         return {"price_incl": attr, "all_buy_price_incl": pi.apply_line(buy_price, line)}
 
-    def _price_reference_now(self, now: datetime, tomorrow_known: bool,
+    def _price_reference_now(self, now: datetime, hours_left: float,
                              hours_to_empty: Optional[int]) -> tuple[Optional[float], Optional[float], str]:
         """The reference price (buy price incl, as the plans use it) when it
         applies now, else None (as of 2026.11.50). From the day prices the
@@ -3309,7 +3309,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Also the reference itself and the reason before the fill hold
         (2026.11.66), for `_price_reference_after_plan`."""
         ref, days = self._price_reference_value(now)
-        raw = price_reference.active_reason(ref, tomorrow_known, now.hour, hours_to_empty)
+        raw = price_reference.active_reason(ref, hours_left, hours_to_empty)
         reason = price_reference.fill_reason(raw, self._price_ref_fill_until, now.timestamp())
         self._price_reference_days = days
         self._set_price_reference_attr(now, ref, reason)
@@ -3990,6 +3990,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # real quarters since midnight (as of 2026.10.25): the price list has
         # 100 units the day summer time ends and 92 the day it starts
         current_price_unit = units.price_unit(now)
+        # hours of known prices left (as of 2026.12.9): the reference price
+        # and the wait for later prices depend on this, not on whether
+        # tomorrow's prices are known - so the plan doesn't change at midnight
+        known_hours_left = price_reference.known_hours_left(
+            len(plan_buy), current_price_unit, now.minute, now.second)
 
         # What a grid charge really adds to the battery per quarter (as of
         # 2026.10.4): the battery's max charge speed minus the solar already
@@ -4135,8 +4140,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # (as of 2026.12.8) it fills to 100 %, and waits for
                     # tomorrow's prices like the low charge plan's later part
                     full_target_kwh=upper_limit_kwh,
-                    later_max=price_reference.night_estimate(
-                        plan_buy[:len(today_price)], bool(tomorrow_price), now.hour),
+                    later_max=price_reference.night_estimate(plan_buy, known_hours_left),
                 )
             else:
                 self._full_charge_plan = {"active": False, "phase": None}
@@ -4264,10 +4268,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 spike_quarters = plans.spike_charge_units(self._spike_plan, current_price_unit)
                 forecast_with_spike_clipped, _ = forecasting.clip_at_capacity(forecast_for_low, battery_now_kwh, upper_limit_kwh)
                 horizon_peak_kwh = max(forecast_for_low[0 : planning_horizon_hours + 1] or [battery_now_kwh])
-                # the reference price of the last week (as of 2026.11.50): only
-                # while tomorrow's prices aren't known, see price_reference.py
+                # the reference price of the last week (as of 2026.11.50): while
+                # more than 6 hours of known prices are left, see price_reference.py
                 ref_price, ref_value, ref_raw = self._price_reference_now(
-                    now, bool(tomorrow_price),
+                    now, known_hours_left,
                     price_reference.hours_below(forecast_for_low[0 : planning_horizon_hours + 1], low_threshold_kwh))
 
                 def _low_plan(price_ref: Optional[float]) -> dict:
@@ -4316,8 +4320,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                 # what's needed after the known prices only below the estimate
                 # for the night after them (2026.12.5)
-                later_max = price_reference.night_estimate(
-                    plan_buy[:len(today_price)], bool(tomorrow_price), now.hour)
+                later_max = price_reference.night_estimate(plan_buy, known_hours_left)
                 self._low_charge_plan = _low_plan(ref_price)
                 # a charge planned while the battery was about to run low is
                 # finished without the reference (2026.11.66); once that hold

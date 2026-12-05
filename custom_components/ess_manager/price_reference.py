@@ -11,9 +11,10 @@ what a charge usually cost in the past week:
 - over the last 7 finished days: the median (at least 3 days), so a single
   day with very low or negative prices doesn't drag it along.
 
-It is used only while no prices after today are known, before 18:00 local
-time and when the battery doesn't drop below the low threshold within 12
-hours (the safety net: then the plan is made as before, in the cheapest
+It is used while more than 6 hours of known prices are left (as of
+2026.12.9; before that only while tomorrow's prices weren't known and before
+18:00 - the plan then changed at midnight with nothing new known) and when
+the battery doesn't drop below the low threshold within 12 hours (the safety net: then the plan is made as before, in the cheapest
 quarters left today). Hard needs (below the threshold before the end of the
 known prices) are never held back by it.
 """
@@ -27,7 +28,7 @@ CHEAPEST_HOURS = 6
 MIN_DAY_HOURS = 20
 LOOKBACK_DAYS = 7
 MIN_DAYS = 3
-LAST_HOUR = 18          # local hour from which it's no longer used
+MIN_KNOWN_HOURS = 6     # known prices left at most this: not used (prices late)
 EMPTY_WITHIN_HOURS = 12  # battery below the low threshold this soon: not used
 
 
@@ -57,15 +58,21 @@ def reference(day_values: dict[str, Optional[float]], today: date) -> Optional[f
     return float(statistics.median(values))
 
 
-def active_reason(ref: Optional[float], tomorrow_known: bool, local_hour: int,
+def known_hours_left(known_quarters: int, cur_unit: int, minute: int, second: int = 0) -> float:
+    """Hours of known prices left from now (as of 2026.12.9)."""
+    return (known_quarters - cur_unit) / 4.0 - ((minute % 15) * 60 + second) / 3600.0
+
+
+def active_reason(ref: Optional[float], hours_left: float,
                   hours_to_empty: Optional[int]) -> str:
-    """Whether the reference is used now: "active", or why not."""
+    """Whether the reference is used now: "active", or why not. Depends on
+    how many hours of known prices are left, not on whether tomorrow's are
+    known (as of 2026.12.9): at midnight nothing new is known, so nothing
+    changes then."""
     if ref is None:
         return "too_few_days"
-    if tomorrow_known:
-        return "tomorrow_known"
-    if local_hour >= LAST_HOUR:
-        return "after_18"
+    if hours_left <= MIN_KNOWN_HOURS:
+        return "prices_late"
     if hours_to_empty is not None and hours_to_empty <= EMPTY_WITHIN_HOURS:
         return "empty_soon"
     return "active"
@@ -91,8 +98,9 @@ def next_fill_hold(raw_reason: str, hold_until: Optional[float], now_ts: float,
     until the end of the last of those blocks - the charge as it was planned
     then, not a later one (a morning charge at dearer prices stays held
     back). Ends earlier when no block of the plan starts before that any
-    more, or when tomorrow's prices are in."""
-    if raw_reason in ("tomorrow_known", "too_few_days"):
+    more. (Until 2026.12.9 also when tomorrow's prices came in - the
+    reference didn't apply then.)"""
+    if raw_reason == "too_few_days":
         return None
     if hold_until is not None and now_ts >= hold_until:
         hold_until = None
@@ -107,15 +115,17 @@ def next_fill_hold(raw_reason: str, hold_until: Optional[float], now_ts: float,
     return hold_until
 
 
-def night_estimate(today_buy: list[float], tomorrow_known: bool, local_hour: int) -> Optional[float]:
+def night_estimate(known_buy: list[float], hours_left: float) -> Optional[float]:
     """The estimate for the night after the known prices (as of 2026.12.5):
-    the cheapest quarter of today's last hour - prices usually run on from
-    there into the night, at most as dear. Only while tomorrow's prices
-    aren't known and before `LAST_HOUR`; from then on (prices late) a
-    charge for after midnight is bought tonight as before. None = no limit."""
-    if tomorrow_known or local_hour >= LAST_HOUR or len(today_buy) < 4:
+    the cheapest quarter of the last known hour - prices usually run on from
+    there into the night, at most as dear. Only while more than
+    `MIN_KNOWN_HOURS` of known prices are left (as of 2026.12.9; before that
+    only while tomorrow's prices weren't known and before 18:00); with fewer
+    (prices late) a charge for after them is bought as before. None = no
+    limit."""
+    if hours_left <= MIN_KNOWN_HOURS or len(known_buy) < 4:
         return None
-    last = [float(p) for p in today_buy[-4:] if p is not None]
+    last = [float(p) for p in known_buy[-4:] if p is not None]
     return min(last) if last else None
 
 

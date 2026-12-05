@@ -6796,13 +6796,25 @@ check("reference: fewer than 3 days -> none",
       price_reference.reference({"2026-03-09": 0.2, "2026-03-08": 0.2}, _rp_date(2026, 3, 10)) is None)
 check("reference: one very cheap day doesn't drag it down (median)",
       abs(price_reference.reference({"2026-03-07": 0.30, "2026-03-08": 0.31, "2026-03-09": -0.20}, _rp_date(2026, 3, 10)) - 0.30) < 1e-9)
-check("reference: only while tomorrow is unknown, before 18:00 and not empty within 12 hours",
-      price_reference.active_reason(0.3, False, 10, 20) == "active"
-      and price_reference.active_reason(0.3, True, 10, 20) == "tomorrow_known"
-      and price_reference.active_reason(0.3, False, 18, 20) == "after_18"
-      and price_reference.active_reason(0.3, False, 10, 12) == "empty_soon"
-      and price_reference.active_reason(0.3, False, 10, None) == "active"
-      and price_reference.active_reason(None, False, 10, None) == "too_few_days")
+check("reference: only with more than 6 hours of known prices left and not empty within 12 hours",
+      price_reference.active_reason(0.3, 14.0, 20) == "active"
+      and price_reference.active_reason(0.3, 38.0, 20) == "active"
+      and price_reference.active_reason(0.3, 6.0, 20) == "prices_late"
+      and price_reference.active_reason(0.3, 14.0, 12) == "empty_soon"
+      and price_reference.active_reason(0.3, 14.0, None) == "active"
+      and price_reference.active_reason(None, 14.0, None) == "too_few_days")
+check("reference: hours of known prices left",
+      price_reference.known_hours_left(192, 95, 50, 0) == (192 - 95) / 4 - 5 / 60
+      and price_reference.known_hours_left(96, 72, 0) == 6.0)
+# the same prices one minute before and after midnight: as many hours left,
+# so the same decision (the plan doesn't change at midnight)
+_km_pre = price_reference.known_hours_left(192, 95, 59, 30)
+_km_post = price_reference.known_hours_left(96, 0, 0, 30)
+check("reference: midnight changes nothing (same hours left, same reason, same night estimate)",
+      abs(_km_pre - _km_post) < 0.02
+      and price_reference.active_reason(0.3, _km_pre, None) == price_reference.active_reason(0.3, _km_post, None) == "active"
+      and price_reference.night_estimate([0.3] * 92 + [0.4, 0.38, 0.39, 0.41], _km_pre)
+      == price_reference.night_estimate([0.3] * 92 + [0.4, 0.38, 0.39, 0.41], _km_post) == 0.38)
 check("reference: hours below the threshold", price_reference.hours_below([20, 15, 8.9, 5], 9.0) == 2
       and price_reference.hours_below([20, 15], 9.0) is None)
 
@@ -7306,11 +7318,11 @@ check("fill hold: ends when no block starts before its end any more",
 check("fill hold: ends at its end time (a later, dearer charge is held back again)",
       price_reference.fill_reason("active", _fh, _fh + 1) == "active"
       and price_reference.next_fill_hold("active", _fh, _fh + 1, _fh_blocks) is None)
-check("fill hold: ends when tomorrow's prices are in or there's no reference",
-      price_reference.next_fill_hold("tomorrow_known", _fh, _fh_t0 + 3000, _fh_blocks) is None
-      and price_reference.next_fill_hold("too_few_days", _fh, _fh_t0 + 3000, _fh_blocks) is None)
+check("fill hold: ends without a reference, not when new prices come in",
+      price_reference.next_fill_hold("too_few_days", _fh, _fh_t0 + 3000, _fh_blocks) is None
+      and price_reference.next_fill_hold("active", _fh, _fh_t0 + 3000, _fh_blocks) == _fh)
 check("fill hold: other reasons are left as they are",
-      price_reference.fill_reason("after_18", _fh, _fh_t0 + 3000) == "after_18"
+      price_reference.fill_reason("prices_late", _fh, _fh_t0 + 3000) == "prices_late"
       and price_reference.fill_reason("active", None, _fh_t0) == "active")
 
 
@@ -7598,10 +7610,10 @@ check(f"night limit on the battery: a quarter adds the limit at the charge effic
 # known hour (the estimate for the night after it) - the rest waits.
 # ---------------------------------------------------------------------------
 _lm_buy = [0.80, 0.80, 0.50, 0.50, 0.49, 0.48, 0.48, 0.48]
-_lm_est = price_reference.night_estimate(_lm_buy, False, 8)
+_lm_est = price_reference.night_estimate(_lm_buy, 16.0)
 check("night estimate: the cheapest quarter of the last known hour", _lm_est == 0.48)
-check("night estimate: none with tomorrow's prices or from 18:00",
-      price_reference.night_estimate(_lm_buy, True, 8) is None and price_reference.night_estimate(_lm_buy, False, 18) is None)
+check("night estimate: none with 6 hours of known prices left or fewer",
+      price_reference.night_estimate(_lm_buy, 6.0) is None and price_reference.night_estimate(_lm_buy, 6.5) == 0.48)
 
 
 def _lm_plan(buy, later_max):
@@ -7615,7 +7627,7 @@ check("after the known prices: nothing at the night's price before midnight - it
       _lm_plan(_lm_buy, _lm_est) == [])
 _lm_cheap = [0.30, 0.31, 0.50, 0.50, 0.49, 0.48, 0.48, 0.48]
 check("after the known prices: a quarter clearly cheaper than the night is still bought",
-      sorted(_lm_plan(_lm_cheap, price_reference.night_estimate(_lm_cheap, False, 8))) == [0, 1])
+      sorted(_lm_plan(_lm_cheap, price_reference.night_estimate(_lm_cheap, 16.0))) == [0, 1])
 
 
 # ---------------------------------------------------------------------------

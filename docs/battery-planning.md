@@ -55,10 +55,10 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    configurable interval. It buys what's missing to 100% at the start of
    the window it picks (worked out with the real charge speed, so the
    level and the window belong together); the max SOC above 100% isn't
-   its target. While tomorrow's prices aren't known yet (before 18:00) it
-   only starts when all of its charge is cheaper than the estimate for the
-   night after the known prices - otherwise it waits for them, like the
-   low charge plan's later part. With a slow charger it's spread over several
+   its target. While more than 6 hours of known prices are left it only
+   starts when all of its charge is cheaper than the estimate for the night
+   after the known prices - otherwise it waits for the next prices, like
+   the low charge plan's later part; a charge that has started carries on. With a slow charger it's spread over several
    sessions (each at most four hours at the charge speed, or 30x the
    average hourly usage when that's more); the status card's Buy block
    shows the session - its energy over all its blocks and the level it
@@ -179,10 +179,9 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    before a balancing charge goes from the grid, and the full charge only
    tops up the rest. Without a charge in between, what's kept in the battery would go
    to the grid later, so there it stays out. In a surplus it isn't capped.
-   **A reference price from the last week** while
-   tomorrow's prices aren't known yet: until they are, the planner only sees the
-   rest of today, and on a day that is dear as a whole "the cheapest quarter
-   left today" is itself dear - the house would be taken from the grid and the
+   **A reference price from the last week**: the planner only sees the
+   known prices, and on a day that is dear as a whole "the cheapest quarter
+   left" is itself dear - the house would be taken from the grid and the
    battery topped up at prices well above what a charge normally costs. The
    reference is what a charge usually cost: per day the average buy price of
    its **6 cheapest hours**, and of the last **7 days** the **median** (at
@@ -190,32 +189,37 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    along). While it applies, the house only comes from the grid below
    min(lowest known price, reference) / (charge x discharge efficiency), and
    what is needed **after** the known prices is only bought at or below the
-   reference - the rest waits for tomorrow's prices, and once those are in
-   the plan is made over today and tomorrow. It only applies
-   while no prices after today are known, **before 18:00** and when the
-   battery doesn't drop below the low threshold within **12 hours** (the
-   safety net: otherwise it plans in the cheapest quarters left today). A
+   reference - the rest waits for the next prices, and once those are in
+   the plan is made over all known prices. It applies while **more than 6
+   hours of known prices are left** (with only today's prices: before
+   18:00) and when the battery doesn't drop below the low threshold within
+   **12 hours** (the safety net: otherwise it plans in the cheapest known
+   quarters). It depends on how many hours of prices are left, not on
+   whether tomorrow's are known, so nothing changes at midnight - the prices
+   are the same one minute before and after it. A
    charge planned under that safety net is **finished as planned**: the
    first block often lifts the forecast above the threshold, but the
    reference stays out until the end of the last block of that plan that
    started within those 12 hours (`reason` `fill_plan`, end in
    `fill_until`) - so a cheap night fills the battery instead of stopping
    after one block. It ends earlier when no block starts before that time
-   any more or tomorrow's prices come in; a charge planned later than that
+   any more; a charge planned later than that
    (say a dearer morning) is held back by the reference again. **Hard** parts (below the threshold before the end of the known
    prices) are never held back by it. **What's needed after the known
    prices** is also only bought in quarters **cheaper than the cheapest
-   quarter of the last known hour** (23:00-00:00) - prices usually run on
+   quarter of the last known hour** (23:00-00:00 of the last known day) - prices usually run on
    from there into the night, at most as dear, and a block up to midnight
    simply carries on after it; this holds under the safety net too, so a
-   dear day no longer buys in the afternoon for tomorrow night. The battery
-   may then run into the band below the low threshold before midnight
+   dear day no longer buys in the afternoon for the night after the known
+   prices. The battery may then run into the band below the low threshold
    (never below the surplus minimum, the hard floor) and the rest waits for
-   tomorrow's prices; from 18:00 without them it is bought tonight as
-   before. The day prices come from those the
+   the next prices; with 6 hours of known prices left or fewer (prices
+   late) it is bought in the known quarters as before. Like the reference,
+   this depends on the hours of prices left, so the plan doesn't change at
+   midnight. The day prices come from those the
    savings card keeps (the last 14 days; days missing are read from the
    recorder). The `price_reference` attribute shows the price, whether it
-   applies (`reason`: `active`, `tomorrow_known`, `after_18`, `empty_soon`,
+   applies (`reason`: `active`, `prices_late`, `empty_soon`,
    `fill_plan`, `too_few_days`) and the value per day. No setting.
    A quarter that started from the grid is finished that way, like a
    running charge window - unless a charge takes it over - so with the

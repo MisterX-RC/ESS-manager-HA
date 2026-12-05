@@ -3174,7 +3174,7 @@ def compute_full_charge_plan(
 ) -> dict:
     """`full_target_kwh` (as of 2026.12.8): what the charge fills up to (the
     battery's 100 %); `later_max`: the estimate for the night after the known
-    prices - while it's set (tomorrow unknown, before 18:00) a session only
+    prices - while it's set (more than 6 hours of known prices left) a session only
     starts when all of its charge is cheaper, otherwise it waits.
 
     The charge window is picked by `buy_price` (price + transport, as of
@@ -3552,7 +3552,7 @@ def compute_full_charge_plan(
             tried.add(round(anchor_kwh, 3))
             anchor_kwh, anchor_unit = level, hour0_start_unit + h * 4
 
-    # tomorrow's prices not known yet, before 18:00 (as of 2026.12.8, like
+    # more than 6 hours of known prices left (as of 2026.12.8/.9, like
     # the low charge plan's part after the known prices since 2026.12.5):
     # a charge only when all of it is cheaper than the estimate for the
     # night after the known prices - otherwise it waits for them

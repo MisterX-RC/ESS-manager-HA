@@ -12,6 +12,25 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.9] - 2026-12-05
+
+### Changed
+- **The plan no longer changes at midnight.** The reference price and the
+  wait for later prices (what's needed after the known prices only below
+  the estimate for the night after them) depended on whether tomorrow's
+  prices were known, so at midnight - with exactly the same prices known -
+  they switched on and a night plan made a minute earlier could shrink or
+  disappear. They now depend on how many hours of known prices are left:
+  they apply while more than 6 hours are left (with only today's prices
+  that is before 18:00, as before), also in the evening once tomorrow's
+  prices are in. In the evening the planner therefore no longer buys
+  ahead for what's needed after tomorrow unless it is cheaper than the
+  night after the known prices; the full charge plan waits the same way.
+  A charge planned to fill the battery when it was about to run low is
+  still finished as planned; new prices coming in no longer end that.
+  The `price_reference` reason `tomorrow_known` and `after_18` are
+  replaced by `prices_late` (6 hours of known prices left or fewer).
+
 ## [2026.12.8] - 2026-12-05
 
 ### Changed
