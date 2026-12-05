@@ -4132,6 +4132,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     replan=replan,
                     charge_rates=charge_rates,
                     min_charge_units=min_charge_units,
+                    # (as of 2026.12.8) it fills to 100 %, and waits for
+                    # tomorrow's prices like the low charge plan's later part
+                    full_target_kwh=upper_limit_kwh,
+                    later_max=price_reference.night_estimate(
+                        plan_buy[:len(today_price)], bool(tomorrow_price), now.hour),
                 )
             else:
                 self._full_charge_plan = {"active": False, "phase": None}
@@ -4209,11 +4214,15 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     max_discharge_kw=max_battery_discharge_speed_kw,
                     charge_imports=charge_imports,
                     # the Spike minimum SOC, never under the low charge
-                    # plan's own floor, plus the safety buffer like any sale
+                    # plan's own floor, plus the safety buffer like any sale -
+                    # the automatic one (as of 2026.12.8) instead as a margin
+                    # on the house's use until buying back pays: it measures how
+                    # far the usage forecast is off, not a reserve to keep
                     spike_floor_kwh=round(
                         max((spike_min_soc_percent / 100) * capacity_kwh,
                             deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh)
-                        + safety_buffer_kwh, 2),
+                        + (0.0 if buffer_info.get("auto_active") else safety_buffer_kwh), 2),
+                    usage_margin_frac=(safety_buffer_percent / 100) if buffer_info.get("auto_active") else 0.0,
                     min_block_units=min_charge_units,
                 ), spike_discharge_speed_kw, night_sell_kw, now=now)
             else:

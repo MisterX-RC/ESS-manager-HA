@@ -52,7 +52,13 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    the morning.
 3. **Full charge plan** *(optional)* - periodically charges all the way to
    100% and holds there briefly to let the BMS balance cells, on a
-   configurable interval. With a slow charger it's spread over several
+   configurable interval. It buys what's missing to 100% at the start of
+   the window it picks (worked out with the real charge speed, so the
+   level and the window belong together); the max SOC above 100% isn't
+   its target. While tomorrow's prices aren't known yet (before 18:00) it
+   only starts when all of its charge is cheaper than the estimate for the
+   night after the known prices - otherwise it waits for them, like the
+   low charge plan's later part. With a slow charger it's spread over several
    sessions (each at most four hours at the charge speed, or 30x the
    average hourly usage when that's more); the status card's Buy block
    shows the session - its energy over all its blocks and the level it
@@ -96,12 +102,23 @@ detail in the code (`custom_components/ess_manager/plans.py`):
      of the sale window still sells.
    - **The sale** is sized on what the battery really holds at the peak,
      down to the **Spike minimum SOC** (never below the low charge plan's
-     own floor, plus the **Safety buffer** like any sale). When buying back
+     own floor, plus the **Safety buffer** like any sale - with the
+     **Automatic safety buffer** on, that one isn't in the floor but a
+     margin on the house's use below). When buying back
      later pays (a quarter whose buy price is at least the **Spike margin**
      below the peak, after losses), what the house uses from the peak
      until the first run of such quarters - as long as the shortest charge
-     block - is kept back too, so the battery can be refilled there. Less
-     than 1 kWh to sell: no sale. And if the low charge plan would have to
+     block - is kept back too, so the battery can be refilled there (with
+     the automatic buffer, that use plus its percentage). Less
+     than 1 kWh to sell: no sale.
+   - **The sale window** is one block of at least the **Minimum charge
+     duration**: its average sell price above the sale floor (the cheapest
+     buy after losses plus the **Spike margin**), and every quarter in it
+     still earning something (above that floor without the margin) - the
+     highest-earning block as long as the sale needs, shorter when no
+     longer one fits. A sale too small to fill one block of the minimum
+     duration isn't made (the sale runs at the spike discharge speed for
+     its whole window). And if the low charge plan would have to
      buy before the sale's end at a price where selling doesn't pay, the
      sale is dropped and the plans are worked out again without it. On an
      expensive day with a cheap night before it, the plan is often just
@@ -504,7 +521,8 @@ hours, **fading out over 6 hours**: in full this hour, half in the 3rd,
 nothing from the 6th on. A difference, not a factor: an extra load that
 keeps running adds the same kWh to a quiet hour as to a peak. Only when
 it's clear - at least 0.3 kWh off over the 3 hours together - and both
-ways (less used than forecast lowers it, never below 0). Nothing to set.
+ways (less used than forecast lowers it, never below 75 W an hour - a house
+with Home Assistant and a battery system running never uses nothing). Nothing to set.
 After a restart it waits for 3 hours of its own. The attribute
 `usage_correction` on the Status sensor (and the diagnostics) shows the
 difference, the 3 hours (forecast and measured) and what was added to the

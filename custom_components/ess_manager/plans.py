@@ -1127,6 +1127,7 @@ def compute_spike_plan(
     today_units: int = 96,
     charge_imports: Optional[list[float]] = None,
     spike_floor_kwh: Optional[float] = None,
+    usage_margin_frac: float = 0.0,
     min_block_units: int = 1,
 ) -> dict:
     """`all_price` is the sell price, `buy_price` what buying costs (price
@@ -1485,6 +1486,9 @@ def compute_spike_plan(
         hour_index_recharge = min(max((recharge_from_unit - cur_unit) // 4, hour_index_high), len(forecast) - 1) if forecast else 0
         lowest = min(float(x) for x in forecast[hour_index_high:hour_index_recharge + 1]) if forecast else 0.0
         natural_decline_to_recharge = max(solar_only_level - lowest, 0)
+        # with the automatic safety buffer on (as of 2026.12.8) it isn't in
+        # the floor but a margin on this use - how far the forecast may be off
+        natural_decline_to_recharge *= 1.0 + max(usage_margin_frac, 0.0)
         raw_desired_discharge_kwh = max(aggressive_target_kwh - natural_decline_to_recharge, 0)
         desired_discharge_kwh = raw_desired_discharge_kwh
     else:
@@ -1494,46 +1498,55 @@ def compute_spike_plan(
 
     desired_units = max(math.ceil(desired_discharge_kwh / effective_discharge_per_unit), 1)
 
+    # The sale window (as of 2026.12.8): one block of at least the minimum
+    # charge/sale duration, its average sell price above the floor (the
+    # margin included) and every quarter in it still earning something
+    # (strictly above the floor without the margin) - the highest-earning such block, as
+    # long as the sale needs or shorter when no longer one fits. Up to then
+    # only the unbroken run of quarters above the floor around the peak, so
+    # a dearer quarter just past a slightly cheaper one was never sold.
     discharge_price_floor = (int(day_min * 100) / 100) / losses + spike_margin
+    sale_pays_floor = (int(day_min * 100) / 100) / losses
     day_end = day_start_sel + day_len_sel
-    back_i = high_abs
-    for _ in range(96):
-        if back_i > day_start_sel and prices[back_i - 1] >= discharge_price_floor:
-            back_i -= 1
-    run_start = back_i
-    fwd_i = high_abs
-    for _ in range(96):
-        if (fwd_i + 1) < day_end and prices[fwd_i + 1] >= discharge_price_floor:
-            fwd_i += 1
-    run_end_inclusive = fwd_i
-    run_max_units = run_end_inclusive - run_start + 1
-
-    discharge_units_needed = min(desired_units, run_max_units)
-    discharge_capped_by_price = discharge_units_needed < desired_units
-
-    if discharge_units_needed >= run_max_units:
-        discharge_start = run_start
-    else:
-        best_start = high_abs
+    min_units = max(int(min_block_units), 1)
+    lo = max(cur_unit, low_abs + 1, day_start_sel, charge_end if charge_needed_kwh > 0 else 0)
+    hi = min(day_end, len(prices))
+    discharge_units_needed = 0
+    discharge_start = high_abs
+    for length in range(desired_units, min_units - 1, -1):
+        best_start = None
         best_sum = None
-        for s in range(run_start, run_end_inclusive - discharge_units_needed + 2):
-            window_sum = sum(prices[s : s + discharge_units_needed])
-            if best_sum is None or window_sum > best_sum:
-                best_sum = window_sum
-                best_start = s
-        discharge_start = best_start
+        for s0 in range(lo, hi - length + 1):
+            window = prices[s0:s0 + length]
+            if any(p is None or p <= sale_pays_floor + 1e-9 for p in window):
+                continue
+            total = sum(window)
+            if total / length < discharge_price_floor:
+                continue
+            if best_sum is None or total > best_sum:
+                best_sum, best_start = total, s0
+        if best_start is not None:
+            discharge_units_needed, discharge_start = length, best_start
+            break
+    # sold less than it could because of the prices (no block, or a shorter one)
+    discharge_capped_by_price = (
+        0 < discharge_units_needed < desired_units
+        or (discharge_units_needed == 0 and desired_discharge_kwh >= MIN_SPIKE_SALE_KWH and desired_units >= min_units)
+    )
     discharge_end = discharge_start + discharge_units_needed
     # Never more than worked out above (as of 2026.12.1): the last quarter
     # stops early. Nothing to sell = no sale window at all.
     discharge_target_kwh = round(min(discharge_units_needed * effective_discharge_per_unit, desired_discharge_kwh), 2)
-    # why there's no sale (as of 2026.12.4, for the cards and the status)
-    if desired_discharge_kwh >= MIN_SPIKE_SALE_KWH:
+    # why there's no sale (as of 2026.12.4, for the cards and the status;
+    # as of 2026.12.8 also too small for one block of the minimum duration,
+    # or no such block above the floor)
+    if desired_discharge_kwh >= MIN_SPIKE_SALE_KWH and discharge_units_needed > 0:
         sale_reason = "planned"
-    elif desired_discharge_kwh > 0:
+    elif desired_discharge_kwh > 0 and (desired_discharge_kwh < MIN_SPIKE_SALE_KWH or desired_units < min_units):
         sale_reason = "too_small"
     else:
         sale_reason = "below_floor"
-    if desired_discharge_kwh < MIN_SPIKE_SALE_KWH:
+    if sale_reason != "planned":
         discharge_start = discharge_end = high_abs
         discharge_target_kwh = 0.0
     # what this plan's charge really puts in the battery: up to the target
@@ -3156,8 +3169,15 @@ def compute_full_charge_plan(
     replan: bool = False,
     charge_rates: Optional[list[float]] = None,
     min_charge_units: int = 2,
+    full_target_kwh: Optional[float] = None,
+    later_max: Optional[float] = None,
 ) -> dict:
-    """The charge window is picked by `buy_price` (price + transport, as of
+    """`full_target_kwh` (as of 2026.12.8): what the charge fills up to (the
+    battery's 100 %); `later_max`: the estimate for the night after the known
+    prices - while it's set (tomorrow unknown, before 18:00) a session only
+    starts when all of its charge is cheaper, otherwise it waits.
+
+    The charge window is picked by `buy_price` (price + transport, as of
     v0.4.0; defaults to all_price).
 
     `charge_rates` (as of 2026.10.4): what the grid really adds per quarter
@@ -3287,6 +3307,7 @@ def compute_full_charge_plan(
             max_hold_minutes, voltage_diff, battery_now_kwh, high_threshold_kwh, usage, charge_speed_kw, all_price,
             battery_forecast, battery_voltage, target_voltage, balance_threshold, buy_price=buy_price,
             charge_efficiency=charge_efficiency, charge_rates=charge_rates, min_charge_units=min_charge_units,
+            full_target_kwh=full_target_kwh,  # a running charge isn't stopped to wait for prices
         )
         if fresh.get("active") and fresh.get("phase") == "scheduled" and fresh.get("start_unit", -1) <= cur_unit:
             # still needed, and the cheapest window is now: keep charging
@@ -3294,7 +3315,7 @@ def compute_full_charge_plan(
                 fresh, cur_unit, now, interval_days, time_since_days, soc_now_percent, max_hold_minutes,
                 voltage_diff, battery_now_kwh, high_threshold_kwh, usage, charge_speed_kw, all_price,
                 battery_forecast, battery_voltage, target_voltage, balance_threshold, buy_price=buy_price,
-                charge_efficiency=charge_efficiency,
+                charge_efficiency=charge_efficiency, full_target_kwh=full_target_kwh,
             )
         return fresh
 
@@ -3395,165 +3416,153 @@ def compute_full_charge_plan(
             peak_kwh = level
             peak_hour_index = h
     hour0_start_unit = _hour0_start_unit(cur_unit, now)
-
-    if peak_hour_index > 0:
-        anchor_kwh = peak_kwh
-        anchor_unit = hour0_start_unit + (peak_hour_index * 4)
-        search_start = cur_unit
-        search_end = min(anchor_unit, len(all_price))
-    else:
-        # No meaningful future rise forecast (e.g. no solar) - today's
-        # level effectively already IS the peak. Rather than anchoring to
-        # right now, find where the cheapest window would actually land
-        # (sized off today's level, purely as a first-pass estimate of a
-        # plausible window length) and use the battery's own forecasted
-        # level at THAT point instead - ordinary usage between now and
-        # then still moves the number even with no solar to speak of.
-        prelim_deficit = round(high_threshold_kwh - battery_now_kwh, 3)
-        prelim_hold_usage = float(usage[0]) if usage else 0.0
-        prelim_target = max(round(prelim_deficit + prelim_hold_usage, 3), 0.0)
-        prelim_effective = max(((charge_speed_kw / 4) - (prelim_hold_usage / 4)) * charge_efficiency, 0.1)
-        prelim_units = max(math.ceil(prelim_target / prelim_effective), 1)
-        prelim_start = _best_price_window(all_price, cur_unit, len(all_price), prelim_units, cheapest=True)
-        prelim_hour_index = min(max((prelim_start - cur_unit) // 4, 0), len(battery_forecast) - 1) if battery_forecast else 0
-        anchor_kwh = battery_forecast[prelim_hour_index] if battery_forecast else battery_now_kwh
-        anchor_unit = hour0_start_unit + (prelim_hour_index * 4)
-        search_start = cur_unit
-        search_end = len(all_price)
-
-    deficit = round(high_threshold_kwh - anchor_kwh, 3)
-    if deficit <= 0:
-        # The anchor point already reaches (or exceeds) the same max-SOC
-        # overshoot ceiling used elsewhere for solar headroom - not just a
-        # fleeting graze past 100%, but a real, sustained surplus. In
-        # practice that means the real (capped) battery is expected to sit
-        # pegged at its true 100% for a genuine stretch while the excess
-        # gets curtailed/exported, which is long enough to finish the
-        # cell-balancing hold on its own. Nothing to buy - live SOC
-        # crossing 99.5% (is_full, above) will still drive the holding
-        # phase exactly as it already does, for free.
-        #
-        # relying_on_peak_unit still flags which future hour this "solar
-        # will handle it" conclusion depends on, even though there's no
-        # active plan here for the discharge plan's own active/phase check
-        # to notice. Without it, compute_high_discharge_plan (working off
-        # its own, much shorter-horizon forecast) could sell exactly the
-        # surplus this decision is counting on before it ever accumulates,
-        # silently turning a "free" balance charge into one that never
-        # actually happens - see coordinator.py's discharge-suppression
-        # logic, which reads this field.
-        return {
-            "active": False,
-            "phase": None,
-            "relying_on_peak_unit": anchor_unit if peak_hour_index > 0 else None,
-            "retry_after_timeout": retry_after_timeout,
-        }
+    # what a full charge fills up to (as of 2026.12.8): 100 % (`fill_kwh`,
+    # the battery's capacity) - the max SOC above it (`high_threshold_kwh`)
+    # only still decides whether a solar peak alone overshoots long enough
+    fill_kwh = full_target_kwh if full_target_kwh is not None else high_threshold_kwh
 
     hold_hour_usage = float(usage[0]) if usage else 0.0
-    target_kwh = round(deficit + hold_hour_usage, 3)
-
     # Cap a single session's energy commitment at 30x the home's own
     # average hourly consumption over the forecasted next 5 days (120
-    # hours of the usage forecast) - the same "N-hour-average-equivalent
-    # session cap" pattern used on the houseboat charge system. Without
-    # this, a large deficit combined with a slow charge_speed_kw produces
-    # one very long single window (see compute_full_charge_plan's docs);
-    # capping it here, combined with the "charging" phase now expiring at
-    # end_unit above instead of running indefinitely, is what actually lets
-    # a too-big charge spread across multiple days/sessions instead of one
-    # long straight run regardless of price.
-    #
-    # The cap is then floored at a 4-hour minimum window, expressed in kWh
-    # via this session's own charge_speed_kw (min_session_kwh = 4 hours of
-    # charging at this charger's speed). This is what makes charge speed a
-    # factor in whether the cap ever actually binds: a fast charger (e.g.
-    # 10 kW) reaches its 4-hour floor at 40 kWh - typically above what any
-    # single session would need anyway, so the cap is effectively a no-op
-    # and is_full remains the real backstop. A slow charger (e.g. 1.8 kW)
-    # reaches its 4-hour floor at only 7.2 kWh, so the usage-based cap
-    # still applies and can meaningfully spread a large deficit across
-    # multiple days. If the usage-based cap already implies more than 4
-    # hours at this charge speed, it's left unchanged - the floor only
-    # raises a cap that would otherwise be shorter than 4 hours, never
-    # shortens one that's already longer.
+    # hours of the usage forecast), floored at 4 hours of charging at this
+    # charger's speed - see the long note in git history (2026.10.x): it
+    # lets a too-big charge on a slow charger spread over several sessions
+    # without making a fast charger's session any shorter.
     horizon_hours = min(120, len(usage))
     avg_hourly_usage_5d = sum(usage[:horizon_hours]) / horizon_hours if horizon_hours > 0 else 0.0
     session_cap_kwh = round(avg_hourly_usage_5d * 30, 3)
     min_session_kwh = round(charge_speed_kw * 4, 3)
     session_cap_kwh = max(session_cap_kwh, min_session_kwh)
-    if session_cap_kwh > 0:
-        target_kwh = min(target_kwh, session_cap_kwh)
-
     charge_per_unit = charge_speed_kw / 4
     avg_usage_per_unit = hold_hour_usage / 4
-    effective_charge_per_unit = max((charge_per_unit - avg_usage_per_unit) * charge_efficiency, 0.1)
-    units_needed = max(math.ceil(target_kwh / effective_charge_per_unit), 1)
-
-    # The session cap (above) exists to keep the *initial* window search
-    # from having to reach into meaningfully pricier hours just to fit a
-    # large deficit's units_needed into one sitting - a small, cheap
-    # units_needed-sized window is the point, not an artificially short
-    # one. The flat-price extension below is a separate, narrower
-    # decision: it only ever grows the window into neighboring units that
-    # are still within the same 8%/EUR 0.02 tolerance of this window's own
-    # average price (see _extend_flat_price_window), i.e. genuinely flat,
-    # still-cheap territory - never into "the expensive part". Since it
-    # can't do that, extending a capped session is safe by construction:
-    # if a long flat-cheap valley happens to be available right where this
-    # session landed, using more of it (and delivering correspondingly
-    # more energy while the price is still just as good) is a win, not a
-    # regression on the cap's purpose. Applies uniformly regardless of
-    # whether this session's target was actually capped.
-    best_start = _best_price_window(all_price, search_start, search_end, units_needed, cheapest=True)
-    blocks_fields: dict = {}
     hold_units = max(math.ceil(max_hold_minutes / 15), 1)
-    session = None
-    if charge_rates is not None:
-        # as of 2026.11.14: one session with the balancing wait after it -
-        # the charge and the hold (the house from the grid meanwhile) chosen
-        # together, see _full_session_window
-        session = _full_session_window(
-            all_price, charge_rates, usage, _hour0_start_unit(cur_unit, now), search_start, search_end,
-            target_kwh, charge_efficiency, hold_units, FULL_TAPER_UNITS,
-        )
-    if session is not None:
-        s0, n0 = session
-        hour0 = _hour0_start_unit(cur_unit, now)
-        blocks = _charge_blocks(list(range(s0, s0 + n0)), charge_rates, target_kwh, battery_forecast,
-                                battery_now_kwh, cur_unit, hour0, float("inf"))
-        if blocks:
-            blocks_fields = _blocks_plan(blocks[:1], target_kwh)
-            best_start = blocks_fields["start_unit"]
-            units_needed = blocks_fields["units_needed"]
-            effective_charge_per_unit = blocks_fields["effective_charge_per_unit"]
-            for key in ("target_energy_kwh", "grid_rates"):
-                blocks_fields.pop(key, None)
-            blocks_fields["hold_start_unit"] = best_start + units_needed
-            blocks_fields["hold_end_unit"] = best_start + units_needed + hold_units
-    elif charge_rates is not None:
-        # As of 2026.10.6: the cheapest quarters before the deadline, in
-        # blocks of at least the Minimum charge duration; the first block is
-        # the session, the rest is planned again after it.
-        hour0 = _hour0_start_unit(cur_unit, now)
-        units = _schedule_charge(
-            [(search_end, target_kwh, True)], charge_rates, all_price, all_price, search_start, search_end,
-            charge_per_unit, charge_efficiency, max(min_charge_units, 1), [], hour0, float("inf"),
-        )
-        blocks = _charge_blocks(units, charge_rates, target_kwh, battery_forecast, battery_now_kwh, cur_unit, hour0,
-                                float("inf"))
-        if blocks:
-            blocks_fields = _blocks_plan(blocks, target_kwh)
-            best_start = blocks_fields["start_unit"]
-            units_needed = blocks_fields["units_needed"]
-            effective_charge_per_unit = blocks_fields["effective_charge_per_unit"]
-            for key in ("target_energy_kwh", "grid_rates"):
-                blocks_fields.pop(key, None)
-    if blocks_fields:
-        start_unit, end_unit = best_start, best_start + units_needed
+
+    def _target(deficit: float) -> float:
+        t = max(round(deficit + hold_hour_usage, 3), 0.0)
+        return min(t, session_cap_kwh) if session_cap_kwh > 0 else t
+
+    def _pick(target_kwh: float, search_start: int, search_end: int) -> tuple:
+        """(start, end, units, kWh per unit, block fields) of the session
+        for `target_kwh`, at the real rates when known."""
+        effective = max((charge_per_unit - avg_usage_per_unit) * charge_efficiency, 0.1)
+        units_needed = max(math.ceil(target_kwh / effective), 1)
+        # The flat-price extension below only grows the window into
+        # neighbouring units within 8%/EUR 0.02 of its own average price
+        # (_extend_flat_price_window) - genuinely flat, still-cheap
+        # territory, never the expensive part.
+        best_start = _best_price_window(all_price, search_start, search_end, units_needed, cheapest=True)
+        fields: dict = {}
+        session = None
+        if charge_rates is not None:
+            # as of 2026.11.14: one session with the balancing wait after it -
+            # the charge and the hold (the house from the grid meanwhile) chosen
+            # together, see _full_session_window
+            session = _full_session_window(
+                all_price, charge_rates, usage, hour0_start_unit, search_start, search_end,
+                target_kwh, charge_efficiency, hold_units, FULL_TAPER_UNITS,
+            )
+        if session is not None:
+            s0, n0 = session
+            blocks = _charge_blocks(list(range(s0, s0 + n0)), charge_rates, target_kwh, battery_forecast,
+                                    battery_now_kwh, cur_unit, hour0_start_unit, float("inf"))
+            if blocks:
+                fields = _blocks_plan(blocks[:1], target_kwh)
+                best_start = fields["start_unit"]
+                units_needed = fields["units_needed"]
+                effective = fields["effective_charge_per_unit"]
+                for key in ("target_energy_kwh", "grid_rates"):
+                    fields.pop(key, None)
+                fields["hold_start_unit"] = best_start + units_needed
+                fields["hold_end_unit"] = best_start + units_needed + hold_units
+        elif charge_rates is not None:
+            # As of 2026.10.6: the cheapest quarters before the deadline, in
+            # blocks of at least the Minimum charge duration; the first block is
+            # the session, the rest is planned again after it.
+            units = _schedule_charge(
+                [(search_end, target_kwh, True)], charge_rates, all_price, all_price, search_start, search_end,
+                charge_per_unit, charge_efficiency, max(min_charge_units, 1), [], hour0_start_unit, float("inf"),
+            )
+            blocks = _charge_blocks(units, charge_rates, target_kwh, battery_forecast, battery_now_kwh, cur_unit,
+                                    hour0_start_unit, float("inf"))
+            if blocks:
+                fields = _blocks_plan(blocks, target_kwh)
+                best_start = fields["start_unit"]
+                units_needed = fields["units_needed"]
+                effective = fields["effective_charge_per_unit"]
+                for key in ("target_energy_kwh", "grid_rates"):
+                    fields.pop(key, None)
+        if fields:
+            start, end = best_start, best_start + units_needed
+        else:
+            start, end = _extend_flat_price_window(
+                all_price, best_start, best_start + units_needed, min_start=search_start, max_end=search_end
+            )
+        return start, end, units_needed, effective, fields
+
+    no_buy = {
+        "active": False,
+        "phase": None,
+        "relying_on_peak_unit": None,
+        "retry_after_timeout": retry_after_timeout,
+    }
+    if peak_hour_index > 0:
+        # A genuine future solar peak: anchor to it and finish by it (a
+        # deadline - after it the optimal window, where a grid top-up adds to
+        # solar's still-rising contribution, is gone). The peak reaching the
+        # max SOC (a real, sustained overshoot - long enough to finish the
+        # balancing on its own) needs nothing bought; live SOC crossing 99.5%
+        # still drives the holding phase. relying_on_peak_unit tells the
+        # discharge plan not to sell that surplus off before it accumulates
+        # (coordinator.py's discharge suppression reads it).
+        anchor_kwh = peak_kwh
+        anchor_unit = hour0_start_unit + (peak_hour_index * 4)
+        search_start, search_end = cur_unit, min(anchor_unit, len(all_price))
+        deficit = round(fill_kwh - anchor_kwh, 3)
+        if high_threshold_kwh - anchor_kwh <= 0 or deficit <= 0:
+            return {**no_buy, "relying_on_peak_unit": anchor_unit}
+        target_kwh = _target(deficit)
+        start_unit, end_unit, units_needed, effective_charge_per_unit, blocks_fields = _pick(
+            target_kwh, search_start, search_end)
     else:
-        start_unit, end_unit = _extend_flat_price_window(
-            all_price, best_start, best_start + units_needed, min_start=search_start, max_end=search_end
-        )
+        # No meaningful future rise forecast (e.g. no solar): the deficit is
+        # what's missing at the start of the window the charge lands in -
+        # ordinary usage until then still moves it. As of 2026.12.8 the
+        # window is found with the real rates and the deficit worked out
+        # again at its start until the two agree (it used to estimate the
+        # window at the grid charge speed - far too short on a slow charger,
+        # so the deficit came from a much later, lower point than the
+        # window it then picked).
+        anchor_kwh, anchor_unit = battery_now_kwh, cur_unit
+        search_start, search_end = cur_unit, len(all_price)
+        tried: set = set()
+        for attempt in range(5):
+            deficit = round(fill_kwh - anchor_kwh, 3)
+            if deficit <= 0:
+                return no_buy
+            target_kwh = _target(deficit)
+            start_unit, end_unit, units_needed, effective_charge_per_unit, blocks_fields = _pick(
+                target_kwh, search_start, search_end)
+            h = min(max((start_unit - hour0_start_unit) // 4, 0), len(battery_forecast) - 1) if battery_forecast else 0
+            level = battery_forecast[h] if battery_forecast and battery_forecast[h] is not None else battery_now_kwh
+            # settled - or flipping between two windows: keep this one with
+            # the anchor it was worked out with (an hour later in the forecast
+            # can move the cheapest start back and forth)
+            if abs(level - anchor_kwh) < 0.05 or round(level, 3) in tried or attempt == 4:
+                break
+            tried.add(round(anchor_kwh, 3))
+            anchor_kwh, anchor_unit = level, hour0_start_unit + h * 4
+
+    # tomorrow's prices not known yet, before 18:00 (as of 2026.12.8, like
+    # the low charge plan's part after the known prices since 2026.12.5):
+    # a charge only when all of it is cheaper than the estimate for the
+    # night after the known prices - otherwise it waits for them
+    if later_max is not None:
+        charge_units = []
+        for block in blocks_fields.get("blocks") or [{"start_unit": start_unit, "end_unit": end_unit}]:
+            charge_units.extend(range(int(block["start_unit"]), int(block["end_unit"])))
+        if any(u >= len(all_price) or all_price[u] is None or all_price[u] >= later_max - 1e-9
+               for u in charge_units):
+            return {**no_buy, "waiting_for_prices": True, "wait_price": round(later_max, 4)}
 
     return {
         "active": True,
@@ -3569,17 +3578,11 @@ def compute_full_charge_plan(
         "anchor_kwh": round(anchor_kwh, 3),
         "anchor_unit": anchor_unit,
         "peak_kwh": round(peak_kwh, 3),
-        # See the deficit<=0 branch above for why this exists: a genuine
-        # future peak (peak_hour_index > 0) that this session's own target
-        # is anchored to, so the discharge plan knows not to sell it off
-        # before it happens. None for the no-future-rise (cheapest-window)
-        # case, since there's no peak there to protect.
+        # a genuine future peak this session's target is anchored to, so the
+        # discharge plan doesn't sell it off before it happens; None for the
+        # cheapest-window case
         "relying_on_peak_unit": anchor_unit if peak_hour_index > 0 else None,
-        # A legitimate new charging session is starting here - carry the
-        # flag forward unchanged (it isn't consulted again until the next
-        # fresh phase=None evaluation), rather than clearing it, since
-        # this path doesn't itself decide whether the retry restriction
-        # is still needed.
+        # carried forward unchanged (a legitimate new session starts here)
         "retry_after_timeout": retry_after_timeout,
         # what it was worked out with, and when it ends (as of 2026.10.14)
         "high_threshold_kwh": round(high_threshold_kwh, 3),

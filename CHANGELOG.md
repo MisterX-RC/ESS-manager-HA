@@ -14,6 +14,19 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 
 ## [2026.12.8] - 2026-12-05
 
+### Changed
+- **A spike sale is one block of at least the minimum charge duration.**
+  Its average sell price must be above the sale floor (the margin
+  included) and every quarter in it must still earn something - it is the
+  highest-earning such block, no longer only the unbroken run of quarters
+  above the floor around the peak, so a dear quarter just past a slightly
+  cheaper one is sold too. A sale too small to fill one block of the
+  minimum duration isn't made.
+- **The automatic safety buffer no longer raises the spike sale's floor.**
+  With it on, it is a margin on the house's use until buying back pays
+  (how far the usage forecast may be off) instead of a reserve kept on top
+  of the floor; the manual buffer still counts as before.
+
 ### Fixed
 - **The night before a balancing charge now goes from the grid.** With a
   shortfall, a quarter is only taken from the grid when the battery doesn't
@@ -24,6 +37,20 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
   the grid. The full charge now counts like the plan's own charges (it
   simply needs less), and its own quarters are never planned as house from
   the grid on top of the charge.
+- **A full charge's size fits its window.** It used to estimate where its
+  window would land at the grid charge speed - far too short on a slow
+  charger - and took what was missing from that point, then picked a
+  different window: a full charge planned in the morning could buy for
+  the low point of the evening. The window is now found with the real
+  charge speeds and the deficit worked out again at its start.
+- **A full charge fills to 100 %.** The max SOC above it is only the limit
+  for selling off a solar surplus, no longer what a full charge buys to.
+- **A full charge waits for tomorrow's prices** while they aren't known
+  yet (before 18:00) unless all of its charge is cheaper than the estimate
+  for the night after the known prices - like the low charge plan's part
+  after the known prices. A full charge that's already charging carries on.
+- **The usage forecast never goes below 75 W an hour** when the short-term
+  correction lowers it (it used to stop at 0).
 - **"Sun covers the house" only where the sun is forecast.** A house from
   the grid block of about 0 kWh at night (little use forecast) now says
   "little use expected" on the status card and in the planning panel; the

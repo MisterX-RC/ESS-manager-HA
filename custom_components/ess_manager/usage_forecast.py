@@ -518,6 +518,10 @@ def household_hour(
     return round(max(value, 0.0), 3)
 
 
+# the lowest a correction down takes an hour to (kWh, as of 2026.12.8): 75 W
+SHORT_FLOOR_KWH = 0.075
+
+
 def short_term_offset(measured: list[Optional[float]], forecast: list[Optional[float]]) -> Optional[float]:
     """The difference per hour (kWh, + = more used than forecast) over the
     last hours, 0.0 when it's too small to act on, None when an hour is
@@ -534,15 +538,18 @@ def short_term_offset(measured: list[Optional[float]], forecast: list[Optional[f
 
 def apply_short_term(usage: list[float], offset: Optional[float]) -> tuple[list[float], list[float]]:
     """The forecast with the difference added, fading out: hour 0 (this
-    hour) in full, hour i by (SHORT_FADE_HOURS - i) / SHORT_FADE_HOURS,
-    never below 0. Returns (the forecast, what was added per hour)."""
+    hour) in full, hour i by (SHORT_FADE_HOURS - i) / SHORT_FADE_HOURS.
+    A correction down never takes an hour below SHORT_FLOOR_KWH (as of
+    2026.12.8 - a house with Home Assistant and a battery system running
+    never uses nothing; it used to stop at 0), nor below what the hour
+    already had. Returns (the forecast, what was added per hour)."""
     if not offset:
         return list(usage), [0.0] * len(usage)
     out: list[float] = []
     added: list[float] = []
     for i, u in enumerate(usage):
         w = max(SHORT_FADE_HOURS - i, 0) / SHORT_FADE_HOURS
-        new = round(max(u + offset * w, 0.0), 3)
+        new = round(max(u + offset * w, min(u, SHORT_FLOOR_KWH), 0.0), 3)
         out.append(new)
         added.append(round(new - u, 3))
     return out, added

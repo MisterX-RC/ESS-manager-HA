@@ -6228,7 +6228,9 @@ _st_u, _st_add = _uf.apply_short_term([0.35] * 8, 0.6)
 check("short-term: added in full this hour, fading out over six hours, nothing from the 6th on",
       _st_add == [0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, 0.0] and _st_u[0] == 0.95 and _st_u[6] == 0.35)
 _st_d, _st_dadd = _uf.apply_short_term([0.1, 0.5], -0.3)
-check("short-term: a correction down never below zero", _st_d == [0.0, 0.25] and _st_dadd == [-0.1, -0.25])
+check(f"short-term: a correction down never below 75 W ({_st_d})", _st_d == [0.075, 0.25] and _st_dadd == [-0.025, -0.25])
+check("short-term: an hour already below 75 W isn't raised by a correction down",
+      _uf.apply_short_term([0.05, 0.4], -0.3)[0] == [0.05, 0.15])
 check("short-term: no offset - the forecast as it was", _uf.apply_short_term([0.3, 0.4], 0.0) == ([0.3, 0.4], [0.0, 0.0])
       and _uf.apply_short_term([0.3], None) == ([0.3], [0.0]))
 _hh_sums = {"imp": {0: 10.0, 3600: 11.0}, "exp": {0: 5.0, 3600: 5.2}, "car": {0: 1.0, 3600: 1.5}}
@@ -7648,6 +7650,61 @@ check("spike edges: a dear quarter in the middle of the night doesn't split the 
 # the spike charge's quarters are blocked for the low charge plan: it takes
 # the cheapest of the others; their prices still count for its limits
 _bl_buy = [0.30, 0.30, 0.40, 0.41, 0.42, 0.50, 0.60, 0.70]
+
+# ---------------------------------------------------------------------------
+# 2026.12.8: the full charge's deficit from the start of the window it
+# picks (found at the real rates), filled to 100 %, and waiting for
+# tomorrow's prices while nothing is cheaper than the night estimate.
+# ---------------------------------------------------------------------------
+_fc_prices = [0.45] * 40 + [0.42] * 16 + [0.30] * 24 + [0.25] * 16
+_fc_fcst = [round(8.0 - 0.4 * h, 2) for h in range(24)] + [0.0] * 24
+
+
+def _fc_plan(**kw):
+    return plans.compute_full_charge_plan(None, 0, datetime(2026, 1, 15, 0, 0), 7, 12.0, 53.0, 120, 30.0, 8.0, 16.5,
+                                          [0.4] * 121, 10.0, _fc_prices, _fc_fcst, None, 55.8,
+                                          charge_rates=[0.5] * 96, min_charge_units=3, **kw)
+
+
+_fc_a = _fc_plan()
+check(f"full charge: the deficit from the level where its window starts ({_fc_a['anchor_kwh']} at unit {_fc_a['anchor_unit']},"
+      f" window from {_fc_a['start_unit']})",
+      _fc_a["anchor_unit"] == _fc_a["start_unit"] - _fc_a["start_unit"] % 4
+      and _fc_a["anchor_kwh"] == _fc_fcst[_fc_a["start_unit"] // 4])
+_fc_b = _fc_plan(full_target_kwh=15.0)
+check(f"full charge: filled to 100 % (deficit {_fc_b['deficit_kwh']} = 15 - {_fc_b['anchor_kwh']}), not to the max SOC",
+      abs(_fc_b["deficit_kwh"] - (15.0 - _fc_b["anchor_kwh"])) < 0.01)
+_fc_w = _fc_plan(full_target_kwh=15.0, later_max=0.22)
+check("full charge: tomorrow unknown and nothing cheaper than the night estimate - it waits for the prices",
+      not _fc_w["active"] and _fc_w.get("waiting_for_prices") is True)
+_fc_n = _fc_plan(full_target_kwh=15.0, later_max=0.50)
+check("full charge: all of the session cheaper than the night estimate - planned as usual",
+      _fc_n["active"] and _fc_n["start_unit"] == _fc_b["start_unit"])
+
+# ---------------------------------------------------------------------------
+# 2026.12.8: a spike sale is one block of at least the minimum duration, its
+# average above the floor and every quarter still earning (above the floor
+# without the margin); the automatic safety buffer as a margin on the use
+# until buying back pays.
+# ---------------------------------------------------------------------------
+_sb_price = [0.10] * 20 + [0.30] * 8 + [0.55, 0.45, 0.62, 0.70, 0.45, 0.30] + [0.10] * 62
+_sb = plans.compute_spike_plan(None, cur_unit=0, battery_forecast=[10.0] * 30, min_block_units=3,
+                               **{**_skw, "all_price": _sb_price})
+check(f"spike sale: a block past a cheaper quarter, average above the floor ({_sb['discharge_start_unit']}-"
+      f"{_sb['discharge_end_unit']}, was only the 2 quarters around the peak)",
+      (_sb["discharge_start_unit"], _sb["discharge_end_unit"]) == (27, 33)
+      and sum(_sb_price[27:33]) / 6 >= _sb["discharge_price_floor"]
+      and min(_sb_price[27:33]) > 0.10)
+_sb_short = plans.compute_spike_plan(None, cur_unit=0, battery_forecast=[10.0] * 30, min_block_units=3,
+                                     **{**_skw, "all_price": [0.10] * 30 + [0.70] + [0.10] * 65})
+check("spike sale: no block of the minimum duration above the floor - no sale",
+      _sb_short["discharge_target_kwh"] == 0 and _sb_short["sale_reason"] != "planned")
+_sb_fc = [10.0] * 8 + [8.0, 6.0] + [6.0] * 20
+_sb_m0 = plans.compute_spike_plan(None, cur_unit=0, battery_forecast=_sb_fc, **_skw)
+_sb_m3 = plans.compute_spike_plan(None, cur_unit=0, battery_forecast=_sb_fc, usage_margin_frac=0.3, **_skw)
+check(f"spike sale: the automatic buffer as a margin on the use until buying back ({_sb_m0['discharge_desired_kwh']}"
+      f" -> {_sb_m3['discharge_desired_kwh']})",
+      abs((_sb_m0["discharge_desired_kwh"] - _sb_m3["discharge_desired_kwh"]) - 0.6) < 0.01)
 
 # ---------------------------------------------------------------------------
 # 2026.12.8: a scheduled full charge counts as a charge between a quarter
