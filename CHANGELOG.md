@@ -12,6 +12,39 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.10] - 2026-12-06
+
+### Added
+- **A temporary heat pump temperature** for a holiday or a power cut: the
+  actions `ess_manager.heat_pump_override` (`temperature`, optional
+  `until`) and `ess_manager.heat_pump_override_end`. Both the day and the
+  night temperature become that temperature at once - the thermostat is
+  set straight away and the buffer plan pauses - until it is ended; the
+  day/night numbers stay as they are and count again afterwards. It
+  survives a restart and ends when steering is switched off. With `until`
+  (when the room should be back at the normal temperature) and floor
+  control, ESS Manager works out every hour how long the floor-and-room
+  model takes to warm the house back up at the power the heat pump really
+  gives (the median of its complete running hours without hot water) under
+  the weather forecast, and ends the override 1.5 times that long before
+  `until`; without floor control it ends at `until`. The heat pump card
+  shows the temperature and until when or from when it warms up. Needs
+  heat pump steering on.
+
+### Changed
+- **Floor control waits for the room after a change of the wanted
+  temperature.** After a change of 0.3 °C or more (a day/night switch, a
+  temporary temperature, a change by hand) the room needs hours, cooling
+  down days, to follow. Until it is within 0.2 °C of the new temperature -
+  at the latest at the time the plan first saw it there plus half the time
+  that took, at least 3 hours - the target's own correction leaves those
+  hours out and the safety net doesn't count, so lowering the temperature
+  no longer teaches the correction to aim lower or hands the heat pump
+  back to the thermostat for days. A house the model is wrong about still
+  comes back under both after that time. Days without such a change work
+  exactly as before. Diagnostics: `transition`, `stable_target_c` and
+  `day_change_h` in the floor's `rc`.
+
 ## [2026.12.9] - 2026-12-05
 
 ### Changed

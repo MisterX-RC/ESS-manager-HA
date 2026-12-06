@@ -89,6 +89,9 @@ class HeatPumpRuntime:
         self.floor_min: Optional[dict[str, Any]] = None
         # steering (as of 2026.10.17): {last_set, override_until}
         self.steer: dict[str, Any] = {}
+        # (as of 2026.12.10) a temporary temperature (heat_override.py): {t, until, set_at, warm_from, ...}
+        self.override: dict[str, Any] = {}
+        self.override_last: Optional[dict[str, Any]] = None
         self._heat_acc: Optional[list[float]] = None
         self._plan_cache: Optional[tuple] = None
         self._fit_tried_at = 0.0
@@ -117,6 +120,8 @@ class HeatPumpRuntime:
         self.wind_src = data.get("wind_src")
         self.wind_read = data.get("wind_read")
         self.steer = dict(data.get("steer") or {})
+        self.override = dict(data.get("override") or {})
+        self.override_last = data.get("override_last")
         t = data.get("thermo") or {}
         self.thermo = {"events": list(t.get("events") or []), "sp": dict(t.get("sp") or {}), "on": dict(t.get("on") or {}),
                        "ess": dict(t.get("ess") or {}), "ess_min": dict(t.get("ess_min") or {})}
@@ -147,6 +152,8 @@ class HeatPumpRuntime:
             "wind_src": self.wind_src,
             "wind_read": self.wind_read,
             "steer": self.steer,
+            "override": self.override,
+            "override_last": self.override_last,
             "thermo": self.thermo,
         }
 

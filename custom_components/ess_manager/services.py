@@ -1,6 +1,7 @@
 """The EV card's services (as of 2026.10.11): save or remove a charging
 session; and (as of 2026.10.27, Victron charger) the plugged-in car's plan; and (as of 2026.11.52) manual charging; and (as of 2026.11.53) the grid setpoint by hand. The card passes its Status sensor as `entity_id`, which picks the
-installation; with a single installation it may be left out."""
+installation; with a single installation it may be left out. (as of 2026.12.10) a temporary heat pump
+temperature: heat_pump_override / heat_pump_override_end."""
 from __future__ import annotations
 
 import logging
@@ -18,6 +19,8 @@ from .const import (
     SERVICE_EV_MANUAL,
     SERVICE_EV_SESSION_REMOVE,
     SERVICE_EV_SESSION_SAVE,
+    SERVICE_HP_OVERRIDE,
+    SERVICE_HP_OVERRIDE_END,
     SERVICE_MANUAL_SETPOINT,
 )
 from .ev_charger import CHOICES, DAYS
@@ -77,6 +80,16 @@ SETPOINT_SCHEMA = vol.Schema(
         vol.Optional("idle"): cv.boolean,
     }
 )
+
+OVERRIDE_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=5, max=30)),
+        vol.Optional("until"): vol.Any(None, cv.datetime),
+    }
+)
+
+OVERRIDE_END_SCHEMA = vol.Schema({vol.Optional("entity_id"): cv.entity_id})
 
 
 def _coordinator(hass: HomeAssistant, call: ServiceCall):
@@ -160,8 +173,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, SERVICE_MANUAL_SETPOINT, _setpoint, schema=SETPOINT_SCHEMA)
 
+    async def _override(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call)
+        await coordinator.async_hp_override(call.data["temperature"], call.data.get("until"))
+
+    hass.services.async_register(DOMAIN, SERVICE_HP_OVERRIDE, _override, schema=OVERRIDE_SCHEMA)
+
+    async def _override_end(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_hp_override_end()
+
+    hass.services.async_register(DOMAIN, SERVICE_HP_OVERRIDE_END, _override_end, schema=OVERRIDE_END_SCHEMA)
+
 
 def async_unload_services(hass: HomeAssistant) -> None:
     for service in (SERVICE_EV_SESSION_SAVE, SERVICE_EV_SESSION_REMOVE, SERVICE_EV_CHARGE_PLAN, SERVICE_EV_MANUAL,
-                    SERVICE_MANUAL_SETPOINT):
+                    SERVICE_MANUAL_SETPOINT, SERVICE_HP_OVERRIDE, SERVICE_HP_OVERRIDE_END):
         hass.services.async_remove(DOMAIN, service)

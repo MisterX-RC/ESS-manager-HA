@@ -321,6 +321,49 @@ the heat pump page in Configure:
   steering** (switch, off by default), **Heat pump day temperature**,
   **night temperature**, **buffer range**, **day from**, **night from**.
 
+#### Temporary temperature (holiday, power cut)
+
+With steering on, an automation or script can lower (or raise) both the day
+and the night temperature at once with the action
+`ess_manager.heat_pump_override` (`temperature`, optional `until`):
+
+```yaml
+action: ess_manager.heat_pump_override
+data:
+  temperature: 17
+  until: "2026-12-27 18:00:00"   # optional
+```
+
+- The thermostat is set straight away, not at the next cycle, and the buffer
+  plan pauses: day and night are exactly this temperature. The numbers for
+  the day and night temperature stay as they are.
+- Without `until` it holds until `ess_manager.heat_pump_override_end` (the
+  normal temperatures at once, the thermostat too) - for instance when the
+  power is back. A new call replaces the one running. It survives a restart
+  and ends when steering is switched off.
+- With `until` it is the time the room should be back at the normal
+  temperature. A floor takes long to warm up (from 18 to 21 °C easily a day
+  and a half), so with floor control ESS Manager works out the warm-up
+  every hour - the floor-and-room model heated from the room as it is now,
+  under the weather forecast, at the power the heat pump really gives (the
+  median of its complete running hours without hot water, else the learned
+  maximum) - and ends the override that many hours **times 1.5** before
+  `until`. The margin covers what a running heat pump doesn't give (hot
+  water, starts, a capped return) and a house that warms up slower than its
+  model; with the model right the room is there some hours early. Without
+  floor control the override simply ends at `until`.
+- A heat pump running when the temperature goes down stops as usual: at
+  once when the room is 1.5 °C or more above the new temperature, otherwise
+  after its minimum run.
+- The heat pump card shows "Temporary 17 °C" with until when or from when
+  it warms up; the diagnostics have `house_model.override` (`t`, `until`,
+  `warm_from`, `warm_hours`, `power_kw`, `power_source`) and
+  `override_last` (the one that ended, and why: `by hand`, `until`,
+  `warm_up`, `steering off`).
+- Changing the thermostat by hand or the day/night numbers yourself works
+  too, but a change on the thermostat only lasts until the next day/night
+  switch, and the numbers then have to be put back.
+
 The model is on the Status sensor's `heat_pump` attribute and on its own
 diagnostic sensor **Heat pump model** (state active / learning / summer /
 fallback, attributes the figures), hidden while the heat pump is off.
@@ -394,13 +437,23 @@ the plan aims half of it lower (too warm) or higher (too cold), at most
 0.3 °C off the wanted temperature. Hot water (also anti-legionella) and the
 catching up after it don't count - until the room is back within 0.2 °C, at
 most 4 hours - since the floor gets nothing then, which isn't the model's
-error (`day_skipped_h` in the diagnostics). The wanted temperature itself
-stays what you set.
+error (`day_skipped_h` in the diagnostics). Nor does the time after a
+change of the wanted temperature of 0.3 °C or more (a day/night switch, a
+temporary temperature, a change by hand): the room needs hours, cooling down
+days, to follow, which says nothing about the model. The change is over once
+the room is within 0.2 °C of the new temperature, or at the latest at the
+time the plan first saw it there plus half the time it gave for that (at
+least 3 hours) - so a house the model is wrong about comes back under the
+correction and the safety net (`transition` and `day_change_h` in the
+diagnostics). The wanted temperature itself stays what you set.
 
  **Safety net.** While floor control switches the heat
 demand (Full), a room 0.7 °C or more too cold for 2 hours, or 1.2 °C or more
 too warm for 3 hours, hands the heat demand back to the thermostat until
-midnight (stage Return setpoint, the card says why) and is logged.
+midnight (stage Return setpoint, the card says why) and is logged. Not
+while the room is still following a change of the wanted temperature (see
+above): after lowering it by more than 1.2 °C the room is far too warm for a
+long time without anything being wrong.
 
  **Minimum floor temperature** (number **Floor control
 minimum floor temperature**, on the Indoor tab of the heat pump card under
@@ -489,8 +542,9 @@ no longer decides whether floor control may switch. Diagnostics: the floor's
 `rc` - the model (`ok`, `reason`, `params`, `check` with `mae_6h_c`,
 `rmse_24h_c`), what it sees now (`state`: floor, room, sun), this hour's plan
 (`plan`: heat and room per hour), the correction (`offset_c`, today's
-`day_error_c`) and the safety net (`fallback_until`, `too_cold_since`,
-`too_warm_since`).
+`day_error_c`), a change of the wanted temperature under way (`transition`:
+`to`, `from_c`, `since`, `deadline`; `stable_target_c`) and the safety net
+(`fallback_until`, `too_cold_since`, `too_warm_since`).
 
 The supply and return sensors sit in the heat pump: with the circulation
 pump stopped they warm up from the cabinet, so only samples with the pump

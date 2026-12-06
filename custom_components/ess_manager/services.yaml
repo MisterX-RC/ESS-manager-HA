@@ -161,3 +161,32 @@ manual_setpoint:
     idle:
       selector:
         boolean:
+heat_pump_override:
+  fields:
+    entity_id:
+      example: sensor.ess_manager_status
+      selector:
+        entity:
+          integration: ess_manager
+          domain: sensor
+    temperature:
+      required: true
+      example: 17
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+    until:
+      example: "2026-12-27 18:00:00"
+      selector:
+        datetime:
+heat_pump_override_end:
+  fields:
+    entity_id:
+      example: sensor.ess_manager_status
+      selector:
+        entity:
+          integration: ess_manager
+          domain: sensor

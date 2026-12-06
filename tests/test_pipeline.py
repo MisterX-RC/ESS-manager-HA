@@ -7777,6 +7777,30 @@ check(f"low charge plan: no house from the grid in the spike charge's quarters (
       set(_bl_free) & {0, 1} and not set(_bl_hold) & {0, 1})
 
 
+# --- 2026.12.10: a change of the wanted temperature (floor control) and the temporary temperature
+_tr, _st, _why = floor_control.transition_step(None, None, 0.0, 21.0, 20.9)
+check("change of target: the first target is the settled one", _tr is None and _st == 21.0 and _why is None)
+_tr, _st, _why = floor_control.transition_step(None, 21.0, 0.0, 21.2, 20.9)
+check("change of target: under 0.3 degC is no change", _tr is None and _st == 21.2)
+_tr, _st, _why = floor_control.transition_step(None, 21.0, 100.0, 17.0, 20.9)
+check("change of target: 4 degC lower starts a change", _tr and _tr["to"] == 17.0 and _tr["from_c"] == 21.0 and _st == 21.0)
+_dl = floor_control.transition_deadline(_tr, 3600, [20.5, 19.5, 18.0, 17.1, 17.0])
+check("change of target: deadline = the plan there + half its time", _dl == 3600 + 4 * 3600 + max(3 * 3600, 0.5 * (3600 + 4 * 3600 - 100.0)))
+check("change of target: no deadline while the plan doesn't get there", floor_control.transition_deadline(_tr, 3600, [20.5, 19.5]) is None)
+_tr2, _st2, _why2 = floor_control.transition_step(dict(_tr, deadline=None), _st, 200.0, 17.0, 17.15)
+check("change of target: ends once the room is within 0.2", _tr2 is None and _st2 == 17.0 and _why2 == "reached")
+_tr2, _st2, _why2 = floor_control.transition_step(dict(_tr, deadline=500.0), _st, 600.0, 17.0, 19.0)
+check("change of target: ends at the deadline", _tr2 is None and _why2 == "deadline")
+_tr2, _st2, _ = floor_control.transition_step(dict(_tr), _st, 300.0, 21.0, 19.0)
+check("change of target: changed again before the room got there - a new change", _tr2["to"] == 21.0 and _tr2["since"] == 300.0)
+
+heat_override = _load("heat_override")
+_ov = {"t": 17.0, "until": 3600 * 10.0, "warm_from": None}
+check("override: the temperature before the end time, the schedule after", heat_override.apply([21.0] * 12, 0, _ov) == [17.0] * 10 + [21.0] * 2)
+check("override: without an end time all hours", heat_override.apply([21.0] * 3, 0, {"t": 17.0}) == [17.0] * 3)
+check("override: due at the end time / the warm-up start", heat_override.due(_ov, 3600 * 10) == "until"
+      and heat_override.due(dict(_ov, warm_from=7200.0), 7200) == "warm_up" and heat_override.due(_ov, 0) is None)
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

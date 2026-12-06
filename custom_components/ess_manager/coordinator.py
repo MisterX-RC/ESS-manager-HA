@@ -33,6 +33,7 @@ from . import ev_charger as evc, ev_manual as evm, ev_notify as evn
 from . import heatpump
 from .heatpump_runtime import HeatPumpRuntime
 from . import heatpump_house
+from . import heat_override as ho
 from . import thermostat
 from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
@@ -2086,12 +2087,76 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ids["on"] = self.hp_steering_on
         return ids
 
-    def hp_schedule(self, hour0: int, hours: int, tz) -> list[float]:
-        """The day/night temperature per hour from the card's settings."""
-        return heatpump_house.day_night(
+    def hp_schedule(self, hour0: int, hours: int, tz, override: bool = True) -> list[float]:
+        """The day/night temperature per hour from the card's settings - (as of
+        2026.12.10) with a temporary temperature in the hours before its end time."""
+        base = heatpump_house.day_night(
             self.get_number(NUM_HP_DAY_TEMP, 20.5), self.get_number(NUM_HP_NIGHT_TEMP, 19.0),
             int(self.get_number(NUM_HP_DAY_FROM, 7)), int(self.get_number(NUM_HP_NIGHT_FROM, 22)), hour0, hours, tz,
         )
+        return ho.apply(base, hour0, self.hp.override) if override else base
+
+    def _hp_override_end(self, why: str) -> None:
+        ov = self.hp.override
+        if not ov:
+            return
+        self.hp.override_last = {**ov, "ended": dt_util.utcnow().timestamp(), "why": why}
+        self.hp.override = {}
+        _LOGGER.info("ESS Manager (%s): heat pump - temporary temperature %.1f ended (%s)", self.entry.title,
+                     float(ov.get("t") or 0.0), why)
+
+    async def async_hp_override(self, temperature: float, until: Optional[datetime]) -> None:
+        """Action heat_pump_override (as of 2026.12.10): both temperatures to
+        `temperature` at once - the thermostat too - until released or, with an
+        end time, until the warm-up has to start (heat_override.py)."""
+        conf = {**self.entry.data, **self.entry.options}
+        if not self.hp_steering_active(conf):
+            raise ServiceValidationError("Heat pump steering is off: a temporary temperature needs it on")
+        now_ts = dt_util.utcnow().timestamp()
+        until_ts = None
+        if until is not None:
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=dt_util.get_default_time_zone())
+            until_ts = until.timestamp()
+            if until_ts <= now_ts:
+                raise ServiceValidationError("The end time lies in the past")
+        self.hp.override = {"t": round(float(temperature), 2), "until": until_ts, "set_at": now_ts,
+                            "warm_from": None, "warm_hours": None, "power_kw": None, "power_source": None}
+        self.hp._plan_cache = None
+        _LOGGER.info("ESS Manager (%s): heat pump - temporary temperature %.1f%s", self.entry.title, float(temperature),
+                     f" until {dt_util.as_local(until).isoformat()}" if until is not None else "")
+        await self._async_hp_climate_now(conf, float(temperature))
+        await self.async_persist_state()
+        await self.async_request_refresh()
+
+    async def async_hp_override_end(self) -> None:
+        """Action heat_pump_override_end: the normal day/night temperatures at once."""
+        conf = {**self.entry.data, **self.entry.options}
+        if not self.hp.override:
+            return
+        self._hp_override_end("by hand")
+        self.hp._plan_cache = None
+        if self.hp_steering_active(conf):
+            tz = dt_util.get_default_time_zone()
+            hour0 = int(dt_util.now().replace(minute=0, second=0, microsecond=0).timestamp())
+            await self._async_hp_climate_now(conf, self.hp_schedule(hour0, 1, tz)[0])
+        await self.async_persist_state()
+        await self.async_request_refresh()
+
+    async def _async_hp_climate_now(self, conf: dict[str, Any], temperature: float) -> None:
+        """The thermostat to `temperature` now (on its step), as steering would."""
+        entity_id = conf.get(CONF_HP_SETPOINT_ENTITY) or ""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return
+        try:
+            step = float(state.attributes.get("target_temp_step") or 0.5)
+        except (TypeError, ValueError):
+            step = 0.5
+        value = round(round(temperature / step) * step, 2)
+        await self._async_set_climate(entity_id, value)
+        self.hp.steer["last_set"] = value
+        self.hp.steer.pop("override_until", None)
 
     def hp_steering_active(self, conf: dict[str, Any]) -> bool:
         return (
@@ -2404,6 +2469,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             floor.rc_ts = now_ts
         else:
             floor.rc_state, floor.rc_ts = None, None
+        # (as of 2026.12.10) a change of the wanted temperature: the room follows
+        # for hours - the correction and the safety net wait (floor_control.transition_step)
+        floor.transition, floor.stable_target, ended = fc.transition_step(
+            floor.transition, floor.stable_target, now_ts, setpoint, indoor)
+        if ended:
+            _LOGGER.info("ESS Manager (%s): floor control - the room followed the new wanted temperature %.1f (%s): "
+                         "correction and safety net count again", self.entry.title, setpoint, ended)
         # the heat plan of the next hours (once an hour, or when the target changed):
         # the room nearest the wanted temperature, with its own correction
         plan = None
@@ -2418,7 +2490,21 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 floor.rc_plan = {**pl, "key": key, "at": now_ts} if pl else None
             if floor.rc_plan:
                 plan = {"q_th": floor.rc_plan["q"], "temps": [indoor] + floor.rc_plan["temps"]}
+                tr = floor.transition
+                if tr is not None and tr.get("deadline") is None and float(floor.rc_plan.get("at") or 0) >= float(tr["since"]):
+                    tr["deadline"] = fc.transition_deadline(tr, int(floor.rc_plan["key"][0]), floor.rc_plan["temps"])
         plan_kw = plan["q_th"][0] if plan and plan["q_th"] else None
+        # (as of 2026.12.10) a temporary temperature with an end time: once an hour
+        # how long the model takes to warm the house back up (heat_override.py)
+        ov = self.hp.override
+        if ov and ov.get("until") is not None and rc_p is not None and floor.rc_state is not None and hourly \
+                and ov.get("warm_at") != hour0:
+            until = float(ov["until"])
+            normal = self.hp_schedule(int(until // 3600) * 3600, 1, dt_util.get_default_time_zone(), override=False)[0]
+            power, source = ho.measured_power(floor.records, p_max)
+            hours = ho.warmup_hours(rc_p, floor.rc_state, [r[0] for r in hourly], [r[2] for r in hourly], power, normal)
+            ov.update({"warm_at": hour0, "warm_hours": hours, "warm_from": ho.release_at(until, hours),
+                       "power_kw": power, "power_source": source, "normal_c": normal})
         # (as of 2026.11.70) the minimum floor temperature only with a floor sensor:
         # the measured floor watched every cycle, heating while it's too cold;
         # without one floor control steers by the room alone
@@ -2439,7 +2525,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # while the plan steers - back to the thermostat for the rest of the day
         if floor.fallback_until is not None and now_ts >= floor.fallback_until:
             floor.fallback_until = None
-        floor.bad, tripped = fc.comfort_watch(floor.bad if floor.stage == fc.MODE_FULL else {}, now_ts, indoor, setpoint)
+        if floor.transition is not None:
+            floor.bad, tripped = {}, None
+        else:
+            floor.bad, tripped = fc.comfort_watch(floor.bad if floor.stage == fc.MODE_FULL else {}, now_ts, indoor, setpoint)
         if tripped and floor.stage == fc.MODE_FULL and floor.fallback_until is None:
             floor.fallback_until = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(),
                                                     tzinfo=now.tzinfo).timestamp()
@@ -2541,6 +2630,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if stage == fc.MODE_FULL and indoor is not None and setpoint is not None and 7 <= now.hour < 23:
             if hot_water or day.get("hw_end") is not None:
                 day["skip_s"] = day.get("skip_s", 0.0) + dt_day
+            elif floor.transition is not None:
+                day["change_s"] = day.get("change_s", 0.0) + dt_day
             else:
                 day["sum"] = day.get("sum", 0.0) + (indoor - setpoint) * dt_day
                 day["s"] = day.get("s", 0.0) + dt_day
@@ -2606,6 +2697,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "n": floor.rc.get("n"), "state": floor.rc_state, "offset_c": floor.rc_offset,
                 "day_error_c": round(floor.rc_day["sum"] / floor.rc_day["s"], 3) if floor.rc_day.get("s") else None,
                 "day_skipped_h": round(floor.rc_day.get("skip_s", 0.0) / 3600, 2),
+                "day_change_h": round(floor.rc_day.get("change_s", 0.0) / 3600, 2),
+                "transition": dict(floor.transition) if floor.transition else None,
+                "stable_target_c": floor.stable_target,
                 "plan": {k: (floor.rc_plan or {}).get(k) for k in ("q", "temps", "at")} if floor.rc_plan else None,
                 "return_margin_c": floor.ret_margin, "runs_today": dict(floor.runs),
                 "fallback_until": floor.fallback_until, "too_cold_since": floor.bad.get("cold"),
@@ -2821,6 +2915,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # hour-by-hour model are pure Python and too heavy for the event loop
         # on a small machine - the arguments are all gathered here first
         steering = self.hp_steering_active(conf)
+        # (as of 2026.12.10) a temporary temperature: ends with steering off, at
+        # its end time or when the warm-up has to start
+        if self.hp.override:
+            why = "steering off" if not steering else ho.due(self.hp.override, now.timestamp())
+            if why:
+                self._hp_override_end(why)
         # the minimum floor temperature in floor control's plans (as of 2026.11.45),
         # (as of 2026.11.62) only below the heating limit (today's mean outdoor)
         t_day = (weather.get(today.isoformat()) or {}).get("t") if isinstance(weather, dict) else None
@@ -2838,7 +2938,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             indoor=indoor, hourly_weather=hourly, prices=prices,
             steering=steering,
             schedule=self.hp_schedule(hour0, 48, tz) if steering else None,
-            buffer_delta=self.get_number(NUM_HP_BUFFER_DELTA, 1.0),
+            buffer_delta=0.0 if self.hp.override else self.get_number(NUM_HP_BUFFER_DELTA, 1.0),
             hourly_model=bool(conf.get(CONF_HP_HOURLY_ENABLED)),
         ))
         subtract = used and meter != HP_METER_NONE
@@ -2861,6 +2961,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             attribute["floor"] = await self._async_floor(conf, now, hour0, indoor, hourly, setpoint, attribute)
         except Exception as err:  # noqa: BLE001 - floor control must never stop the planning
             _LOGGER.warning("ESS Manager (%s): floor control skipped this cycle: %s", self.entry.title, err)
+        if "house_model" in attribute:
+            # (as of 2026.12.10) after floor control: it works out the warm-up
+            attribute["house_model"]["override"] = dict(self.hp.override) if self.hp.override else None
+            attribute["house_model"]["override_last"] = self.hp.override_last
         total = self._hp_total_from_floor(total, attribute, meter, hour0, hourly, tz)
         return total, attribute
 

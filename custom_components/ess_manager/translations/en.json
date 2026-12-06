@@ -692,6 +692,34 @@
           "description": "Send the configured idle value."
         }
       }
+    },
+    "heat_pump_override": {
+      "name": "Temporary heat pump temperature",
+      "description": "Sets the day and the night temperature to one temperature at once (the thermostat too), for a holiday or a power cut. The numbers for the day and night temperature stay as they are and count again once it ends. Needs heat pump steering on. With an end time ESS Manager starts heating early enough for the room to be back at the normal temperature at that time.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The installation's Status sensor (may be left out with a single installation)."
+        },
+        "temperature": {
+          "name": "Temperature",
+          "description": "The temperature for day and night meanwhile."
+        },
+        "until": {
+          "name": "End time",
+          "description": "Optional: when the room should be back at the normal temperature. Without it the temperature holds until heat_pump_override_end."
+        }
+      }
+    },
+    "heat_pump_override_end": {
+      "name": "End the temporary heat pump temperature",
+      "description": "The normal day and night temperatures at once (the thermostat too).",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The installation's Status sensor (may be left out with a single installation)."
+        }
+      }
     }
   }
 }

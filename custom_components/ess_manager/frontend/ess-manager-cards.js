@@ -213,6 +213,8 @@ const I18N = {
     hp_day_from_t: "Day from", hp_night_from_t: "Night from", hp_hour: "h", hp_delta_t: "Buffer range (\u00b1)",
     hp_steer_wait: "Steering follows the day/night temperatures; the buffer starts once the hour-by-hour model has passed its self-check.",
     hp_override: (t) => `Thermostat changed by hand - steering waits until ${t}.`,
+    hp_temp_override: (t) => `Temporary ${t} \u00b0C`, hp_temp_until: (w) => `until ${w}`, hp_temp_warm: (w) => `heating up from ${w}`,
+    hp_temp_open: "until it's ended",
     hp_left_out: "left out", hp_heating_classes: "Temperature ranges with 3+ heating days",
     hp_left_out_note: (c, o, n) => [n ? `${n} cool day${n === 1 ? "" : "s"} without heat demand from the thermostat` : "", c ? `${c} cool day${c === 1 ? "" : "s"} on which the house lived on its stored heat (it cooled while the heat pump hardly heated)` : "", o ? `${o} day${o === 1 ? "" : "s"} far off the model (a meter jump)` : ""].filter(Boolean).join(", ") + " left out of the model.",
     hp_ref_usual: "usual at this time", hp_ref_wanted: "wanted", hp_floor: (h) => `floor keeps heating ${h} h`,
@@ -460,6 +462,8 @@ const I18N = {
     hp_day_from_t: "Dag vanaf", hp_night_from_t: "Nacht vanaf", hp_hour: "uur", hp_delta_t: "Bufferbereik (\u00b1)",
     hp_steer_wait: "De sturing volgt de dag- en nachttemperatuur; de buffer begint zodra het uurmodel zijn zelfcontrole heeft gehaald.",
     hp_override: (t) => `Thermostaat met de hand aangepast - de sturing wacht tot ${t}.`,
+    hp_temp_override: (t) => `Tijdelijk ${t} \u00b0C`, hp_temp_until: (w) => `tot ${w}`, hp_temp_warm: (w) => `opwarmen vanaf ${w}`,
+    hp_temp_open: "tot je het be\u00ebindigt",
     hp_left_out: "weggelaten", hp_heating_classes: "Temperatuurklassen met 3+ stookdagen",
     hp_left_out_note: (c, o, n) => [n ? `${n} koele dag${n === 1 ? "" : "en"} zonder warmtevraag van de thermostaat` : "", c ? `${c} koele dag${c === 1 ? "" : "en"} waarop het huis op zijn opgeslagen warmte teerde (het koelde af terwijl de warmtepomp nauwelijks stookte)` : "", o ? `${o} dag${o === 1 ? "" : "en"} ver naast het model (een meetsprong)` : ""].filter(Boolean).join(", ") + " niet meegenomen in het model.",
     hp_ref_usual: "gebruikelijk om deze tijd", hp_ref_wanted: "gewenst", hp_floor: (h) => `vloer warmt ${h} uur na`,
@@ -4991,6 +4995,15 @@ class EssManagerHeatPumpCard extends EssChartCard {
         + row(this._t("hp_delta_t"), c.delta, "\u00b0C", 1) + this._floorMin(hp);
       if (on && !rcOn && hm.stage !== "steering") html += `<div class="hp-note">${esc(this._t("hp_steer_wait"))}</div>`;
       if (hm.steer && hm.steer.override_until) html += `<div class="hp-note">${esc(this._t("hp_override")(formats(this._hass).time(hm.steer.override_until * 1000)))}</div>`;
+      if (hm.override && hm.override.t != null) {
+        // (2026.12.10) a temporary temperature (action heat_pump_override)
+        const f = formats(this._hass);
+        const when = (ms) => (localMidnight(this._hass, ms) === localMidnight(this._hass, Date.now()) ? f.time(ms) : `${f.dayLabel(ms)} ${f.time(ms)}`);
+        const o = hm.override;
+        const rest = o.until == null ? this._t("hp_temp_open")
+          : (o.warm_from != null && o.warm_from < o.until ? this._t("hp_temp_warm")(when(Math.max(o.warm_from * 1000, Date.now()))) : this._t("hp_temp_until")(when(o.until * 1000)));
+        html += `<div class="hp-note"><b>${esc(this._t("hp_temp_override")(this._num(Number(o.t), 1)))}</b> \u00b7 ${esc(rest)}</div>`;
+      }
     } else {
       html += this._floorMin(hp);
     }

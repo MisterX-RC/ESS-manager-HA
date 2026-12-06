@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 MODE_WATCH = "watch"
 MODE_SETPOINT = "setpoint"
@@ -407,6 +407,52 @@ def comfort_watch(bad: dict[str, Optional[float]], now_ts: float, room: Optional
     return out, None
 
 
+# (as of 2026.12.10) after a change of the wanted temperature the room needs
+# hours (cooling down: days) to follow - meanwhile neither the target's own
+# correction nor the safety net counts: the room being off the new target then
+# says nothing about the model. The change ends once the room is within
+# LOW_ROOM_C of it, or at the latest when the model's first plan showed it there
+# plus half the time it gave for that (at least 3 hours): a house the model is
+# wrong about comes back under the safety net.
+TRANSITION_C = 0.3
+TRANSITION_MARGIN = 0.5
+TRANSITION_MIN_S = 3 * 3600
+
+
+def transition_step(tr: Optional[dict[str, Any]], stable: Optional[float], now_ts: float,
+                    target: Optional[float], room: Optional[float]) -> tuple[Optional[dict[str, Any]], Optional[float], Optional[str]]:
+    """One cycle: (the change under way or None, the last settled target, why a
+    change just ended: "reached" / "deadline" / None)."""
+    if target is None:
+        return tr, stable, None
+    if stable is None and tr is None:
+        return None, target, None
+    if tr is None and abs(target - stable) >= TRANSITION_C - 1e-9:
+        tr = {"to": target, "from_c": stable, "since": now_ts, "deadline": None}
+    elif tr is not None and abs(tr["to"] - target) > 1e-9:
+        # changed again before the room got there: a new change from now on
+        tr = {"to": target, "from_c": tr.get("from_c"), "since": now_ts, "deadline": None}
+    if tr is None:
+        return None, target, None
+    if room is not None and abs(room - target) <= LOW_ROOM_C + 1e-6:
+        return None, target, "reached"
+    if tr.get("deadline") is not None and now_ts >= tr["deadline"]:
+        return None, target, "deadline"
+    return tr, stable, None
+
+
+def transition_deadline(tr: dict[str, Any], hour0: int, temps: Sequence[float]) -> Optional[float]:
+    """The latest end of a change from a plan made at hour0: the first hour its
+    room is within LOW_ROOM_C of the new target, plus TRANSITION_MARGIN of the
+    time since the change began (at least TRANSITION_MIN_S). None while the plan
+    doesn't get there."""
+    k = next((k for k, t in enumerate(temps) if t is not None and abs(t - tr["to"]) <= LOW_ROOM_C + 1e-6), None)
+    if k is None:
+        return None
+    arrive = hour0 + (k + 1) * 3600
+    return arrive + max(TRANSITION_MIN_S, TRANSITION_MARGIN * (arrive - float(tr["since"])))
+
+
 def comfort_power(p_kw: float, room: Optional[float], target: Optional[float], p_min: float, p_max: float) -> float:
     """More power when the room lags the wanted temperature: from 0.2 degC
     too cold on, full power at COMFORT_BAND + 0.2 - a safety net for a
@@ -529,13 +575,17 @@ class FloorRuntime:
         self.runs: dict[str, Any] = {}                # today's starts / stops by itself {d, starts, short}
         self.bad: dict[str, Optional[float]] = {}     # since when the room is far off the wanted (full)
         self.fallback_until: Optional[float] = None   # full steps back to the setpoint stage until then
+        # (as of 2026.12.10) a change of the wanted temperature under way, and the last settled one
+        self.transition: Optional[dict[str, Any]] = None
+        self.stable_target: Optional[float] = None
 
     def as_store(self) -> dict[str, Any]:
         return {"records": self.records, "model": self.model, "ctl": self.ctl, "stage": self.stage,
                 "setpoint_since": self.setpoint_since, "baseline_sp": self.baseline_sp,
                 "rc": self.rc, "rc_state": self.rc_state, "rc_ts": self.rc_ts, "rc_offset": self.rc_offset,
                 "rc_day": self.rc_day, "ret_margin": self.ret_margin, "runs": self.runs,
-                "fallback_until": self.fallback_until}
+                "fallback_until": self.fallback_until, "transition": self.transition,
+                "stable_target": self.stable_target}
 
     def restore(self, data: Optional[dict[str, Any]]) -> None:
         if not data:
@@ -554,6 +604,8 @@ class FloorRuntime:
         self.ret_margin = float(data.get("ret_margin") or 0.0)
         self.runs = dict(data.get("runs") or {})
         self.fallback_until = data.get("fallback_until")
+        self.transition = dict(data["transition"]) if data.get("transition") else None
+        self.stable_target = data.get("stable_target")
 
     # -- the measurements ------------------------------------------------------------
     def sample(self, now_ts: float, r: dict[str, Optional[float]], p_target: Optional[float], plan_kw: Optional[float],

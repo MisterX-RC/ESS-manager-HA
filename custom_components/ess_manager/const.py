@@ -288,6 +288,8 @@ SERVICE_EV_CHARGE_PLAN = "ev_charge_plan"
 SERVICE_EV_MANUAL = "ev_manual"
 # (as of 2026.11.53) the status card's slider while Automatic control is off
 SERVICE_MANUAL_SETPOINT = "manual_setpoint"
+SERVICE_HP_OVERRIDE = "heat_pump_override"
+SERVICE_HP_OVERRIDE_END = "heat_pump_override_end"
 
 # Seed values only - the live, user-adjustable copies of these live as
 # `number` entities once the config entry is set up (see number.py). These

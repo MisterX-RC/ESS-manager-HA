@@ -692,6 +692,34 @@
           "description": "De ingestelde idle-waarde sturen."
         }
       }
+    },
+    "heat_pump_override": {
+      "name": "Tijdelijke warmtepomptemperatuur",
+      "description": "Zet de dag- en nachttemperatuur direct op één temperatuur (ook de thermostaat), voor een vakantie of een stroomstoring. De getallen voor dag- en nachttemperatuur blijven staan en gelden weer zodra het afloopt. Vereist dat de warmtepompsturing aan staat. Met een eindtijd begint ESS Manager zelf op tijd met stoken, zodat de kamer op dat moment weer op de normale temperatuur is.",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        },
+        "temperature": {
+          "name": "Temperatuur",
+          "description": "De temperatuur voor dag en nacht in de tussentijd."
+        },
+        "until": {
+          "name": "Eindtijd",
+          "description": "Optioneel: wanneer de kamer weer op de normale temperatuur moet zijn. Zonder eindtijd blijft het zo tot heat_pump_override_end."
+        }
+      }
+    },
+    "heat_pump_override_end": {
+      "name": "Tijdelijke warmtepomptemperatuur beëindigen",
+      "description": "Direct weer de normale dag- en nachttemperatuur (ook de thermostaat).",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        }
+      }
     }
   }
 }
