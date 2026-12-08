@@ -433,8 +433,11 @@ closer to the measured heating electricity than the day model's (0.9 against
 
  **Its own correction.** While floor control steers, the
 room's mean error over the day's hours (07:00-23:00) is kept; the next day
-the plan aims half of it lower (too warm) or higher (too cold), at most
-0.3 °C off the wanted temperature. Hot water (also anti-legionella) and the
+the plan aims half of it lower (too warm) or higher (too cold), but one day
+moves it at most 0.05 °C - a single odd day (an iron under the room
+sensor, a full house) hardly shifts it, while an error that stays is
+taken off within a few days - and at most 0.3 °C off the wanted
+temperature in all. Hot water (also anti-legionella) and the
 catching up after it don't count - until the room is back within 0.2 °C, at
 most 4 hours - since the floor gets nothing then, which isn't the model's
 error (`day_skipped_h` in the diagnostics). Nor does the time after a

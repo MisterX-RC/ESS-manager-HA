@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.11] - 2026-12-08
+
+### Changed
+- **Floor control's own correction reacts less to a single odd day.** The
+  correction still takes half of the day's mean room error, but one day
+  can move it at most 0.05 °C (it was the whole half, up to 0.3). A day
+  with heat right under the room sensor (ironing, a full room) no longer
+  makes the next days aim noticeably lower; an error that stays is taken
+  off about as fast as before. Replayed on three weeks of data: as good or
+  slightly better in the band, with and without such days and with a house
+  that loses more heat than its model.
+
 ## [2026.12.10] - 2026-12-06
 
 ### Added

@@ -341,12 +341,17 @@ def plan(p: Sequence[float], state: Mapping[str, float], to: Sequence[Optional[f
 # -- the wanted temperature's own correction -------------------------------------
 OFFSET_MAX = 0.3
 OFFSET_GAIN = 0.5
+OFFSET_STEP = 0.05      # (as of 2026.12.11) at most this much a day
 
 
 def next_offset(offset: float, day_error: Optional[float]) -> float:
     """The plan's target correction after a day of steering (as of
     2026.11.70): the room's mean error over the day's hours, half of it
-    taken off (too warm -> aim lower), at most OFFSET_MAX either way."""
+    taken off (too warm -> aim lower), at most OFFSET_MAX either way. As of
+    2026.12.11 one day moves it at most OFFSET_STEP: a single odd day (heat
+    under the room sensor, a full house) hardly shifts it, an error that
+    stays is still taken off within a few days."""
     if day_error is None:
         return offset
-    return round(min(max(offset - OFFSET_GAIN * day_error, -OFFSET_MAX), OFFSET_MAX), 3)
+    step = min(max(-OFFSET_GAIN * day_error, -OFFSET_STEP), OFFSET_STEP)
+    return round(min(max(offset + step, -OFFSET_MAX), OFFSET_MAX), 3)

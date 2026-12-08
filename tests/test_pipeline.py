@@ -7406,9 +7406,14 @@ for _k in range(180):
     _obm = house_rc.observe(_rcl, _obm, 60.0, 0.0, 5.0, 0.0, None)
 check("observer: a floor the model sees too warm (room measured colder) is brought down within hours",
       house_rc.OBS_FLOOR >= 0.1 and _obm["tf"] - _obw["tf"] > 0.8 and abs(_obw["tr"] - 20.7) < 0.1)
-check("target correction: half the day's error off, at most 0.3",
-      house_rc.next_offset(0.0, 0.2) == -0.1 and house_rc.next_offset(-0.25, 0.4) == -0.3
+check("target correction: half the day's error off, at most 0.05 a day (2026.12.11) and 0.3 in all",
+      house_rc.next_offset(0.0, 0.06) == -0.03 and house_rc.next_offset(0.0, 0.2) == -0.05
+      and house_rc.next_offset(-0.27, 0.4) == -0.3 and house_rc.next_offset(0.0, -0.5) == 0.05
       and house_rc.next_offset(0.1, None) == 0.1)
+_o = 0.0
+for _ in range(6):
+    _o = house_rc.next_offset(_o, 0.2 + _o)       # an error that stays: the room follows the correction
+check("target correction: an error of 0.2 that stays is taken off within a few days", abs(0.2 + _o) < 0.03)
 # the return setpoint while running (measured on a Qube: it stops once the return is above it)
 check("return setpoint follows the return: never below it plus the margin, on the step, within limits",
       fcm.follow_return(26.0, 27.4, 0.0, 0.5, 20.0, 29.0) == 27.5 and fcm.follow_return(28.5, 27.4, 0.0, 0.5, 20.0, 29.0) == 28.5
