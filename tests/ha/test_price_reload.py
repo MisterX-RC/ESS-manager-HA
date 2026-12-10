@@ -50,6 +50,10 @@ async def _minutes(hass, freezer, coordinator, minutes):
 
 
 async def test_price_integration_reloaded_with_backoff(hass, freezer, monkeypatch):
+    from datetime import datetime
+
+    # a fixed morning: the test runs ~4 hours of cycles and must not cross midnight
+    freezer.move_to(dt_util.as_utc(datetime(2026, 12, 10, 9, 0, tzinfo=dt_util.get_default_time_zone())))
     price_entry = _price_integration(hass)
     base_states(hass, dt_util.now())
     entry, coordinator = await _entry(hass)
@@ -113,3 +117,35 @@ async def test_price_reload_skips_disabled_entry(hass, freezer, monkeypatch):
     await _minutes(hass, freezer, coordinator, 30)
     assert reloads == []
     assert coordinator.price_reload.last_result == "disabled"
+
+
+async def test_price_reload_when_tomorrow_missing_in_the_afternoon(hass, freezer, monkeypatch):
+    """2026.12.11: today's prices fine but tomorrow's still missing at 15:00 -
+    reload then and every hour while they stay missing; never in the morning."""
+    from datetime import datetime
+
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(dt_util.as_utc(datetime(2026, 12, 10, 9, 0, tzinfo=tz)))
+    price_entry = _price_integration(hass)
+    base_states(hass, dt_util.now())
+    today_only = {**prices_today_tomorrow(dt_util.now()), "tomorrow": [], "tomorrow_valid": False}
+    hass.states.async_set("sensor.price", "0.25", today_only)
+    entry, coordinator = await _entry(hass)
+    reloads = _record_reloads(hass, monkeypatch)
+    await _minutes(hass, freezer, coordinator, 5 * 60 + 59)        # 09:00-14:59: tomorrow empty is normal
+    assert reloads == [] and coordinator.price_reload.attempts == 0
+    await _minutes(hass, freezer, coordinator, 1)                  # 15:00
+    assert reloads == [price_entry.entry_id]
+    await _minutes(hass, freezer, coordinator, 59)
+    assert len(reloads) == 1
+    await _minutes(hass, freezer, coordinator, 1)                  # 16:00
+    assert len(reloads) == 2
+    diag = coordinator.price_reload.as_diag()
+    assert diag["tomorrow_attempts"] == 2 and diag["attempts"] == 0 and diag["missing_since"] is None
+    # no notice for this: planning goes on with today's prices
+    assert ir.async_get(hass).async_get_issue("ess_manager", f"input_unavailable_{entry.entry_id}") is None
+    assert ir.async_get(hass).async_get_issue("ess_manager", f"prices_cached_{entry.entry_id}") is None
+    # tomorrow's prices arrive: no more reloads
+    hass.states.async_set("sensor.price", "0.25", prices_today_tomorrow(dt_util.now()))
+    await _minutes(hass, freezer, coordinator, 120)
+    assert len(reloads) == 2 and coordinator.price_reload.tomorrow_attempts == 0

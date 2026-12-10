@@ -242,6 +242,13 @@ ways at once:
   while that integration is loading or unloading, or when it's disabled. A
   price sensor that doesn't belong to an integration (a YAML template
   sensor, say) is never reloaded - that's logged once.
+- **Tomorrow's prices still missing at 15:00** (today's are fine): the
+  same reload at 15:00 and then every hour while they stay missing, until
+  midnight. The prices normally come out around 13:00; an integration that
+  missed them sometimes only fetches again after a reload. Not before
+  15:00 - tomorrow's list is empty every morning - and without a notice:
+  planning goes on with today's prices (diagnostics `tomorrow_attempts`,
+  `tomorrow_last_at` in `price_reload`).
 
 What counts as no good prices: the sensor is unavailable, unknown or gone,
 has no list for today, or - for a sensor with start times per price

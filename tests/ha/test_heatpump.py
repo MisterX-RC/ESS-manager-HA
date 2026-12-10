@@ -39,10 +39,14 @@ def _thermostat_history(start, end):
     return sorted(out, key=lambda s: s.last_updated)
 
 
-async def test_thermostat_learned_from_its_history(hass, monkeypatch):
+async def test_thermostat_learned_from_its_history(hass, monkeypatch, freezer):
+    from datetime import datetime
+
     from custom_components.ess_manager import coordinator as coord
     from custom_components.ess_manager import heatpump_house
 
+    # a fixed morning: just after midnight the day's fit hasn't run yet (the test then failed)
+    freezer.move_to(dt_util.as_utc(datetime(2026, 12, 10, 10, 0, tzinfo=dt_util.get_default_time_zone())))
     now = dt_util.now()
     base_states(hass, now)
     hass.states.async_set("sensor.qube_heat", "100", {"unit_of_measurement": "kWh", "state_class": "total_increasing"})

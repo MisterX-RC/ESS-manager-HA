@@ -616,6 +616,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if soc_ok and not self._prices["today"]:
             bad = price_id or "price"
         self.price_reload.step(price_id, self._prices["fault"], now, self._started_at)
+        # (2026.12.11) today fine, tomorrow still missing in the afternoon: reload too
+        self.price_reload.step_tomorrow(price_id, bool(self._prices["today"]) and not self._prices["fault"]
+                                        and not self._prices["tomorrow"], now, self._started_at)
         self.problems.report("input_unavailable", bad is not None, now,
                              {"entity": bad or "", "reloads": self.price_reload.attempts})
         # running on stored prices and two reloads didn't help: worth a notice

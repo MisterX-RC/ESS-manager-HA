@@ -12,7 +12,16 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
-## [2026.12.11] - 2026-12-08
+## [2026.12.11] - 2026-12-11
+
+### Added
+- **The price integration is also reloaded when tomorrow's prices don't
+  come.** Today's prices fine but tomorrow's still missing at 15:00 (they
+  normally come out around 13:00): the integration behind the price sensor
+  is reloaded then and every hour while they stay missing, until midnight.
+  Not before 15:00 and without a notice - planning goes on with today's
+  prices. Diagnostics: `tomorrow_attempts` and `tomorrow_last_at` in
+  `price_reload`.
 
 ### Changed
 - **Floor control's own correction reacts less to a single odd day.** The

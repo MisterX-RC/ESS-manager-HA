@@ -18,6 +18,13 @@ Timing:
 
 A sensor that doesn't belong to a config entry (a YAML template, say) is
 never reloaded; that is logged once.
+
+As of 2026.12.11 the same reload also when today's prices are fine but
+tomorrow's still aren't there at TOMORROW_FROM_HOUR (15:00; Nord Pool
+publishes around 13:00 - an integration that missed it sometimes only
+fetches again after a reload), then every TOMORROW_EVERY while they stay
+missing, until midnight (from then on today's list is missing and the reload
+above takes over). Not before 15:00: tomorrow is empty every morning.
 """
 from __future__ import annotations
 
@@ -37,6 +44,9 @@ FAILED_AFTER = timedelta(minutes=5)
 STARTUP_WAIT = timedelta(minutes=10)
 # wait after the 1st, 2nd, 3rd reload; the last one repeats
 BACKOFF = (timedelta(minutes=15), timedelta(minutes=30), timedelta(minutes=60))
+# (as of 2026.12.11) tomorrow's prices still missing at this hour: reload, then every hour
+TOMORROW_FROM_HOUR = 15
+TOMORROW_EVERY = timedelta(hours=1)
 
 _BUSY_STATES = (ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.UNLOAD_IN_PROGRESS)
 
@@ -64,6 +74,10 @@ class PriceReloader:
         self.entry_title: Optional[str] = None
         self._running = False
         self._no_entry_logged: Optional[str] = None
+        # (as of 2026.12.11) tomorrow's prices missing in the afternoon
+        self.tomorrow_day = None
+        self.tomorrow_attempts = 0
+        self.tomorrow_last_at: Optional[datetime] = None
 
     def _owner(self, price_id: str) -> Any:
         reg_entry = er.async_get(self.hass).async_get(price_id)
@@ -89,22 +103,8 @@ class PriceReloader:
             return
         if now < next_reload_at(self.since, started_at, self.attempts, self.last_at):
             return
-        entry = self._owner(price_id)
+        entry = self._reloadable(price_id)
         if entry is None:
-            if self._no_entry_logged != price_id:
-                self._no_entry_logged = price_id
-                _LOGGER.warning(
-                    "ESS Manager (%s): %s has no prices, but it doesn't belong to an integration "
-                    "ESS Manager can reload - check it yourself", self.title, price_id)
-            self.last_result = "no_integration"
-            return
-        self.entry_id = entry.entry_id
-        self.entry_title = entry.title
-        if entry.disabled_by is not None:
-            self.last_result = "disabled"
-            return
-        if entry.state in _BUSY_STATES:
-            self.last_result = "busy"
             return
         self.attempts += 1
         self.last_at = now
@@ -114,6 +114,59 @@ class PriceReloader:
             self.title, price_id, self.since.isoformat(timespec="minutes"), entry.title, entry.domain,
             self.attempts)
         (create_task or self.hass.async_create_task)(self._async_reload(entry.entry_id))
+
+    def step_tomorrow(self, price_id: Optional[str], missing: bool, now: datetime, started_at: datetime,
+                      create_task: Optional[Callable[[Any], Any]] = None) -> None:
+        """Called every cycle with whether tomorrow's prices are missing while
+        today's are fine (as of 2026.12.11)."""
+        if self.tomorrow_day != now.date():
+            self.tomorrow_day = now.date()
+            self.tomorrow_attempts = 0
+            self.tomorrow_last_at = None
+        if not missing or not price_id:
+            if self.tomorrow_attempts:
+                _LOGGER.info("ESS Manager (%s): tomorrow's prices there after %d reload(s) of %s",
+                             self.title, self.tomorrow_attempts, self.entry_title or self.entry_id)
+            self.tomorrow_attempts = 0
+            self.tomorrow_last_at = None
+            return
+        if now.hour < TOMORROW_FROM_HOUR or self.since is not None:
+            return
+        if self._running or self.hass.state is not CoreState.running or now < started_at + STARTUP_WAIT:
+            return
+        if self.tomorrow_last_at is not None and now < self.tomorrow_last_at + TOMORROW_EVERY:
+            return
+        entry = self._reloadable(price_id)
+        if entry is None:
+            return
+        self.tomorrow_attempts += 1
+        self.tomorrow_last_at = now
+        self._running = True
+        _LOGGER.warning(
+            "ESS Manager (%s): %s has no prices for tomorrow yet at %s - reloading %s (%s), attempt %d",
+            self.title, price_id, now.strftime("%H:%M"), entry.title, entry.domain, self.tomorrow_attempts)
+        (create_task or self.hass.async_create_task)(self._async_reload(entry.entry_id))
+
+    def _reloadable(self, price_id: str) -> Any:
+        """The config entry to reload, or None (no integration, disabled, busy)."""
+        entry = self._owner(price_id)
+        if entry is None:
+            if self._no_entry_logged != price_id:
+                self._no_entry_logged = price_id
+                _LOGGER.warning(
+                    "ESS Manager (%s): %s has no prices, but it doesn't belong to an integration "
+                    "ESS Manager can reload - check it yourself", self.title, price_id)
+            self.last_result = "no_integration"
+            return None
+        self.entry_id = entry.entry_id
+        self.entry_title = entry.title
+        if entry.disabled_by is not None:
+            self.last_result = "disabled"
+            return None
+        if entry.state in _BUSY_STATES:
+            self.last_result = "busy"
+            return None
+        return entry
 
     async def _async_reload(self, entry_id: str) -> None:
         try:
@@ -140,4 +193,6 @@ class PriceReloader:
             "last_result": self.last_result,
             "entry_id": self.entry_id,
             "entry_title": self.entry_title,
+            "tomorrow_attempts": self.tomorrow_attempts,
+            "tomorrow_last_at": self.tomorrow_last_at.isoformat(timespec="seconds") if self.tomorrow_last_at else None,
         }
