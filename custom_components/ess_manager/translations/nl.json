@@ -611,7 +611,7 @@
     },
     "ev_session_remove": {
       "name": "Laadsessie verwijderen",
-      "description": "Een handmatige sessie verwijderen, of een voorspelde sessie terugzetten naar het gemiddelde.",
+      "description": "Een handmatige sessie verwijderen, of een aangepaste voorspelde sessie terugzetten naar de voorspelling.",
       "fields": {
         "entity_id": {
           "name": "Statussensor",

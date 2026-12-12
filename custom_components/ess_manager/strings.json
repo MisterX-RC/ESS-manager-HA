@@ -611,7 +611,7 @@
     },
     "ev_session_remove": {
       "name": "Remove charging session",
-      "description": "Delete a manual session, or put a predicted session back to its average.",
+      "description": "Delete a manual session, or put an edited predicted session back to its prediction.",
       "fields": {
         "entity_id": {
           "name": "Status sensor",

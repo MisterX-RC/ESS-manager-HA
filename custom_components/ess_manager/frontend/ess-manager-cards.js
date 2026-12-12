@@ -98,7 +98,7 @@ const I18N = {
     ev_waits: "waits for the plugged-in car - counts once it's done", ev_waits_until: (t) => `waits for the plugged-in car - counts from ${t}`,
     ev_corr: "State-of-charge correction", ev_corr_n: (n) => `${n} charge${n === 1 ? "" : "s"}`, ev_corr_wait: (n, m) => `${n} of ${m} charges measured`,
     ev_corr_tip: "What really went into the car against what its state of charge and charge efficiency said, on charges it finished while plugged in - the state-of-charge sums are multiplied by this, on top of the charge efficiency",
-    ev_add: "Add manual session", ev_label_history: "average", ev_label_edited: "edited", ev_label_manual: "manual", ev_label_done: "completed",
+    ev_add: "Add manual session", ev_label_history: "predicted", ev_label_edited: "edited", ev_label_manual: "manual", ev_label_done: "completed",
     ev_mode_solar_hist: "solar surplus (history)", ev_mode_solar: "solar surplus", ev_charging_now: "charging now",
     ev_vc_waiting: "waiting for the answer on the phone \u00b7 ESS Manager leaves the charger alone", ev_vc_asap: "as fast as possible",
     ev_vc_external: "started on the charger itself \u00b7 charging now at its current, left alone",
@@ -120,7 +120,7 @@ const I18N = {
     ev_solar_hint: (lo, hi) => `Charges on what the sun has left after the house, from ${lo} up to ${hi}.`,
     ev_hist_hint: "From history this session charged on the sun - switch to a fixed current to make it independent of the sun.",
     ev_hist_mark: (p) => `dash = expected battery at start according to history (${p}%)`,
-    ev_back_average: "Back to average", ev_remove: "Delete", ev_cancel: "Cancel", ev_save: "Save",
+    ev_back_average: "Back to prediction", ev_remove: "Delete", ev_cancel: "Cancel", ev_save: "Save",
     ev_left: (k) => `${k} to go`, ev_at: "done at", ev_in_plan: (k) => `${k} in the planning`,
     // the EV card as of 2026.10.29: one session model, one panel
     // (as of 2026.11.52) EV charger control and manual charging
@@ -349,7 +349,7 @@ const I18N = {
     ev_waits: "wacht op de aangesloten auto - telt mee als die klaar is", ev_waits_until: (t) => `wacht op de aangesloten auto - telt mee vanaf ${t}`,
     ev_corr: "Laadstandcorrectie", ev_corr_n: (n) => `${n} laadbeurt${n === 1 ? "" : "en"}`, ev_corr_wait: (n, m) => `${n} van ${m} laadbeurten gemeten`,
     ev_corr_tip: "Wat er werkelijk in de auto ging tegenover wat de laadstand en het laadrendement zeiden, gemeten op laadbeurten die de auto afmaakte terwijl hij aangesloten was - de laadstandsommen worden hiermee vermenigvuldigd, bovenop het laadrendement",
-    ev_add: "Handmatige sessie toevoegen", ev_label_history: "gemiddelde", ev_label_edited: "aangepast", ev_label_manual: "handmatig", ev_label_done: "voltooid",
+    ev_add: "Handmatige sessie toevoegen", ev_label_history: "voorspeld", ev_label_edited: "aangepast", ev_label_manual: "handmatig", ev_label_done: "voltooid",
     ev_mode_solar_hist: "zon-overschot (historie)", ev_mode_solar: "zon-overschot", ev_charging_now: "laadt nu",
     ev_vc_waiting: "wacht op het antwoord op de telefoon \u00b7 ESS Manager laat de lader met rust", ev_vc_asap: "zo snel mogelijk",
     ev_vc_external: "door de lader zelf gestart \u00b7 laadt nu op zijn eigen stroom, ESS Manager laat hem met rust",
@@ -371,7 +371,7 @@ const I18N = {
     ev_solar_hint: (lo, hi) => `Laadt op wat de zon na het huis overhoudt, van ${lo} tot ${hi}.`,
     ev_hist_hint: "Volgens de historie laadde deze sessie op de zon - kies vast vermogen om hem los van de zon te maken.",
     ev_hist_mark: (p) => `streepje = verwachte stand bij start volgens historie (${p}%)`,
-    ev_back_average: "Terug naar gemiddelde", ev_remove: "Verwijderen", ev_cancel: "Annuleren", ev_save: "Opslaan",
+    ev_back_average: "Terug naar voorspelling", ev_remove: "Verwijderen", ev_cancel: "Annuleren", ev_save: "Opslaan",
     ev_left: (k) => `Nog ${k}`, ev_at: "klaar om", ev_in_plan: (k) => `${k} in de planning`,
     // (as of 2026.11.52) EV-laderbesturing en handmatig laden
     ev_ctl: "Automatisch laden", ev_ctl_tip: "Aan: de lader volgt de planning. Uit: met de knoppen met de hand sturen.",

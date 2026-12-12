@@ -12,6 +12,15 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.12] - 2026-12-12
+
+### Changed
+- **EV card: a predicted session is called "predicted".** The chip of a
+  session predicted from the plug-in log said "average" (a leftover from
+  when predictions were an average per start hour); it now says
+  "predicted", and the button that drops an edit is "Back to prediction".
+  Same for the description of the `ev_session_remove` action.
+
 ## [2026.12.11] - 2026-12-11
 
 ### Added

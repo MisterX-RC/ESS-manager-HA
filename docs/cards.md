@@ -225,7 +225,7 @@ Assistant language (Dutch or English).
 **Electric car card.** The car's charging sessions for today and the next
 four days (see [Electric car](electric-car.md#electric-car)), with the total that's in the
 planning. Each session shows its day, start and expected end, its energy,
-a chip - **average** (predicted from history), **edited** or **manual** -
+a chip - **predicted** (from the plug-in log), **edited** or **manual** -
 the car and how it charges (the power, or solar surplus); with a car with a
 battery size a bar from the start to the target SOC. A checkbox per session
 decides whether it counts in the planning (unticked it stays in the list,
@@ -242,7 +242,7 @@ the start SOC the history expects) or the energy, and **Fixed current**
 (a slider between your minimum and maximum current, with the power) or
 **Solar surplus**. Below it what that gives: when it's done, how long it
 takes and the kWh in the planning, or a warning for a solar session. **Save**
-stores it (the chip becomes "edited"), **Back to average** drops the edit
+stores it (the chip becomes "edited"), **Back to prediction** drops the edit
 of a predicted session, **Delete** removes a manual one. **Add manual
 session** opens an empty block (the next whole hour, your maximum current).
 
