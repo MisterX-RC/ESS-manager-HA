@@ -268,6 +268,12 @@ class HeatPumpRuntime:
         mins[key] = round(max(float(mins.get(key) or 0.0), float(q_min or 0.0)), 3)
         self._ess_last = now_ts
 
+    def first_ess_hour(self, since_ts: float) -> Optional[int]:
+        """The first hour since `since_ts` in which ESS Manager switched the heat
+        demand itself (floor control in full), None if there's none."""
+        hours = [int(k) for k, v in (self.thermo.get("ess") or {}).items() if v and int(k) >= since_ts - hp.HOUR]
+        return min(hours) if hours else None
+
     def ess_hours_without_min(self) -> list[int]:
         """The hours ESS Manager switched the heat demand with no minimum floor
         temperature kept for them (as of 2026.11.63: from before it was kept)."""

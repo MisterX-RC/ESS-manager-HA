@@ -534,10 +534,18 @@ must on average be clearly below 30 % - at least 2 standard errors. Needed
 and the hours have to come from at least 3 separate heating periods (runs
 more than 6 hours apart, such as different nights): a few hours of one
 night say little about other situations. A heat pump that follows closely
-reaches Full after 8 hours over 3 nights; one that wavers needs more. The
-check keeps running in Full and falls back to Return setpoint when it no
-longer holds. The diagnostics show `response.needed`, `response.periods`
-and `response.sd`; the card shows the hours and periods still to go.
+reaches Full after 8 hours over 3 nights; one that wavers needs more.
+Only hours in the Return setpoint stage count: in Full the target power
+is the plan, often below what the compressor can run at, so there's
+nothing to compare (hours while the safety net has the thermostat switch
+don't count either). Once passed, the check stays passed - also over a
+restart or update, a stage lower for a while (a missing input, the
+model not fitting, the safety net) or the hours leaving the 21 days of
+records - until floor control is set to *watch*. Problems in Full are
+caught by the floor-and-room model's check and the safety net. The
+diagnostics show `response.needed`, `response.periods`, `response.sd` and
+`response.passed` (when and how it passed); the card shows the hours and
+periods still to go.
 
  The floor-and-room model is learned and checked every
 night, also in Full; the hour-by-hour house model's self-check (Indoor tab)
@@ -671,4 +679,5 @@ wanted temperature; a change by hand counts until the next day/night switch.
 kept over such a hand-back for a moment - an input missing for a cycle (a
 Qube on modbus right after a restart), a restart or update, the thermostat
 off, cooling: only hours ESS Manager set the return setpoint in count
-anyway. Only the select set to *watch* starts the check over.
+anyway. Only the select set to *watch* starts the check over (and forgets
+that it passed).

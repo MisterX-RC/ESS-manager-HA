@@ -559,6 +559,9 @@ class FloorRuntime:
         self.ctl: dict[str, Any] = {}
         self.stage: str = MODE_WATCH
         self.setpoint_since: Optional[float] = None   # when ESS Manager started setting the return setpoint
+        # (as of 2026.12.13) the response check passed: kept until floor control
+        # is set to watch - in full the check has nothing to measure
+        self.response_passed: Optional[dict[str, Any]] = None
         self.baseline_sp: Optional[float] = None      # the return setpoint before it took over
         self.last_sp: Optional[float] = None
         self.last_sp_ts: float = 0.0
@@ -581,7 +584,8 @@ class FloorRuntime:
 
     def as_store(self) -> dict[str, Any]:
         return {"records": self.records, "model": self.model, "ctl": self.ctl, "stage": self.stage,
-                "setpoint_since": self.setpoint_since, "baseline_sp": self.baseline_sp,
+                "setpoint_since": self.setpoint_since, "response_passed": self.response_passed,
+                "baseline_sp": self.baseline_sp,
                 "rc": self.rc, "rc_state": self.rc_state, "rc_ts": self.rc_ts, "rc_offset": self.rc_offset,
                 "rc_day": self.rc_day, "ret_margin": self.ret_margin, "runs": self.runs,
                 "fallback_until": self.fallback_until, "transition": self.transition,
@@ -595,6 +599,7 @@ class FloorRuntime:
         self.ctl = dict(data.get("ctl") or {})
         self.stage = data.get("stage") if data.get("stage") in MODES else MODE_WATCH
         self.setpoint_since = data.get("setpoint_since")
+        self.response_passed = dict(data["response_passed"]) if data.get("response_passed") else None
         self.baseline_sp = data.get("baseline_sp")
         self.rc = dict(data.get("rc") or {})
         self.rc_state = data.get("rc_state") or None

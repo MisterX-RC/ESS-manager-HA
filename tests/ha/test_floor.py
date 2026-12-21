@@ -573,3 +573,93 @@ async def test_floor_day_error_leaves_out_hot_water_and_its_catching_up(hass, fr
         freezer.tick(timedelta(minutes=1))
         await co.async_refresh()
     assert co.floor.rc_day.get("s", 0.0) >= 8 * 60 and co.floor.rc_day.get("hw_end") is None
+
+
+def _full_like_records(start_ts: int, nights: int = 10, per_night: int = 3) -> list[dict]:
+    """Running hours as full records them before 2026.12.13: the target power is
+    the plan (below the compressor's minimum), so the heat pump looks 35 % off."""
+    recs = []
+    for n in range(nights):
+        for i in range(per_night):
+            h = start_ts + n * 86400 + i * 3600
+            recs.append({"h": h, "run_s": 3000, "th_kwh": 4.2, "t_sup": 32.0, "t_ret": 28.0, "p_th": 4.2,
+                         "t_room": 20.9, "room": 20.9, "sp": 27.0, "p_target": 3.1, "plan_kwh": 3.1})
+    return recs
+
+
+async def test_floor_response_passed_is_kept_in_full(hass, freezer):
+    """2026.12.13: in full the response check recomputed over the records failed
+    (target = the plan, below the compressor's minimum) once the last return
+    setpoint stage hours left the 21 days - floor control fell back to the
+    thermostat. Once passed it's kept until the select is set to watch; full
+    hours from before it was kept count as passed; full hours get no target."""
+    co, _ = await _floor_a(hass, freezer)
+    now_ts = dt_util.now().timestamp()
+    since = int(now_ts // 3600) * 3600 - 12 * 86400
+    co.floor.setpoint_since = since
+    co.floor.records = _full_like_records(since + 3600)
+    assert floor_control_check(co)["ok"] is False
+
+    # no full hours and nothing kept: the check decides, as before
+    await co.async_refresh()
+    fl = co.data["heat_pump"]["floor"]
+    assert fl["stage"] == "setpoint" and fl["waiting"] == ["response"] and fl["response"]["passed"] is None
+
+    # full hours since the check started (switched by ESS Manager): passed, kept
+    co.hp.thermo["ess"] = {str(since + 2 * 86400): 3600}
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    fl = co.data["heat_pump"]["floor"]
+    assert fl["stage"] == "full" and fl["response"]["passed"]["source"] == "full_hours"
+    assert fl["response"]["ok"] is False                    # the recomputed check still fails - no longer decides
+
+    # kept over a restart, also with the full hours gone
+    stored = co.floor.as_store()
+    co.floor.restore(stored)
+    co.hp.thermo["ess"] = {}
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert co.data["heat_pump"]["floor"]["stage"] == "full"
+
+    # an hour in full is recorded without a target: it doesn't count for the check
+    n = len(co.floor.records)
+    for _ in range(61):
+        freezer.tick(timedelta(minutes=1))
+        await co.async_refresh()
+    new = co.floor.records[n:]
+    assert new and all("p_target" not in r for r in new)
+
+    # set to watch: forgotten, the check starts over
+    co.floor_mode = "watch"
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert co.floor.response_passed is None and co.floor.setpoint_since is None
+    co.floor_mode = "full"
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert co.data["heat_pump"]["floor"]["stage"] == "setpoint"
+
+
+def floor_control_check(co):
+    from custom_components.ess_manager import floor_control
+    return floor_control.response_check(co.floor.records, co.floor.setpoint_since)
+
+
+async def test_floor_response_passed_by_the_check_itself(hass, freezer):
+    """2026.12.13: a check that passes in the return setpoint stage is kept as
+    passed - later failing records don't take full away again."""
+    co, _ = await _floor_a(hass, freezer)
+    now_ts = dt_util.now().timestamp()
+    since = int(now_ts // 3600) * 3600 - 12 * 86400
+    co.floor.setpoint_since = since
+    good = _full_like_records(since + 3600)
+    for r in good:
+        r["p_target"] = 4.1
+    co.floor.records = good
+    await co.async_refresh()
+    fl = co.data["heat_pump"]["floor"]
+    assert fl["stage"] == "full" and fl["response"]["passed"]["source"] == "check"
+    co.floor.records = _full_like_records(since + 3600)
+    freezer.tick(timedelta(minutes=1))
+    await co.async_refresh()
+    assert co.data["heat_pump"]["floor"]["stage"] == "full"

@@ -2403,6 +2403,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.floor.stage != fc.MODE_WATCH:
                 await self.async_floor_release(conf)
             self.floor.setpoint_since = None
+            self.floor.response_passed = None
             return None
         now_ts = now.timestamp()
         if self.floor_cooling(conf):
@@ -2450,6 +2451,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.floor_mode not in (fc.MODE_SETPOINT, fc.MODE_FULL):
             # watch chosen: the response check starts over once it's set higher again
             floor.setpoint_since = None
+            floor.response_passed = None
         floor.refit(now_ts)
         # (as of 2026.11.61) the floor's emission when it fits and the floor
         # sensor has a value, else the room's
@@ -2519,11 +2521,27 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # the model may steer once it fits the house (it replaces the old self-check)
         house_ok = rc_p is not None and plan_kw is not None
         response = fc.response_check(floor.records, floor.setpoint_since)
+        # (as of 2026.12.13) once passed the response check stays passed until
+        # floor control is set to watch: in full the target power is the plan,
+        # often below what the compressor can run at, so full hours don't
+        # count (they aren't recorded with a target) and the check has nothing
+        # left to measure - recomputed, it lost full when the last return
+        # setpoint stage hours left the 21 days of records.  Full hours since
+        # the check started (from before this was kept) count as passed.
+        if floor.setpoint_since is not None and floor.response_passed is None:
+            if response["ok"]:
+                floor.response_passed = {"at": now_ts, "err": response["err"], "source": "check"}
+            else:
+                first = self.hp.first_ess_hour(floor.setpoint_since)
+                if first is not None:
+                    floor.response_passed = {"at": first, "err": None, "source": "full_hours"}
+        response = {**response, "passed": floor.response_passed}
+        response_ok = response["ok"] or floor.response_passed is not None
         inputs_ok = (
             all(readings[k] is not None for k in ("pump", "t_sup", "t_ret", "t_room", "p_th", "sp"))
             and demand_on is not None and helper_on is not None and (plan_kw is not None or not house_ok)
         )
-        stage, waiting = fc.effective_stage(self.floor_mode, bool(model.get("ok")), response["ok"], house_ok, inputs_ok)
+        stage, waiting = fc.effective_stage(self.floor_mode, bool(model.get("ok")), response_ok, house_ok, inputs_ok)
         # the safety net (as of 2026.11.70): the room far off the wanted for hours
         # while the plan steers - back to the thermostat for the rest of the day
         if floor.fallback_until is not None and now_ts >= floor.fallback_until:
@@ -2670,7 +2688,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.info("ESS Manager (%s): floor control - heat demand %s (%s)", self.entry.title,
                          "on" if step["on"] else "off", step["reason"])
 
-        p_rec = p_sp if stage in (fc.MODE_SETPOINT, fc.MODE_FULL) and readings["pump"] is not None else None
+        # (as of 2026.12.13) the target power recorded for the response check only
+        # in the return setpoint stage proper - not in full, not while the safety
+        # net has the thermostat switch
+        p_rec = p_sp if (stage == fc.MODE_SETPOINT and "comfort" not in waiting
+                         and readings["pump"] is not None) else None
         floor.sample(now_ts, readings, p_rec, plan_kw)
 
         # for the card: the next 12 hours as planned, the last 24 as measured

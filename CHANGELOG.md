@@ -12,6 +12,23 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.13] - 2026-12-21
+
+### Fixed
+- **Floor control no longer drops out of Full by itself after three weeks.**
+  The response check (how well the heat pump followed the target power in
+  the return setpoint stage) was recomputed every hour over the last 21
+  days of records, Full hours included. In Full the target power is the
+  plan, often below what the compressor can run at, so every Full hour
+  looked about 35 % off; once the last return setpoint stage hours left the
+  21 days the check failed and the thermostat switched the heat pump again
+  (long runs until its own off point). Now only return setpoint stage hours
+  count (not while the safety net has the thermostat switch), and once
+  passed the check stays passed until floor control is set to *watch* -
+  over restarts, updates and a lower stage for a while. Installations
+  already in Full count as passed from their Full hours. Diagnostics:
+  `response.passed`.
+
 ## [2026.12.12] - 2026-12-12
 
 ### Changed
