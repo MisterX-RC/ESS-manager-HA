@@ -12,6 +12,35 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.14] - 2026-12-24
+
+### Added
+- **Emergency reserve** (number, in hours, default **12**, 0 = off): the
+  battery keeps enough for the house's base load during that many hours of
+  power cut - also in solar surplus, where the minimum SOC can be close to 0.
+  It only counts where the battery would really run out: per forecast hour
+  the floor is the lowest of base load x hours and what the house still takes
+  out of the battery over those hours (usage minus solar). With the sun about
+  to take over it's small, on a winter night it's the full amount. The low
+  charge plan buys up to it before the battery gets there, and spike, normal
+  and negative price sales - and a car charging from the house battery - stop
+  at it (the Safety buffer doesn't come on top for a sale). Found below it - switched on, after a power cut - the battery
+  holds its level with the house from the grid (when that's on) and refills
+  in the cheapest quarters of the next 12 hours.
+- **Base load** (sensor, kW): what the house always uses, from the same
+  statistics as the usage forecast (so without a heat pump or car with its own
+  meter): the lowest three hours in a row per day, the median over 14 days.
+  The reserve counts with the *normal* level, the lowest 14 days of the weeks
+  behind it, so a heater that runs day and night for a while doesn't raise it.
+  Attributes: that level, what runs on top of it now, the reserve in kWh and
+  how many hours the battery lasts at base load. Until 3 days are measured,
+  or without usage statistics, there's no reserve.
+- **Battery card**: the reserve as an orange band with a dashed edge, over
+  the days it changes with the sun; tap the chart for the % and kWh.
+
+### Changed
+- The "battery below its minimum" notice also looks at the reserve.
+
 ## [2026.12.13] - 2026-12-21
 
 ### Fixed

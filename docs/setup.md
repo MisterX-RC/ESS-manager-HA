@@ -188,6 +188,7 @@ Manager device in Settings -> Devices & Services -> Entities:
 |---|---|
 | Minimum SOC (solar deficit) | Battery %, below which the low charge plan triggers while there's a solar deficit - see "Two minimum SOCs" above |
 | Minimum SOC (solar surplus) | The same while there's a solar surplus; can be set close to 0. Starts at the deficit value |
+| Emergency reserve | Hours (default 12, 0 = off) the house's base load must be able to run on the battery in a power cut - see [Emergency reserve](battery-planning.md#emergency-reserve) |
 | Maximum SOC | Battery %, above which the high discharge plan triggers (can be set above 100% to allow deliberate solar overshoot before discharging - the original hand-written version hardcoded this to 110% of a 30 kWh battery). Once triggered, a sale brings the forecast peak down to 100%, not just under this value, so e.g. 110% means sales of at least 10% of capacity; set below 100%, this value itself is the target |
 | Battery capacity | kWh, used to convert the SOC % settings above into kWh thresholds |
 | Charge speed / Discharge speed | Normal charge/discharge rate (kW) as a grid setpoint: how much is taken from / sent to the grid during a charge / sale - the house is covered out of it, the battery gets the rest up to its max speed (see Direct control) |

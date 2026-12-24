@@ -69,6 +69,9 @@ expected:
 - the solar forecast (yellow) and the usage forecast (grey line);
 - the band between your minimum and maximum SOC (the minimum that applies
   now - solar deficit or surplus - see "Two minimum SOCs" above);
+- the [emergency reserve](battery-planning.md#emergency-reserve): an orange
+  band with a dashed edge, the level the battery keeps for a power cut hour
+  by hour (none when it's off or the sun takes over);
 - the stretch from now to the **planning horizon** (the Planning horizon
   number - what the plans cover) a little brighter, everything after it
   dimmed.
@@ -83,7 +86,7 @@ lighter): the solar and usage in kWh (today: measured + expected) and, as
 a slim vertical bar beside them, the lowest - highest battery level that
 day on a 0 - 100 % scale (hover a tile for the numbers). Tap the chart
 (or hover with a mouse) for the values at that hour: battery level, without
-plans, solar, usage and the price; tap the same spot again to close.
+plans, the emergency reserve, solar, usage and the price; tap the same spot again to close.
 
 | Option | Default | What it does |
 |---|---|---|

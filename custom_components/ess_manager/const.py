@@ -396,6 +396,9 @@ NUM_NEGATIVE_PRICE_THRESHOLD = "negative_price_threshold"
 NUM_SPIKE_MARGIN = "spike_margin"
 # (as of 2026.12.1) how far a spike sale may take the battery down
 NUM_SPIKE_MIN_SOC_PERCENT = "spike_min_soc_percent"
+# (as of 2026.12.14) hours of base load the battery keeps for a power cut - reserve.py
+NUM_RESERVE_HOURS = "reserve_hours"
+DEFAULT_RESERVE_HOURS = 12
 NUM_MINIMUM_CHARGE_TARGET_KWH = "minimum_charge_target_kwh"
 NUM_MINIMUM_CHARGE_MINUTES = "minimum_charge_minutes"
 NUM_SAFETY_BUFFER_PERCENT = "safety_buffer_percent"
@@ -443,6 +446,17 @@ NUMBER_DEFINITIONS = [
         1,
         "%",
         lambda data: None,
+    ),
+    (
+        # 0 = off
+        NUM_RESERVE_HOURS,
+        "Emergency reserve",
+        "mdi:shield-home-outline",
+        0,
+        48,
+        1,
+        "h",
+        lambda data: DEFAULT_RESERVE_HOURS,
     ),
     (
         NUM_MAX_SOC_PERCENT,

@@ -29,6 +29,8 @@ class AccuracyRuntime:
         self.tried_at: float = 0.0
         self.auto_effective: Optional[float] = None
         self.auto_day: Optional[str] = None
+        # the house's base load (as of 2026.12.14, reserve.py), worked out with the check
+        self.base_load: Optional[dict[str, Any]] = None
 
     # -- store ---------------------------------------------------------------
     def as_store(self) -> dict[str, Any]:
@@ -40,6 +42,7 @@ class AccuracyRuntime:
             "refreshed_day": self.refreshed_day,
             "auto_effective": self.auto_effective,
             "auto_day": self.auto_day,
+            "base_load": self.base_load,
         }
 
     def restore(self, data: Optional[dict[str, Any]]) -> None:
@@ -52,6 +55,11 @@ class AccuracyRuntime:
         self.refreshed_day = data.get("refreshed_day")
         self.auto_effective = data.get("auto_effective")
         self.auto_day = data.get("auto_day")
+        self.base_load = data.get("base_load")
+        if "base_load" not in data:
+            # stored by a version from before 2026.12.14: check again now
+            # instead of tomorrow, so the reserve has its base load
+            self.refreshed_day = None
 
     # -- what the usage forecast uses -------------------------------------------
     def week_weights(self, lookback_weeks: int) -> Optional[list[float]]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.util import dt as dt_util
 from homeassistant.config_entries import ConfigEntry
@@ -64,6 +64,8 @@ STATUS_ATTRIBUTES = [
     "negative_price_plan",
     "spike_plan",
     "low_charge_plan",
+    # the emergency reserve per forecast hour (as of 2026.12.14) - reserve.py
+    "reserve",
     # the reference price of the last week (as of 2026.11.50) - price_reference.py
     "price_reference",
     "high_discharge_plan",
@@ -188,6 +190,7 @@ async def async_setup_entry(
         EssManagerBatteryActionSensor(coordinator, entry, device_info),
         EssManagerHeatPumpSensor(coordinator, entry, device_info),
         EssManagerBufferAdviceSensor(coordinator, entry, device_info),
+        EssManagerBaseLoadSensor(coordinator, entry, device_info),
         EssManagerFloorStageSensor(coordinator, entry, device_info),
         EssManagerSavingsSensor(coordinator, entry, device_info),
     ]
@@ -600,6 +603,48 @@ class EssManagerBufferAdviceSensor(CoordinatorEntity[EssManagerCoordinator], Sen
             "days_needed": b.get("min_days"),
             "number_covered_pct": b.get("coverage_manual"),
             "advice_covered_pct": b.get("coverage_advice"),
+        }
+
+
+class EssManagerBaseLoadSensor(CoordinatorEntity[EssManagerCoordinator], SensorEntity):
+    """Base load (as of 2026.12.14) - what the house always uses, from the
+    same statistics as the usage forecast, over the last 14 days (see
+    reserve.py). Attributes: the normal level (what the emergency reserve
+    counts with), what runs on top of it now, and the reserve."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Base load"
+    _attr_icon = "mdi:home-lightning-bolt-outline"
+    _attr_native_unit_of_measurement = "kW"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: EssManagerCoordinator, entry: ConfigEntry, device_info: DeviceInfo) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_base_load"
+        self._attr_device_info = device_info
+
+    def _reserve(self) -> dict[str, Any]:
+        return (self.coordinator.data or {}).get("reserve") or {}
+
+    @property
+    def native_value(self) -> float | None:
+        return self._reserve().get("base_load_now_kw")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        r = self._reserve()
+        now_kw, normal = r.get("base_load_now_kw"), r.get("base_load_kw")
+        return {
+            "normal_kw": normal,
+            "extra_kw": round(now_kw - normal, 3) if now_kw is not None and normal is not None else None,
+            "days_measured": r.get("base_load_days"),
+            "hours_left": r.get("hours_left"),
+            "reserve_hours": r.get("hours"),
+            "reserve_kwh": r.get("reserve_kwh"),
+            "reserve_now_kwh": r.get("now_kwh"),
+            "refill_until": r.get("refill_until"),
         }
 
 

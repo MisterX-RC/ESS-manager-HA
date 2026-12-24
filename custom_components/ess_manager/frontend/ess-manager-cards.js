@@ -47,6 +47,7 @@ const I18N = {
     offgrid_empty: (w) => `without grid: empty ${w}`, offgrid_full: (w) => `without grid: full ${w}`,
     offgrid_days: "without grid: 5+ days", measured: "measured", expected: "expected",
     soc: "SOC", without_plans: "Without plans", solar: "Solar", usage: "Usage", price: "Price",
+    reserve_label: (h) => `reserve ${h} h`, tip_reserve: "Emergency reserve",
     min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
     // plans (battery + price card)
     plan_sell: "Sell", plan_buy: "Buy", plan_spike: "Spike", plan_negative: "Negative price", charge_only: "Charge only",
@@ -302,6 +303,7 @@ const I18N = {
     offgrid_empty: (w) => `zonder stroomnet leeg ${w}`, offgrid_full: (w) => `zonder stroomnet vol ${w}`,
     offgrid_days: "zonder stroomnet 5+ dagen", measured: "gemeten", expected: "verwacht",
     soc: "SOC", without_plans: "Zonder plannen", solar: "Zon", usage: "Verbruik", price: "Prijs",
+    reserve_label: (h) => `reserve ${h} u`, tip_reserve: "Noodreserve",
     min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
     plan_sell: "Verkoop", plan_buy: "Laden", plan_spike: "Piek", plan_negative: "Negatieve prijs", charge_only: "Alleen laden",
     no_sale_below_floor: (d) => `geen verkoop: onder ondergrens ${d}`, no_sale_too_small: "geen verkoop: minder dan 1 kWh",
@@ -1039,6 +1041,9 @@ const BATTERY_SCHEMA = (t) => [
   },
 ];
 
+// the emergency reserve in the battery chart (as of 2026.12.14)
+const RESERVE_COLOR = "#ff8a65";
+
 class EssManagerBatteryCard extends EssChartCard {
   static get info() {
     return {
@@ -1166,7 +1171,20 @@ class EssManagerBatteryCard extends EssChartCard {
       }
     }
 
+    // The emergency reserve (as of 2026.12.14): the level the battery keeps
+    // for a power cut, per forecast hour - only where it asks for something.
+    const res = attrs.reserve || {};
+    const reserve = [];
+    if (cap > 0 && num(res.reserve_kwh) > 0) {
+      if (num(res.now_kwh) !== null) reserve.push([now, pct(Number(res.now_kwh))]);
+      (res.floor_120h || []).forEach((v, i) => {
+        const t = baseHour + (i + 1) * HOUR_MS;
+        if (num(v) !== null && t > now && t <= T1) reserve.push([t, pct(Number(v))]);
+      });
+    }
+
     return {
+      reserve, reserveHours: num(res.hours),
       now, cap, days, starts, T0, T1, baseHour, socNow, eNow, future, raw, hist, action, flows, outlook,
       low: cap > 0 ? pct(num(attrs.low_threshold_kwh) || 0) : null,
       high: cap > 0 ? pct(num(attrs.high_threshold_kwh) || 0) : null,
@@ -1231,6 +1249,14 @@ class EssManagerBatteryCard extends EssChartCard {
     const xB = clamp(x(m.horizon), 0, W);
     if (xB > xA) svg += `<rect x="${r1(xA)}" y="${top}" width="${r1(xB - xA)}" height="${H}" style="fill:var(--primary-text-color, #e8e8e8)" fill-opacity="0.06"/>`;
     for (const s of m.starts.slice(1, -1)) svg += `<line x1="${r1(x(s))}" y1="${top}" x2="${r1(x(s))}" y2="${bottom}" stroke="rgba(127,127,127,.25)"/>`;
+    // the emergency reserve: a band from empty up to what's kept, with its edge
+    if (m.reserve.length > 1 && m.reserve.some(([, v]) => v > 0.5)) {
+      const line = pts(m.reserve, (v) => ys(clamp(v, 0, 100)));
+      const x0 = r1(x(m.reserve[0][0]));
+      const x1 = r1(x(m.reserve[m.reserve.length - 1][0]));
+      svg += `<path class="reserve" d="M${x0} ${bottom} L${line.join(" L")} L${x1} ${bottom} Z" fill="${RESERVE_COLOR}" fill-opacity="0.16"/>`;
+      svg += `<path d="M${line.join(" L")}" fill="none" stroke="${RESERVE_COLOR}" stroke-opacity="0.85" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+    }
     // solar (hourly values drawn at the middle of their hour), usage
     const mid = (list) => list.filter(([t]) => t + HOUR_MS > m.T0 && t < m.T1).map(([t, v]) => [t + HOUR_MS / 2, v]);
     const solar = mid(m.flows.solar);
@@ -1292,6 +1318,15 @@ class EssManagerBatteryCard extends EssChartCard {
     }
     for (const r of runs) {
       svg += `<path d="M${pts(r.points, (v) => ys(clamp(v, -5, 105))).join(" L")}" fill="none" stroke="${colors[r.kind]}" stroke-width="${r.kind === "normal" ? 2.2 : 3.2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    // the reserve's label, under its edge: the last spot before the horizon where the band is highest
+    if (m.reserve.length > 1) {
+      const text = this._t("reserve_label")(f.num(m.reserveHours, 0));
+      const tw = text.length * 5.6 + 8;
+      const best = m.reserve.filter(([t]) => x(t) + tw < Math.min(x(m.horizon), W)).reduce((a, b) => (a && a[1] > b[1] ? a : b), null);
+      if (best && (best[1] / 100) * H >= 13) {
+        svg += `<text x="${r1(x(best[0]) + 4)}" y="${r1(ys(best[1]) + 11)}" style="fill:${RESERVE_COLOR}">${esc(text)}</text>`;
+      }
     }
     // the past slightly dimmed, past the planning horizon more
     const bg = "var(--ha-card-background, var(--card-background-color, #1c1c1c))";
@@ -1517,6 +1552,8 @@ class EssManagerBatteryCard extends EssChartCard {
     let html = `<div class="row"><b style="flex-grow:1">${esc(f.dayLabel(t))} \u00b7 ${esc(f.time(t))}</b><span class="dim" style="font-size:10px">${esc(this._t(past ? "measured" : "expected"))}</span></div>`;
     if (soc !== null) html += row(`<span class="dot" style="background:${opt.soc_color}"></span>`, this._t("soc"), `${f.num(soc, 0)} %`);
     if (opt.show_raw !== false && free !== null) html += row(`<span class="dot" style="background:transparent;border:2px dotted ${opt.soc_color};width:4px;height:4px"></span>`, this._t("without_plans"), `${f.num(free, 0)} %`);
+    const kept = past || !m.reserve.length ? null : this._interp(m.reserve, t);
+    if (kept !== null && kept > 0.5) html += row(`<span class="dot" style="background:${RESERVE_COLOR}"></span>`, this._t("tip_reserve"), `${f.num(kept, 0)} % \u00b7 ${f.num((kept / 100) * m.cap, 1)} kWh`);
     if (opt.show_solar !== false && sol !== null) html += row(`<span class="dot" style="background:${opt.solar_color}"></span>`, this._t("solar"), kwh(sol));
     if (opt.show_usage !== false && use !== null) html += row(`<span class="dot" style="background:${opt.usage_color}"></span>`, this._t("usage"), kwh(use));
     const plabel = pview ? `${this._t("price")} \u00b7 ${this._t(pview === "sell" ? "excl_tax" : "incl_tax")}` : this._t("price");

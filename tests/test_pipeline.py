@@ -7806,6 +7806,79 @@ check("override: without an end time all hours", heat_override.apply([21.0] * 3,
 check("override: due at the end time / the warm-up start", heat_override.due(_ov, 3600 * 10) == "until"
       and heat_override.due(dict(_ov, warm_from=7200.0), 7200) == "warm_up" and heat_override.due(_ov, 0) is None)
 
+# ---------------------------------------------------------------------------
+# The emergency reserve (as of 2026.12.14) - reserve.py
+# ---------------------------------------------------------------------------
+reserve = _load("reserve")
+_rs_day = [1.2] * 6 + [0.5, 0.4, 0.3, 0.8] + [1.0] * 14
+check("base load: a day's lowest three hours in a row", abs(reserve.day_low(_rs_day) - 0.4) < 1e-9)
+check("base load: too few measured hours - no value", reserve.day_low([0.4] * 19 + [None] * 5) is None)
+check("base load: a gap in the statistics (0 kWh) isn't a house", reserve.day_low([0.0] * 5 + [0.5] * 19) is None)
+
+
+def _rs_base(levels):
+    series, days = {}, []
+    for d, lvl in enumerate(levels):
+        hours = [(d * 24 + h) * 3600 for h in range(24)]
+        days.append((str(d), hours))
+        for h, e in enumerate(hours):
+            series[e] = None if lvl is None else lvl + (0.7 if h >= 8 else 0.0)
+    return reserve.base_load(series, days)
+
+
+check("base load: under three measured days nothing", _rs_base([None] * 10 + [0.5] * 2) is None)
+check("base load: three days are enough", _rs_base([None] * 10 + [0.5] * 3) == {"now_kw": 0.5, "normal_kw": 0.5, "days": 3})
+check("base load: one odd day hardly counts", _rs_base([0.5] * 20 + [0.05] + [0.5] * 20)["normal_kw"] == 0.5)
+_rs_b = _rs_base([0.5] * 40 + [1.7] * 14)
+check("base load: a heater running for two weeks - higher now, the normal level stays", _rs_b["now_kw"] == 1.7 and _rs_b["normal_kw"] == 0.5)
+
+_rs_full, _rs_now, _rs_f = reserve.floors([-1.0] * 48, 0, 0.5, 12, 30.0)
+check("reserve: 12 h x 0.5 kW = 6 kWh while the house uses more than that", (_rs_full, _rs_now, _rs_f[0], _rs_f[30]) == (6.0, 6.0, 6.0, 6.0))
+check("reserve: 0 hours = off", reserve.floors([-1.0] * 48, 0, 0.5, 0, 30.0) == (0.0, 0.0, [0.0] * 48))
+check("reserve: no base load yet = off", reserve.floors([-1.0] * 48, 0, None, 12, 30.0)[2] == [0.0] * 48)
+check("reserve: at most 80 % of a small battery", reserve.floors([-1.0] * 48, 0, 0.5, 24, 5.0)[0] == 4.0)
+_rs_full, _rs_now, _rs_f = reserve.floors([-0.5] * 3 + [2.0] * 6 + [-0.5] * 39, 30, 0.5, 12, 30.0)
+check("reserve: the sun takes over in 2.5 hours - only what's used until then", _rs_now == 1.25 and _rs_f[0] == 1.0 and _rs_f[2] == 0.0)
+check("reserve: the night after the sun counts again", _rs_f[8] == 6.0)
+_rs_net = [-0.5] * 6 + [0.4] * 3 + [-1.0] * 39
+check("reserve: a little sun in between doesn't fill it up", reserve.floors(_rs_net, 0, 0.5, 12, 30.0)[1] == 4.8)
+
+_rs_t = datetime(2026, 12, 1, 17, 20, tzinfo=_rp_tz.utc)
+check("reserve: at or above it nothing to refill", reserve.catch_up(6.0, 6.0, None, _rs_t) is None)
+_rs_c = reserve.catch_up(2.4, 6.0, None, _rs_t)
+check("reserve: below it - 12 hours to refill, from the level it's at", _rs_c == {"until": (_rs_t + timedelta(hours=12)).timestamp(), "level": 2.4})
+check("reserve: the 12 hours don't move along", reserve.catch_up(3.5, 6.0, _rs_c, _rs_t + timedelta(hours=5)) == _rs_c)
+check("reserve: done once it's back", reserve.catch_up(6.0, 6.0, _rs_c, _rs_t + timedelta(hours=8)) is None)
+_rs_e = reserve.eased([6.0] * 24, 3.5, _rs_c, _rs_t, True)
+check("reserve: while refilling the level it started at, not the one now", _rs_e[:11] == [2.4] * 11 and _rs_e[13:] == [6.0] * 11)
+check("reserve: can't hold with the house from the grid off", reserve.eased([6.0] * 24, 3.5, _rs_c, _rs_t, False)[0] == 0.0)
+check("reserve: after the 12 hours in full", reserve.eased([6.0] * 24, 3.5, _rs_c, _rs_t + timedelta(hours=12), True) == [6.0] * 24)
+
+# the charge plan: dips to 3 kWh, above the hard floor of 1.5 - with a reserve of 6 a must
+_rs_fc = [12.0 - 0.5 * h for h in range(18)] + [3.0] * 30
+_rs_kw = dict(now=datetime(2026, 12, 1, 0, 0), charge_speed_kw=7.0, low_threshold_kwh=3.0, minimum_charge_target_kwh=1.0,
+              upper_limit_kwh=30.0, usage=[0.5] * 121, all_price=[0.30] * 20 + [0.10] * 8 + [0.30] * 164,
+              planning_horizon_hours=47, battery_now_kwh=12.0, high_threshold_kwh=30.0, floor_kwh=1.5)
+_rs_p0 = plans.compute_low_charge_plan(None, 0, _rs_fc, **_rs_kw)
+# (the coordinator raises the threshold along with a reserve above it)
+_rs_p1 = plans.compute_low_charge_plan(None, 0, _rs_fc, floor_by_hour=[6.0] * 48, **dict(_rs_kw, low_threshold_kwh=6.0))
+check("reserve: without it nothing to charge", not _rs_p0.get("active"))
+check("reserve: charged up to it, before the forecast gets below it, in the cheap quarters",
+      _rs_p1.get("active") and _rs_p1["hard_deficit_kwh"] == 3.0 and _rs_p1["start_unit"] >= 20 and _rs_p1["end_unit"] <= 28)
+check("reserve: a floor of 0 per hour changes nothing", plans.compute_low_charge_plan(None, 0, _rs_fc, floor_by_hour=[0.0] * 48, **_rs_kw) == _rs_p0)
+
+# a sale leaves the reserve in the battery
+_rs_sf = [20.0 - h for h in range(13)] + [8.0] * 7 + [16.0, 24.0, 32.0, 36.0] + [34.0] * 24
+_rs_hd = dict(now=datetime(2026, 12, 1, 0, 0), discharge_speed_kw=7.0, high_threshold_kwh=30.0, low_threshold_kwh=1.5,
+              usage=[0.5] * 121, all_price=[0.4] * 12 + [0.2] * 180, planning_horizon_hours=40, battery_now_kwh=20.0,
+              safety_buffer_kwh=1.5)
+_rs_s0 = plans.compute_high_discharge_plan(None, 0, _rs_sf, **_rs_hd)
+_rs_s1 = plans.compute_high_discharge_plan(None, 0, _rs_sf, floor_by_hour=[6.0] * 48, **_rs_hd)
+check("reserve: a sale stops at the reserve instead of minimum + buffer",
+      _rs_s0["block_kwh"] == 5.0 and _rs_s1["block_kwh"] == 2.0)
+check("reserve: lower than minimum + buffer it changes nothing for a sale",
+      plans.compute_high_discharge_plan(None, 0, _rs_sf, floor_by_hour=[2.5] * 48, **_rs_hd) == _rs_s0)
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

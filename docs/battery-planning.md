@@ -410,6 +410,43 @@ A charge for a dip below the surplus minimum buys what's missing up to
 the surplus minimum plus the band part that fits. A charge never fills the
 battery to 100% just because it charges (that's the full charge plan's job).
 
+### Emergency reserve
+
+The number **Emergency reserve** (hours, default 12, 0 = off) keeps enough
+in the battery to run the house's base load that long in a power cut, on top
+of the two minimum SOCs: whichever is higher counts. E.g. a base load of
+0.25 kW x 12 hours = 3 kWh, 15 % of a 20 kWh battery.
+
+- **Only where the battery would run out.** Per forecast hour the reserve is
+  the lowest of base load x hours and what the house takes out of the battery
+  over those hours by the forecast (usage minus solar, without the grid and
+  without planned charges). When the sun takes over in two hours it's only
+  what's used until then; on a winter night it's the full amount. It never
+  asks for more than 80 % of the battery.
+- **Charging**: the low charge plan treats it like the hard floor above -
+  what's missing is bought before the battery gets there, in the cheapest
+  quarters, or the house comes from the grid for a while.
+- **Selling**: spike, normal and negative price sales leave the reserve in
+  the battery. For a sale the floor is the highest of minimum + Safety buffer
+  and the reserve; the buffer doesn't come on top of the reserve.
+  A car charging from the house battery leaves it too.
+- **Already below it** (just switched on, after a power cut, more used than
+  forecast): it isn't bought at any price this very quarter. The battery
+  keeps the level it has, with the house from the grid (when that's switched
+  on), and is refilled in the cheapest quarters of the next 12 hours.
+
+**Base load** (sensor, kW) is what always runs - fridge, network, standby -
+from the same hourly statistics as the usage forecast, so without a heat pump
+or car that has its own meter: per day the lowest three hours in a row, the
+median over the last 14 days. Its attribute `normal_kw` is what the reserve
+counts with: the lowest 14 days of the weeks behind it, so a heater that runs
+day and night for a week or two shows in the sensor (`extra_kw`) but doesn't
+raise the reserve. Other attributes: `reserve_kwh`, `reserve_now_kwh`,
+`hours_left` (at base load from the level now) and `refill_until`. Worked out
+once a day; until 3 days are measured, or without usage statistics, there's no
+base load and no reserve. The Status sensor's `reserve` attribute has the
+floor per forecast hour (`floor_120h`), which the battery card draws.
+
 By default the integration only decides: its `Status` sensor says what
 should happen and your own automation acts on it - see [Wiring it to your inverter](control.md#wiring-it-to-your-inverter). Optionally it sends the setpoint itself - see [Direct control](control.md#direct-control).
 

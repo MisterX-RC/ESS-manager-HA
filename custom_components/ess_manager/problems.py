@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -62,19 +62,20 @@ def problem_issue_id(kind: str, entry_id: str) -> str:
 
 
 def below_minimum(
-    forecast: list[Any], floor_kwh: float, hours: int, tolerance_kwh: float
+    forecast: list[Any], floor_kwh: Union[float, list[float]], hours: int, tolerance_kwh: float
 ) -> Optional[tuple[int, float]]:
     """The first hour (1..hours) the planned battery level runs into a dip
     below floor - tolerance, as (hour, kWh); None when it doesn't. Entry i
     of `forecast` is the level at the end of hour i. A level that is
     recovering (rising) towards the floor isn't a new dip - right after a
-    power cut the battery can be below the minimum with a charge planned."""
-    limit = floor_kwh - tolerance_kwh
+    power cut the battery can be below the minimum with a charge planned.
+    `floor_kwh` can differ per hour (as of 2026.12.14, the emergency reserve)."""
     for i in range(1, min(hours, len(forecast))):
         level, before = forecast[i], forecast[i - 1]
         if level is None or before is None:
             continue
-        if level < limit and level < before:
+        floor = floor_kwh[i] if isinstance(floor_kwh, list) else floor_kwh
+        if level < floor - tolerance_kwh and level < before:
             return i, float(level)
     return None
 

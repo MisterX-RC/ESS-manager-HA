@@ -235,6 +235,14 @@ def _place_rate_charge(
     }
 
 
+def _floor_at(floor_kwh: float, floor_by_hour: Optional[list[float]], h: int) -> float:
+    """The hard floor at the end of forecast hour h: the minimum, or the
+    emergency reserve where that asks for more (as of 2026.12.14)"""
+    if floor_by_hour and h < len(floor_by_hour):
+        return max(floor_kwh, floor_by_hour[h])
+    return floor_kwh
+
+
 def _later_dips(
     forecast: list[float],
     start_h: int,
@@ -243,6 +251,7 @@ def _later_dips(
     first_kwh: float,
     first_hard_kwh: float,
     hour0_unit: int,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> tuple[float, list[tuple[int, float, bool]]]:
     """The dips after the first one up to the end of the horizon (as of
     2026.10.19): a charge's goal is the LOWEST point of the planning
@@ -258,8 +267,8 @@ def _later_dips(
     out: list[tuple[int, float, bool]] = []
     for h in range(start_h, len(forecast)):
         deadline = hour0_unit + 4 * (h + 1)
-        if floor_kwh is not None and floor_kwh - forecast[h] > hard_env + 1e-6:
-            hard_env = floor_kwh - forecast[h]
+        if floor_kwh is not None and _floor_at(floor_kwh, floor_by_hour, h) - forecast[h] > hard_env + 1e-6:
+            hard_env = _floor_at(floor_kwh, floor_by_hour, h) - forecast[h]
             out.append((deadline, round(hard_env, 4), True))
         if level - forecast[h] > soft_env + 1e-6:
             soft_env = level - forecast[h]
@@ -1774,6 +1783,7 @@ def compute_low_charge_plan(
     later_max: Optional[float] = None,
     blocked_units: Optional[set[int]] = None,
     spare_units: Optional[dict[int, float]] = None,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> dict:
     """The charge window is picked by `buy_price` (price + transport, as of
     v0.4.0; defaults to all_price).
@@ -1893,6 +1903,7 @@ def compute_low_charge_plan(
             upper_limit_kwh, usage, all_price, battery_now_kwh, high_threshold_kwh, buy_price, charge_efficiency,
             discharge_efficiency, peak_kwh, charge_rates, charge_buffer_kwh, min_charge_units, follow_up,
             hold_rates, hold_factor, charge_imports, deficit, sun_extra, price_ref, later_max, blocked_units, spare_units,
+            floor_by_hour,
         )
         if soft is not None:
             return _carry(soft)
@@ -2094,6 +2105,7 @@ def _soft_low_charge(
     later_max: Optional[float] = None,
     blocked_units: Optional[set[int]] = None,
     spare_units: Optional[dict[int, float]] = None,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> Optional[dict]:
     """compute_low_charge_plan in solar deficit mode (as of v0.5.13), with
     the surplus minimum as the hard floor below the deficit minimum - see
@@ -2145,15 +2157,17 @@ def _soft_low_charge(
         # be in by then - a charge after it doesn't lift the lowest point
         # (as of 2026.10.8)
         bottom = dip_start + dip.index(dip_min)
-        hard_index = next((dip_start + i for i, v in enumerate(dip) if v < floor_kwh), None)
-        need_hard = max(floor_kwh - dip_min, 0.0)
+        # (2026.12.14) the emergency reserve makes the floor differ per hour
+        dip_floor = [_floor_at(floor_kwh, floor_by_hour, dip_start + i) for i in range(len(dip))]
+        hard_index = next((dip_start + i for i, v in enumerate(dip) if v < dip_floor[i]), None)
+        need_hard = max(max(f - v for f, v in zip(dip_floor, dip)), 0.0)
         if dip_start == 0 and need_hard <= 0 and dip[0] <= dip_min:
             # The battery is in the band right now, at the lowest point of
             # this dip, and only goes up from here on its own (the sun, as a
             # rule): nothing a charge could still improve - and no reason to
             # buy right away at whatever the price is now (as of 2026.10.3).
             continue
-        need_soft = low_threshold_kwh + max(charge_buffer_kwh, 0.0) - max(dip_min, floor_kwh)
+        need_soft = max(low_threshold_kwh + max(charge_buffer_kwh, 0.0) - dip_min - need_hard, 0.0)
         # What fits is measured on the highest level from the latest moment
         # the charge could still go in (the dip's lowest point, or the last
         # quarter with a known price) - a peak before it, like this
@@ -2246,7 +2260,7 @@ def _soft_low_charge(
             if need_hard > 0:
                 envelope = 0.0
                 for h in range(dip_start, dip_end):
-                    envelope = max(envelope, floor_kwh - forecast[h])
+                    envelope = max(envelope, dip_floor[h - dip_start] - forecast[h])
                     if envelope > 0:
                         requirements.append((hour0_unit + 4 * (h + 1), round(envelope, 4), True))
             requirements.append((hour0_unit + 4 * (bottom + 1), target_kwh, False))
@@ -2254,7 +2268,7 @@ def _soft_low_charge(
             # later dips too - below the floor as hard parts, the band as
             # soft parts (only what fits under 100%), each before its hours
             total_kwh, later = _later_dips(
-                forecast, dip_end, band_top_level, floor_kwh, target_kwh, need_hard, hour0_unit,
+                forecast, dip_end, band_top_level, floor_kwh, target_kwh, need_hard, hour0_unit, floor_by_hour,
             )
             requirements += later
 
@@ -2335,6 +2349,7 @@ def compute_high_discharge_plan(
     capacity_kwh: Optional[float] = None,
     min_sale_units: int = 2,
     max_discharge_kw: Optional[float] = None,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> dict:
     """`min_sale_units` (as of 2026.10.10): the shortest sale block in
     quarters (the coordinator passes the Minimum charge duration). A sale
@@ -2432,7 +2447,7 @@ def compute_high_discharge_plan(
         plan = _high_discharge_sale(
             forecast, hour_from, search_from, cur_unit, hour0_unit, units_to_next_hour, discharge_per_unit,
             high_threshold_kwh, low_threshold_kwh, usage, all_price, battery_now_kwh, safety_buffer_kwh,
-            sale_target_kwh, discharge_efficiency, min_sale_units, _max_per_unit(max_discharge_kw),
+            sale_target_kwh, discharge_efficiency, min_sale_units, _max_per_unit(max_discharge_kw), floor_by_hour,
         )
         if plan is None or capacity_kwh is None or capacity_kwh >= high_threshold_kwh:
             break
@@ -2526,6 +2541,7 @@ def _high_discharge_sale(
     discharge_efficiency: float,
     min_block_units: int = 1,
     max_per_unit: float = math.inf,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> Optional[dict]:
     """compute_high_discharge_plan's sale for the first hour from
     `hour_from` on where `forecast` goes over the high threshold, in a
@@ -2570,9 +2586,12 @@ def _high_discharge_sale(
     # vs. a cheaper one after it that can sell more): every quarter is
     # checked against the low points after it on its own. Whatever can't be
     # sold safely is left for a later sale.
+    # The emergency reserve (as of 2026.12.14), where it's higher than that
+    # floor: the hour counts as that much lower.
+    sale_base = [v - (_floor_at(sale_floor_kwh, floor_by_hour, h) - sale_floor_kwh) for h, v in enumerate(forecast)]
     units, assigned = _schedule_sale(
         raw_surplus, effective_discharge_per_unit, all_price, search_from, search_end, max(min_block_units, 1),
-        forecast, hour0_unit, sale_floor_kwh,
+        sale_base, hour0_unit, sale_floor_kwh,
     )
     if not units:
         return None

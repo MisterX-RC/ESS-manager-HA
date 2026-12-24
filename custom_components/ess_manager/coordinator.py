@@ -41,6 +41,7 @@ from .problems import ProblemTracker, below_minimum
 from . import sensor_watch as sw
 from . import price_incl as pi
 from . import price_reference
+from . import reserve
 from .price_reload import PriceReloader
 from . import price_cache as pc
 from . import savings as sv
@@ -164,6 +165,8 @@ from .const import (
     NUM_PLANNING_HORIZON_HOURS,
     NUM_SPIKE_DISCHARGE_SPEED_KW,
     NUM_SPIKE_MARGIN,
+    DEFAULT_RESERVE_HOURS,
+    NUM_RESERVE_HOURS,
     NUM_SPIKE_MIN_SOC_PERCENT,
     PLAN_ENABLED_DEFAULTS,
     STORAGE_VERSION,
@@ -434,6 +437,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # changed, kept for 24 hours (in memory - starts empty after a restart).
         self._decisions: deque[dict[str, Any]] = deque(maxlen=DECISION_HISTORY_MAX)
         self._last_solar_mode: Optional[str] = None
+        # the emergency reserve (as of 2026.12.14): until when it may be
+        # refilled in the cheapest quarters, and the most it asks for in the
+        # next 24 hours (the car's own plan works before it)
+        self._reserve_refill: Optional[dict[str, float]] = None
+        self._reserve_peak_kwh = 0.0
 
         # Statistics-based usage-forecast cache - recomputed once per hour,
         # on the first cycle after the hour changes, not every cycle
@@ -701,6 +709,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # the solar mode it was in, so a forecast that stays between 0%
             # and 100% keeps it after a restart or an update (2026.10.8)
             self._last_solar_mode = data.get("solar_mode")
+            self._reserve_refill = data.get("reserve_refill")
             self.ev.restore(data.get("ev"))
             self.hp.restore(data.get("hp"))
             self.acc.restore(data.get("accuracy"))
@@ -1473,6 +1482,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "full_charge_plan": self._full_charge_plan,
                 "last_full_reached": self._last_full_reached.isoformat() if self._last_full_reached else None,
                 "solar_mode": self._last_solar_mode,
+                "reserve_refill": self._reserve_refill,
                 "ev": self.ev.as_store(),
                 "hp": self.hp.as_store(),
                 "accuracy": self.acc.as_store(),
@@ -3255,6 +3265,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 solar = (
                     {e: accuracy.sum_hour(sums, solar_ids, e) for e in range(check_from, last, 3600)} if solar_ids else None
                 )
+                self.acc.base_load = reserve.base_load(base, test_days)
                 excluded = [k for k, on in (("heat_pump", bool(hp_ids)), ("ev", bool(ev_ids))) if on]
                 return self.acc.refresh(
                     today_iso=today_iso,
@@ -4000,7 +4011,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ev_entities: dict[str, str] = {}
         ev_batt = {
             "level_kwh": round(capacity_kwh * soc_now_percent / 100, 3),
-            "floor_kwh": round(capacity_kwh * min_soc_deficit_percent / 100, 3) + safety_buffer_kwh,
+            "floor_kwh": max(round(capacity_kwh * min_soc_deficit_percent / 100, 3) + safety_buffer_kwh, self._reserve_peak_kwh),
             "capacity_kwh": capacity_kwh,
             "max_discharge_kw": max_battery_discharge_speed_kw,
             "losses": charge_efficiency * discharge_efficiency,
@@ -4115,6 +4126,30 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT and min_soc_surplus_percent < min_soc_deficit_percent
             else None
         )
+
+        # The emergency reserve (as of 2026.12.14, reserve.py): per forecast
+        # hour the hard floor for the charge plan and every sale. Below it
+        # already: the house from the grid, refilled in the cheapest quarters
+        # of the next 12 hours.
+        reserve_hours = self.get_number(NUM_RESERVE_HOURS, float(DEFAULT_RESERVE_HOURS))
+        base_load = self.acc.base_load or {}
+        reserve_kwh, reserve_now_kwh, reserve_floors = reserve.floors(
+            net_energy, now.minute, base_load.get("normal_kw"), reserve_hours, capacity_kwh, house_ce, house_de)
+        self._reserve_refill = reserve.catch_up(battery_now_kwh, reserve_now_kwh, self._reserve_refill, now)
+        reserve_plan = reserve.eased(
+            reserve_floors, battery_now_kwh, self._reserve_refill, now, bool(conf.get(CONF_ENABLE_GRID_USE_PLAN)))
+        self._reserve_peak_kwh = max(reserve_floors[:24], default=0.0)
+        # what a sale leaves at least: the highest the reserve asks for until
+        # the end of the known prices
+        reserve_sale_kwh = max(reserve_floors[: max(24, (len(all_price) - units.price_unit(now)) // 4 + 1)], default=0.0)
+        # the charge plan's own low threshold and hard floor: in a deficit the
+        # reserve can be above the minimum SOC (a small battery)
+        low_plan_kwh, low_floor_kwh = low_threshold_kwh, deficit_floor_kwh
+        if solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT:
+            reserve_top = max(reserve_plan[: planning_horizon_hours + 1], default=0.0)
+            if reserve_top > low_threshold_kwh:
+                low_plan_kwh = reserve_top
+                low_floor_kwh = deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh
 
         # real quarters since midnight (as of 2026.10.25): the price list has
         # 100 units the day summer time ends and 92 the day it starts
@@ -4302,7 +4337,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     battery_forecast_clipped,
                     kw,
                     negative_price_charge_speed_kw,
-                    low_threshold_kwh,
+                    # what's sold before it leaves the emergency reserve (as of 2026.12.14)
+                    max(low_threshold_kwh, reserve_sale_kwh),
                     # the most it can charge to: max SOC, but never above 100% -
                     # the battery can't hold more (as of 2026.10.1; up to then a
                     # max SOC of 110% let it plan 10% that can't go in)
@@ -4351,10 +4387,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # the automatic one (as of 2026.12.8) instead as a margin
                     # on the house's use until buying back pays: it measures how
                     # far the usage forecast is off, not a reserve to keep
-                    spike_floor_kwh=round(
+                    # (the emergency reserve, as of 2026.12.14, is a reserve of its
+                    # own: the buffer doesn't come on top of it)
+                    spike_floor_kwh=round(max(
                         max((spike_min_soc_percent / 100) * capacity_kwh,
                             deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh)
-                        + (0.0 if buffer_info.get("auto_active") else safety_buffer_kwh), 2),
+                        + (0.0 if buffer_info.get("auto_active") else safety_buffer_kwh), reserve_sale_kwh), 2),
                     usage_margin_frac=(safety_buffer_percent / 100) if buffer_info.get("auto_active") else 0.0,
                     min_block_units=min_charge_units,
                 ), spike_discharge_speed_kw, night_sell_kw, now=now)
@@ -4410,7 +4448,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         forecast_with_spike_clipped,
                         now,
                         charge_speed_kw,
-                        low_threshold_kwh,
+                        low_plan_kwh,
                         minimum_charge_target_kwh,
                         upper_limit_kwh,
                         usage_forecast,
@@ -4422,7 +4460,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         charge_efficiency=charge_efficiency,
                         discharge_efficiency=discharge_efficiency,
                         replan=replan,
-                        floor_kwh=deficit_floor_kwh,
+                        floor_kwh=low_floor_kwh,
+                        floor_by_hour=reserve_plan,
                         peak_kwh=horizon_peak_kwh,
                         charge_rates=low_charge_rates,
                         # (the full charge's own quarters too, as of 2026.12.8: not
@@ -4507,6 +4546,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 planning_horizon_hours,
                 battery_now_kwh,
                 suppress_high_discharge,
+                floor_by_hour=reserve_floors,
                 safety_buffer_kwh=safety_buffer_kwh,
                 # A sale triggered by the max-SOC threshold brings the peak down
                 # to 100% (as of v0.3.2), not to just under the threshold.
@@ -4685,8 +4725,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # charge that can't fit.
         priced_hours = max((len(all_price) - current_price_unit) // 4, 0)
         floor_kwh = deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh
+        dip_floors = [max(floor_kwh, v) for v in reserve_plan]
         dip = below_minimum(
-            battery_forecast_adjusted, floor_kwh, min(24, priced_hours, planning_horizon_hours), max(0.3, 0.02 * capacity_kwh)
+            battery_forecast_adjusted, dip_floors, min(24, priced_hours, planning_horizon_hours), max(0.3, 0.02 * capacity_kwh)
         )
         dip_placeholders = {}
         if dip is not None:
@@ -4694,7 +4735,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             dip_placeholders = {
                 "time": at.strftime("%H:%M"),
                 "soc": f"{dip[1] / capacity_kwh * 100:.0f}" if capacity_kwh else "?",
-                "minimum": f"{floor_kwh / capacity_kwh * 100:.0f}" if capacity_kwh else "?",
+                "minimum": f"{dip_floors[dip[0]] / capacity_kwh * 100:.0f}" if capacity_kwh else "?",
             }
         self.problems.report("battery_below_minimum", dip is not None, now, dip_placeholders)
 
@@ -4816,6 +4857,18 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "battery_soc_percent": soc_now_percent,
             "low_threshold_kwh": low_threshold_kwh,
             "solar_mode": solar_mode,
+            # the emergency reserve and the base load it's worked out from (as of 2026.12.14)
+            "reserve": {
+                "hours": reserve_hours,
+                "base_load_kw": base_load.get("normal_kw"),
+                "base_load_now_kw": base_load.get("now_kw"),
+                "base_load_days": base_load.get("days", 0),
+                "reserve_kwh": reserve_kwh,
+                "now_kwh": reserve_now_kwh,
+                "hours_left": round(battery_now_kwh * house_de / base_load["normal_kw"], 1) if base_load.get("normal_kw") else None,
+                "refill_until": dt_util.as_local(dt_util.utc_from_timestamp(self._reserve_refill["until"])).isoformat() if self._reserve_refill else None,
+                "floor_120h": reserve_floors,
+            },
             "high_threshold_kwh": high_threshold_kwh,
             "capacity_kwh": capacity_kwh,
             "current_price_unit": current_price_unit,

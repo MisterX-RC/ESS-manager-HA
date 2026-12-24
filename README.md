@@ -15,7 +15,8 @@ around the same prices.
   level, and plans for when to charge (in the cheapest quarters, each part
   before it's needed), when to sell (in the priciest), price spikes,
   negative prices, a periodic full charge for cell balancing, and taking
-  the house from the grid at low prices instead of out of the battery.
+  the house from the grid at low prices instead of out of the battery. An
+  emergency reserve keeps enough for a set number of hours of power cut.
 - **Control** - it can send the grid / inverter setpoint itself (for
   example a Victron GX's ESS setpoint), or leave that to your own
   automation that follows its Status sensor. With control switched off the
