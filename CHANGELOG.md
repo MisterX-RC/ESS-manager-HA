@@ -12,6 +12,13 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.16] - 2026-12-24
+
+### Added
+- **Categories in the manifest**, so people can find the integration by what
+  it does: solar and batteries, EV charging, and heat pumps. Nothing changes
+  in how it works.
+
 ## [2026.12.15] - 2026-12-24
 
 ### Changed
