@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.15] - 2026-12-24
+
+### Changed
+- **Battery card: the buy limit is a line of its own.** The minimum SOC in
+  use (deficit or surplus) is now a blue line with its label, from now to the
+  planning horizon, instead of a faint "min" at the edge; a blue ring marks
+  where the battery would go below it without plans. Also in the tap values.
+- **Battery card: the emergency reserve only stands out when it matters.** A
+  thin dashed line while the battery stays well above it; the hours the
+  planned level comes within 5 % of it (or below) are filled orange, as far
+  as the prices are known.
+
 ## [2026.12.14] - 2026-12-24
 
 ### Added

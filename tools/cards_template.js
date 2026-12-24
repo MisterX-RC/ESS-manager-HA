@@ -47,8 +47,8 @@ const I18N = {
     offgrid_empty: (w) => `without grid: empty ${w}`, offgrid_full: (w) => `without grid: full ${w}`,
     offgrid_days: "without grid: 5+ days", measured: "measured", expected: "expected",
     soc: "SOC", without_plans: "Without plans", solar: "Solar", usage: "Usage", price: "Price",
-    reserve_label: (h) => `reserve ${h} h`, tip_reserve: "Emergency reserve",
-    min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
+    buy_limit_label: (p) => `buy limit ${p} %`, tip_buy_limit: "Buy limit", reserve_label: (h) => `reserve ${h} h`, tip_reserve: "Emergency reserve",
+    max_label: (p) => `max ${p} %`,
     // plans (battery + price card)
     plan_sell: "Sell", plan_buy: "Buy", plan_spike: "Spike", plan_negative: "Negative price", charge_only: "Charge only",
     no_sale_below_floor: (d) => `no sale: below the floor ${d}`, no_sale_too_small: "no sale: less than 1 kWh",
@@ -303,8 +303,8 @@ const I18N = {
     offgrid_empty: (w) => `zonder stroomnet leeg ${w}`, offgrid_full: (w) => `zonder stroomnet vol ${w}`,
     offgrid_days: "zonder stroomnet 5+ dagen", measured: "gemeten", expected: "verwacht",
     soc: "SOC", without_plans: "Zonder plannen", solar: "Zon", usage: "Verbruik", price: "Prijs",
-    reserve_label: (h) => `reserve ${h} u`, tip_reserve: "Noodreserve",
-    min_label: (p) => `min ${p} %`, max_label: (p) => `max ${p} %`,
+    buy_limit_label: (p) => `inkoopgrens ${p} %`, tip_buy_limit: "Inkoopgrens", reserve_label: (h) => `reserve ${h} u`, tip_reserve: "Noodreserve",
+    max_label: (p) => `max ${p} %`,
     plan_sell: "Verkoop", plan_buy: "Laden", plan_spike: "Piek", plan_negative: "Negatieve prijs", charge_only: "Alleen laden",
     no_sale_below_floor: (d) => `geen verkoop: onder ondergrens ${d}`, no_sale_too_small: "geen verkoop: minder dan 1 kWh",
     no_sale_bought_back_dear: "geen verkoop: terugkopen is duurder",
@@ -1043,6 +1043,8 @@ const BATTERY_SCHEMA = (t) => [
 
 // the emergency reserve in the battery chart (as of 2026.12.14)
 const RESERVE_COLOR = "#ff8a65";
+// filled where the planned level comes this close to it (% of the battery)
+const RESERVE_NEAR_PCT = 5;
 
 class EssManagerBatteryCard extends EssChartCard {
   static get info() {
@@ -1242,20 +1244,35 @@ class EssManagerBatteryCard extends EssChartCard {
       const yLo = ys(clamp(m.low, 0, 100));
       svg += `<rect x="0" y="${r1(yHi)}" width="${W}" height="${r1(yLo - yHi)}" fill="rgba(127,127,127,.09)"/>`;
       svg += `<text x="${W}" y="${r1(yHi - 4)}" text-anchor="end">${esc(this._t("max_label")(f.num(m.high, 0)))}</text>`;
-      svg += `<text x="${W}" y="${r1(yLo + 12)}" text-anchor="end">${esc(this._t("min_label")(f.num(m.low, 0)))}</text>`;
     }
     // the stretch the plans cover (now -> planning horizon) a little brighter
     const xA = clamp(x(m.now), 0, W);
     const xB = clamp(x(m.horizon), 0, W);
     if (xB > xA) svg += `<rect x="${r1(xA)}" y="${top}" width="${r1(xB - xA)}" height="${H}" style="fill:var(--primary-text-color, #e8e8e8)" fill-opacity="0.06"/>`;
     for (const s of m.starts.slice(1, -1)) svg += `<line x1="${r1(x(s))}" y1="${top}" x2="${r1(x(s))}" y2="${bottom}" stroke="rgba(127,127,127,.25)"/>`;
-    // the emergency reserve: a band from empty up to what's kept, with its edge
-    if (m.reserve.length > 1 && m.reserve.some(([, v]) => v > 0.5)) {
-      const line = pts(m.reserve, (v) => ys(clamp(v, 0, 100)));
-      const x0 = r1(x(m.reserve[0][0]));
-      const x1 = r1(x(m.reserve[m.reserve.length - 1][0]));
-      svg += `<path class="reserve" d="M${x0} ${bottom} L${line.join(" L")} L${x1} ${bottom} Z" fill="${RESERVE_COLOR}" fill-opacity="0.16"/>`;
-      svg += `<path d="M${line.join(" L")}" fill="none" stroke="${RESERVE_COLOR}" stroke-opacity="0.85" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+    // the emergency reserve (as of 2026.12.15): a thin line while the battery
+    // stays well above it, the hours it comes near it filled. Only as far as
+    // the prices are known: after that no charge can be planned yet.
+    const reserveOn = m.reserve.length > 1 && m.reserve.some(([, v]) => v > 0.5);
+    if (reserveOn) {
+      const known = m.T0 + (attrs.all_price || []).length * UNIT_MS;
+      const near = (t) => t <= known && this._interp(m.future, t) < this._interp(m.reserve, t) + RESERVE_NEAR_PCT;
+      let calm = true;
+      for (let i = 1; i < m.reserve.length; i++) {
+        const [ta, va] = m.reserve[i - 1];
+        const [tb, vb] = m.reserve[i];
+        if (Math.max(va, vb) <= 0.5 || !near(tb)) continue;
+        calm = false;
+        svg += `<path class="reserve" d="M${r1(x(ta))} ${bottom} L${pts([[ta, va], [tb, vb]], (v) => ys(clamp(v, 0, 100))).join(" L")} L${r1(x(tb))} ${bottom} Z" fill="${RESERVE_COLOR}" fill-opacity="0.28"/>`;
+      }
+      svg += `<path class="reserve-line" d="M${pts(m.reserve, (v) => ys(clamp(v, 0, 100))).join(" L")}" fill="none" stroke="${RESERVE_COLOR}" stroke-opacity="${calm ? 0.5 : 0.9}" stroke-width="1.1" stroke-dasharray="4 3"/>`;
+    }
+    // the buy limit (as of 2026.12.15): the minimum SOC in use, which the
+    // charge plan buys for when the forecast goes below it
+    const buyLimit = m.low !== null && m.low > 0 && m.low < 100;
+    const xEnd = Math.min(x(m.horizon), W);
+    if (buyLimit && xEnd > x(m.now)) {
+      svg += `<line class="buy-limit" x1="${r1(x(m.now))}" y1="${r1(ys(m.low))}" x2="${r1(xEnd)}" y2="${r1(ys(m.low))}" stroke="${opt.buy_color}" stroke-width="1.2"/>`;
     }
     // solar (hourly values drawn at the middle of their hour), usage
     const mid = (list) => list.filter(([t]) => t + HOUR_MS > m.T0 && t < m.T1).map(([t, v]) => [t + HOUR_MS / 2, v]);
@@ -1319,13 +1336,27 @@ class EssManagerBatteryCard extends EssChartCard {
     for (const r of runs) {
       svg += `<path d="M${pts(r.points, (v) => ys(clamp(v, -5, 105))).join(" L")}" fill="none" stroke="${colors[r.kind]}" stroke-width="${r.kind === "normal" ? 2.2 : 3.2}" stroke-linejoin="round" stroke-linecap="round"/>`;
     }
-    // the reserve's label, under its edge: the last spot before the horizon where the band is highest
-    if (m.reserve.length > 1) {
+    // the reserve's label: above its line when that's the higher one of the two, else below it
+    const bgHalo = "paint-order:stroke;stroke:var(--ha-card-background, var(--card-background-color, #1c1c1c));stroke-width:2.5px";
+    let reserveTop = null;
+    if (reserveOn) {
       const text = this._t("reserve_label")(f.num(m.reserveHours, 0));
       const tw = text.length * 5.6 + 8;
-      const best = m.reserve.filter(([t]) => x(t) + tw < Math.min(x(m.horizon), W)).reduce((a, b) => (a && a[1] > b[1] ? a : b), null);
-      if (best && (best[1] / 100) * H >= 13) {
-        svg += `<text x="${r1(x(best[0]) + 4)}" y="${r1(ys(best[1]) + 11)}" style="fill:${RESERVE_COLOR}">${esc(text)}</text>`;
+      const best = m.reserve.filter(([t]) => x(t) + tw < xEnd).reduce((a, b) => (a && a[1] > b[1] ? a : b), null);
+      if (best && best[1] > 0.5) {
+        reserveTop = best[1];
+        const above = (buyLimit && m.low < best[1]) || bottom - ys(best[1]) < 14;
+        svg += `<text x="${r1(x(best[0]) + 4)}" y="${r1(ys(best[1]) + (above ? -4 : 11))}" style="fill:${RESERVE_COLOR};${bgHalo}">${esc(text)}</text>`;
+      }
+    }
+    if (buyLimit && xEnd > x(m.now)) {
+      // where the battery would go below it without plans
+      const k = opt.show_raw === false ? -1 : m.raw.findIndex(([, v]) => v < m.low);
+      if (k > 0) {
+        const [ta, va] = m.raw[k - 1];
+        const [tb, vb] = m.raw[k];
+        const at = x(ta + ((tb - ta) * (va - m.low)) / (va - vb));
+        if (at <= xEnd) svg += `<circle class="buy-ring" cx="${r1(at)}" cy="${r1(ys(m.low))}" r="3.5" style="fill:var(--ha-card-background, var(--card-background-color, #1c1c1c))" stroke="${opt.buy_color}" stroke-width="2"/>`;
       }
     }
     // the past slightly dimmed, past the planning horizon more
@@ -1391,6 +1422,21 @@ class EssManagerBatteryCard extends EssChartCard {
       if (y === null) continue;
       placed.push({ left, y, w: estW });
       pills += `<span class="pill" style="left:${r1(left)}px;top:${r1(clamp(y, 0, bottom - 18))}px;background:${tint(p.color, 0.2)};color:var(--primary-text-color, #e8e8e8)">${p.html}${more}</span>`;
+    }
+
+    // the buy limit's label at the end of its line: above it (below it under
+    // the reserve), on the other side or further left when a plan label is there
+    if (buyLimit && xEnd > x(m.now)) {
+      const text = this._t("buy_limit_label")(f.num(m.low, 0));
+      const tw = text.length * 5.6 + 4;
+      const right = tw + 8 < xEnd - x(m.now) ? xEnd - 4 : W;
+      const yl = ys(m.low);
+      const below = reserveTop !== null && m.low < reserveTop && bottom - yl >= 14;
+      const sides = below ? [yl + 11, yl - 4] : bottom - yl >= 14 ? [yl - 4, yl + 11] : [yl - 4];
+      const free = ([xr, y]) => !placed.some((q) => xr - tw < q.left + q.w && q.left < xr && y - 10 < q.y + 18 && q.y < y + 2);
+      const spots = [right, W, right - tw].flatMap((xr) => sides.map((y) => [xr, y]));
+      const [xr, y] = spots.find(free) || spots[0];
+      svg += `<text x="${r1(xr)}" y="${r1(y)}" text-anchor="end" style="fill:${opt.buy_color};${bgHalo}">${esc(text)}</text>`;
     }
 
     // "planning horizon": just under the max SOC line, unless the "without
@@ -1552,6 +1598,7 @@ class EssManagerBatteryCard extends EssChartCard {
     let html = `<div class="row"><b style="flex-grow:1">${esc(f.dayLabel(t))} · ${esc(f.time(t))}</b><span class="dim" style="font-size:10px">${esc(this._t(past ? "measured" : "expected"))}</span></div>`;
     if (soc !== null) html += row(`<span class="dot" style="background:${opt.soc_color}"></span>`, this._t("soc"), `${f.num(soc, 0)} %`);
     if (opt.show_raw !== false && free !== null) html += row(`<span class="dot" style="background:transparent;border:2px dotted ${opt.soc_color};width:4px;height:4px"></span>`, this._t("without_plans"), `${f.num(free, 0)} %`);
+    if (!past && m.low !== null && m.low > 0) html += row(`<span class="dot" style="background:${opt.buy_color}"></span>`, this._t("tip_buy_limit"), `${f.num(m.low, 0)} %`);
     const kept = past || !m.reserve.length ? null : this._interp(m.reserve, t);
     if (kept !== null && kept > 0.5) html += row(`<span class="dot" style="background:${RESERVE_COLOR}"></span>`, this._t("tip_reserve"), `${f.num(kept, 0)} % · ${f.num((kept / 100) * m.cap, 1)} kWh`);
     if (opt.show_solar !== false && sol !== null) html += row(`<span class="dot" style="background:${opt.solar_color}"></span>`, this._t("solar"), kwh(sol));

@@ -384,7 +384,7 @@ brand-new installation starts in surplus. The minimum in use is the low threshol
 charge, and how far a sale may go. The **Solar mode** sensor shows
 `Deficit` or `Surplus`, the minimum in use, in how many hours the raw
 forecast runs empty or fills up, and `held` (true while it does neither and
-the previous mode is kept); the battery chart's min SOC line follows
+the previous mode is kept); the battery chart's buy limit line follows
 the minimum in use.
 
 **In deficit mode the surplus minimum stays the hard floor.** Deficit mode
