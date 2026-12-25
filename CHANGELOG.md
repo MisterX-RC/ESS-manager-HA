@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.19] - 2026-12-25
+
+### Added
+- **A reserve for the price sensor**: with the price forecast on, a day the
+  price sensor has no prices for comes from jeroen.nl's **real, published**
+  prices. So planning goes on when the price integration misses tomorrow's
+  prices, or is gone for longer than the stored prices reach (until now
+  planning stopped then). No new setting.
+  - The order: the price sensor, the prices stored from it, jeroen.nl. The
+    sensor takes over again as soon as it has them, and the integration behind
+    it is still reloaded.
+  - Never an expected price, only days that are published completely, and only
+    when jeroen.nl's prices match the price sensor's own.
+  - The price card says it under the chart ("Tomorrow's prices from
+    jeroen.nl"), and the Status sensor's `price_source` attribute has
+    `reserve`. A new notice in Repairs (*Planning without the price sensor*)
+    takes the place of *Planning on stored prices* when the reserve is there.
+
 ## [2026.12.18] - 2026-12-25
 
 ### Added

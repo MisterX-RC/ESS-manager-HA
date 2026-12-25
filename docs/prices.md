@@ -123,6 +123,7 @@ the last known hour, and that shift fades out over the next day.
 - the [price card](cards.md) shows three days, the unknown part with the
   expected prices;
 - the expected plan on the price card and the battery card, see below;
+- its real prices are the reserve for the price sensor, see below;
 - the battery and a car's "full by" wait when buying after the known prices
   is expected to be cheaper (see [Battery planning](battery-planning.md) and
   [Electric car](electric-car.md)).
@@ -131,6 +132,28 @@ Selling, the spike plan, full-charge balancing, the emergency reserve and
 the minimum SOC only use real prices. The Status sensor's `price_forecast`
 attribute shows the source, the status (`ready`, `learning`, `mismatch`, `too_old`,
 `no_data`), the line and the expected prices.
+
+### Reserve for the price sensor
+
+The source has the real day-ahead prices too, once they're published. A day
+your price sensor has no prices for - tomorrow's haven't come in, or the
+sensor is gone - comes from there, on the line to your price sensor's prices.
+It comes with the price forecast, there's no setting for it.
+
+- **The order**: the price sensor, then the prices stored from it, then the
+  reserve. As soon as the sensor has the day it takes over.
+- **Never an expected price**: only a day of which every quarter is published.
+- **Only when the prices match**: ESS Manager has to have seen both next to
+  each other (at least 6 hours of prices with 2 ct between the cheapest and
+  dearest). When they don't match (`mismatch`) there's no reserve.
+- It's fetched once an hour, so new prices can be up to an hour late. The last
+  answer is stored: it also works right after a restart.
+- A price sensor with a price per hour has no reserve.
+
+The price card names the source under the chart while it's in use; the Status
+sensor's `price_source` attribute shows it (`source` / `tomorrow_source`
+`reserve`). What else happens when the price sensor has no prices is in
+[Control](control.md#problem-notices).
 
 ### Expected plan
 

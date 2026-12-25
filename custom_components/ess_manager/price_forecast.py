@@ -200,10 +200,26 @@ class PriceForecast:
             del self.runs[old]
         return True
 
+    # -- the reserve for the price sensor (as of 2026.12.19) --------------------
+    def real_day(self, start: int, units: int, tz: Optional[tzinfo]) -> Optional[list[float]]:
+        """The source's real, published prices of a whole day (`units`
+        quarters from `start`) as the price sensor would give them; None when
+        one is missing - an expected price is never used - or when the line to
+        the price sensor isn't known or its prices didn't match."""
+        if self.line is None or units <= 0:
+            return None
+        points = read(self.table, tz)["points"]
+        known = [points.get(start + i * UNIT, (None,))[0] for i in range(units)]
+        if any(v is None for v in known):
+            return None
+        return [round(self.line["a"] * v + self.line["b"], 5) for v in known]
+
     # -- every cycle ---------------------------------------------------------
-    def update(self, table: Any, prices: list[float], midnight: int, now_ts: float, tz: Optional[tzinfo]) -> bool:
+    def update(self, table: Any, prices: list[float], midnight: int, now_ts: float, tz: Optional[tzinfo],
+               own: Optional[list[bool]] = None) -> bool:
         """Work out the prices after `prices` (the price sensor's, from
-        `midnight` on). True when there's something new to store."""
+        `midnight` on; `own` False: from the source itself, no use for the
+        line). True when there's something new to store."""
         self.price, self.low, self.high, self.published, self.shift = [], [], [], [], 0.0
         self.start = midnight + len(prices) * UNIT
         feed = read(table, tz)
@@ -218,7 +234,7 @@ class PriceForecast:
         changed = self._keep(self.made, points)
         # the source's real prices next to the sensor's own
         pairs = [(points[t][0], float(p)) for i, p in enumerate(prices)
-                 if (t := midnight + i * UNIT) in points and points[t][0] is not None]
+                 if (own is None or own[i]) and (t := midnight + i * UNIT) in points and points[t][0] is not None]
         line, reason = fit(pairs, self.line)
         if line != self.line and (line is None or self.line is None or reason == "ready"):
             changed = True

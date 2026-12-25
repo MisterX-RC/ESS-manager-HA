@@ -16,6 +16,8 @@ Kinds:
 - prices_cached (as of 2026.11.64): the price sensor has no good prices,
   the cycle runs on the stored lists (price_cache.py), and two reloads of
   the price integration didn't bring them back.
+- prices_reserve (as of 2026.12.19): the same, with the price forecast's
+  source as the reserve for the days the store doesn't have.
 - solar_unreadable: a solar forecast sensor has no forecast the
   integration can read - available without a known attribute, or (as of
   2026.11.65) unavailable or gone after the startup grace - 15 minutes.
@@ -48,6 +50,7 @@ PROBLEM_DELAYS = {
     "solar_unreadable": timedelta(minutes=15),
     # the check itself waits for two failed reloads of the price integration
     "prices_cached": timedelta(0),
+    "prices_reserve": timedelta(0),
     "battery_below_minimum": timedelta(minutes=30),
     "update_failed": timedelta(minutes=15),
     # the check itself already waited (sensor_watch.py)

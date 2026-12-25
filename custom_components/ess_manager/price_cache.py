@@ -17,11 +17,16 @@ Stored (per date, yesterday / today / tomorrow kept) only when complete:
 as many quarters as the day has (96, or 92 / 100 on a DST day). Without
 start times the date is the local date, and nothing is stored in the first
 minutes after midnight (the sensor may still show yesterday's lists).
+
+The reserve (as of 2026.12.19): a day neither the sensor nor the store has
+can come from the price forecast's source - its real, published prices
+(PriceForecast.real_day). Those are never stored here: the sensor's own list
+takes over as soon as it's there.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 UNSTAMPED_WAIT = timedelta(minutes=5)
 
@@ -93,7 +98,7 @@ class PriceCache:
 
     def __init__(self) -> None:
         self.days: dict[str, list[float]] = {}
-        self.source: str = "sensor"           # sensor / cached / none (today's list)
+        self.source: str = "sensor"           # sensor / cached / reserve / none (today's list)
         self.tomorrow_source: Optional[str] = None
         self.fault_since: Optional[datetime] = None
 
@@ -122,9 +127,10 @@ class PriceCache:
             del self.days[k]
         return bool(gone)
 
-    def resolve(self, sensor: dict[str, Any], now: datetime) -> dict[str, Any]:
+    def resolve(self, sensor: dict[str, Any], now: datetime,
+                reserve: Optional[Callable[[date], Optional[list[float]]]] = None) -> dict[str, Any]:
         """This cycle's lists - the sensor's where good, the stored ones
-        otherwise - and whether the sensor is at fault. Stores what's good
+        otherwise, then those of `reserve` - and whether the sensor is at fault. Stores what's good
         (`changed` True when the store should be saved)."""
         tz = now.tzinfo
         today = now.date()
@@ -140,11 +146,18 @@ class PriceCache:
         if today_list is None:
             today_list = self.days.get(today.isoformat())
             self.source = "cached" if today_list else "none"
+            if not today_list and reserve is not None:
+                today_list = reserve(today)
+                self.source = "reserve" if today_list else "none"
         tomorrow_list = sensor["tomorrow"]
         self.tomorrow_source = "sensor" if tomorrow_list else None
         if tomorrow_list is None and self.days.get(tomorrow.isoformat()):
             tomorrow_list = self.days[tomorrow.isoformat()]
             self.tomorrow_source = "cached"
+        # not after a list with a price per hour: the reserve has quarters
+        if not tomorrow_list and reserve is not None and len(today_list or []) == day_units(today, tz):
+            tomorrow_list = reserve(tomorrow)
+            self.tomorrow_source = "reserve" if tomorrow_list else None
         fault = sensor["today"] is None or sensor["tomorrow_stale"]
         if not fault:
             self.fault_since = None

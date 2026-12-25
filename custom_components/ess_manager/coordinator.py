@@ -650,7 +650,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         price_id = conf.get(CONF_PRICE_ENTITY)
         # (2026.11.64) the sensor's lists, else the stored ones - price_cache.py
         sensor = pc.read_sensor(self.hass.states.get(price_id) if price_id else None, now)
-        self._prices = self.price_cache.resolve(sensor, now)
+        # (2026.12.19) and a day neither has: the real prices of the price
+        # forecast's source, when that's chosen - price_forecast.real_day
+        backup = (conf.get(CONF_PRICE_FORECAST) or price_source.SOURCE_NONE) != price_source.SOURCE_NONE
+        if backup and not sensor["today"] and self.price_forecast.line is not None:
+            self._maybe_fetch_price_forecast(now)   # also with no prices to plan with
+
+        def reserve(day: date) -> Optional[list[float]]:
+            return self.price_forecast.real_day(
+                int(dt_util.start_of_local_day(day).timestamp()), pc.day_units(day, now.tzinfo), now.tzinfo)
+
+        self._prices = self.price_cache.resolve(sensor, now, reserve if backup else None)
         if self._prices["changed"]:
             self.hass.async_create_task(self.price_lists_store.async_save(self.price_cache.as_store()))
         if soc_ok and not self._prices["today"]:
@@ -658,7 +668,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.price_reload.step(price_id, self._prices["fault"], now, self._started_at)
         # (2026.12.11) today fine, tomorrow still missing in the afternoon: reload too
         self.price_reload.step_tomorrow(price_id, bool(self._prices["today"]) and not self._prices["fault"]
-                                        and not self._prices["tomorrow"], now, self._started_at)
+                                        and (not self._prices["tomorrow"] or self.price_cache.tomorrow_source == "reserve"),
+                                        now, self._started_at)
         self.problems.report("input_unavailable", bad is not None, now,
                              {"entity": bad or "", "reloads": self.price_reload.attempts})
         # running on stored prices and two reloads didn't help: worth a notice
@@ -666,10 +677,14 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._prices["problem"] = cached_problem
         self._prices["known_until"] = self.price_cache.known_until(
             now, len(self._prices["today"]), len(self._prices["tomorrow"]))
-        self.problems.report("prices_cached", cached_problem, now, {
+        # the same with the reserve behind it: another text (2026.12.19)
+        backup = backup and self.price_forecast.line is not None and self.price_forecast.error is None
+        details = {
             "entity": price_id or "", "reloads": self.price_reload.attempts,
             "until": (self._prices["known_until"] or "")[:16].replace("T", " "),
-        })
+        }
+        self.problems.report("prices_cached", cached_problem and not backup, now, details)
+        self.problems.report("prices_reserve", cached_problem and backup, now, {**details, "source": price_source.NAME})
 
     def _report_control_problem(self, now: datetime) -> None:
         """Direct control that can't send its setpoint."""
@@ -3487,8 +3502,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         forecast = self.price_forecast
         self._maybe_fetch_price_forecast(now)
         midnight = dt_util.start_of_local_day()
+        # the line only from the sensor's own prices, not from the reserve's
+        own = ([self.price_cache.source != "reserve"] * len(self._prices["today"])
+               + [self.price_cache.tomorrow_source != "reserve"] * len(self._prices["tomorrow"]))
         if forecast.update(forecast.table, all_price, int(midnight.timestamp()), now.timestamp(),
-                           now.tzinfo):
+                           now.tzinfo, own):
             self.hass.async_create_task(self.price_forecast_store.async_save(forecast.as_store()))
         start = dt_util.as_local(dt_util.utc_from_timestamp(forecast.start))
         a, b = self._buy_line
@@ -5137,6 +5155,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "price_source": {
                 "source": self.price_cache.source,
                 "tomorrow_source": self.price_cache.tomorrow_source,
+                # which prices come from the price forecast's source (2026.12.19)
+                **({"reserve": in_reserve, "reserve_name": price_source.NAME}
+                   if (in_reserve := [k for k, v in (("today", self.price_cache.source),
+                                                     ("tomorrow", self.price_cache.tomorrow_source)) if v == "reserve"])
+                   else {}),
                 "problem": bool(self._prices.get("problem")),
                 "known_until": self._prices.get("known_until"),
             },

@@ -543,6 +543,10 @@
       "title": "ESS Manager: plant met opgeslagen prijzen - de prijssensor heeft er geen",
       "description": "**{entry_title}**: **{entity}** heeft geen actuele prijzen (onbeschikbaar, leeg of een lijst van een andere dag), en de integratie erachter herladen hielp niet (tot nu toe {reloads} keer; hij blijft het elk uur proberen). Intussen plant ESS Manager met de eerder opgeslagen prijzen, bekend tot **{until}**. Daarna kan er niets meer gepland worden.\n\nControleer de prijsintegratie (Instellingen > Apparaten & diensten). Deze melding verdwijnt vanzelf zodra de sensor weer prijzen heeft."
     },
+    "prices_reserve": {
+      "title": "ESS Manager: plant zonder de prijssensor - die heeft geen prijzen",
+      "description": "**{entry_title}**: **{entity}** heeft geen actuele prijzen (onbeschikbaar, leeg of een lijst van een andere dag), en de integratie erachter herladen hielp niet (tot nu toe {reloads} keer; hij blijft het elk uur proberen). Het plannen gaat door: met de eerder opgeslagen prijzen, en met de gepubliceerde prijzen van {source} voor de dagen die ontbreken. Nu bekend tot **{until}**.\n\nControleer de prijsintegratie (Instellingen > Apparaten & diensten). Deze melding verdwijnt vanzelf zodra de sensor weer prijzen heeft."
+    },
     "solar_unreadable": {
       "title": "ESS Manager: een zonnevoorspelling kan niet worden gelezen",
       "description": "**{entry_title}**: {entities} heeft geen zonnevoorspelling die de integratie kan lezen - de sensor is niet beschikbaar of bestaat niet meer, of hij heeft geen Solcast-attribuut `detailedHourly` en geen Helios Forecast-attribuut `forecast`. De planning gaat door, maar telt het als helemaal geen zon.\n\nControleer de integratie van de zonnevoorspelling en de zonnevoorspellingen via Configureren - kies bij Helios Forecast de sensor **Power now**. Deze melding verdwijnt vanzelf zodra de voorspelling te lezen is."

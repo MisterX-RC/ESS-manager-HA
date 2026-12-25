@@ -127,7 +127,8 @@ to expensive (orange), negative prices in turquoise. With a
 prices aren't published yet it shows the **expected price** - light bars with
 a dashed top, and the band it's likely to be in as a grey area - and a real price
 takes its place as soon as it's in. The cheapest and most expensive moment at
-the top only count real prices; the source is named under the chart. Faint
+the top only count real prices; the source is named under the chart, also
+when it stands in for the price sensor ("Tomorrow's prices from jeroen.nl"). Faint
 blocks with a dashed edge ("Expected charge 00:00", "Expected from the grid
 11:00") are the [expected plan](prices.md#expected-plan) in that part. Every planned buy
 and sell block (the same list as the status card's planning panel - a

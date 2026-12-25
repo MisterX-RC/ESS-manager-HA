@@ -26,7 +26,8 @@ around the same prices.
   grid transport tariff. A reference price from the last week keeps the
   plans from buying at a dear moment while later prices aren't known yet;
   with the **price forecast** of jeroen.nl (optional) it looks further ahead
-  and waits when a cheaper moment is expected.
+  and waits when a cheaper moment is expected, and has a reserve when the
+  price sensor has no prices.
 - **Electric car** - a Victron EV charging station or a myenergi zappi:
   charging sessions "full by" a time (in the cheapest quarters), as soon as
   possible, slowly or on the sun, predicted from when the car is usually

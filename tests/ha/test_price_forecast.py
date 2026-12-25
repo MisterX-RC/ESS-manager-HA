@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.ess_manager import coordinator
@@ -12,7 +13,7 @@ from custom_components.ess_manager.const import CONF_PRICE_FORECAST
 from custom_components.ess_manager.price_source import URL
 
 from .conftest import base_states
-from .test_price_reload import _entry
+from .test_price_reload import _entry, _minutes, _price_integration, _record_reloads
 
 COLUMNS = ["time_local", "known_market_price", "forecast_p10", "forecast_p50", "forecast_p90", "time_utc"]
 
@@ -100,11 +101,66 @@ async def test_other_prices_are_not_used(hass, freezer, aioclient_mock):
     assert co._later_buy == [] and co.data["price_reference"]["source"] == "week"
 
 
-async def test_real_prices_of_the_source_before_the_sensor_has_them(hass, freezer, aioclient_mock):
-    _, _, co = await _start(hass, freezer, aioclient_mock, hour=14, known_days=2)
+async def test_reserve_for_tomorrow_until_the_sensor_has_it(hass, freezer, aioclient_mock):
+    _, _, co = await _start(hass, freezer, aioclient_mock, hour=14, factor=1.21, known_days=2)
+    src = co.data["price_source"]
+    assert src["source"] == "sensor" and src["tomorrow_source"] == "reserve" and src["reserve"] == ["tomorrow"]
+    assert len(co.data["all_price"]) == 192 and abs(co.data["all_price"][96] - 0.08 * 1.21) < 1e-3   # as the sensor would give it
     fc = co.data["price_forecast"]
-    assert abs(fc["price"][0] - 0.08) < 1e-3 and fc["low"][0] is None            # tomorrow: the source's real price
-    assert fc["low"][96] is not None                                            # the day after: expected
+    assert len(fc["price"]) == 96 and fc["low"][0] is not None                   # the day after: expected
+    assert co.price_forecast.line["n"] == 96                                     # the line only from the sensor's own prices
+    assert len(co.price_cache.days) == 1                                         # and not kept as the sensor's
+    hass.states.async_set("sensor.price", "0.16", price_sensor(1.21, True))
+    await co.async_refresh()
+    assert co.data["price_source"]["tomorrow_source"] == "sensor" and "reserve" not in co.data["price_source"]
+
+
+async def test_reserve_never_with_expected_or_other_prices(hass, freezer, aioclient_mock):
+    now, _, co = await _start(hass, freezer, aioclient_mock, hour=14)
+    assert co.data["price_source"]["tomorrow_source"] is None and len(co.data["all_price"]) == 96    # only expected yet
+    table = feed(now, 2, 0.05)
+    table["rows"][150][1] = None                                                # one quarter not published
+    answer(aioclient_mock, table)
+    await _later(hass, freezer, co, 61)
+    assert co.data["price_source"]["tomorrow_source"] is None
+    # another market's prices: the two don't match
+    answer(aioclient_mock, feed(now, 2, 0.05))
+    other = price_sensor(1.0, False)
+    other["today"] = [round(0.1 + 0.07 * ((q * 7) % 11) / 11, 4) for q in range(96)]
+    hass.states.async_set("sensor.price", "0.16", other)
+    await _later(hass, freezer, co, 61)
+    await co.async_refresh()
+    assert co.data["price_forecast"]["status"] == "mismatch" and co.data["price_source"]["tomorrow_source"] is None
+
+
+async def test_reserve_off_without_the_forecast(hass, freezer, aioclient_mock):
+    _, _, co = await _start(hass, freezer, aioclient_mock, hour=14, known_days=2, source="none")
+    assert len(co.data["all_price"]) == 96 and co.data["price_source"]["tomorrow_source"] is None
+
+
+async def test_reserve_keeps_planning_with_the_sensor_gone(hass, freezer, aioclient_mock, monkeypatch):
+    price_entry = _price_integration(hass)
+    now, entry, co = await _start(hass, freezer, aioclient_mock)
+    reloads = _record_reloads(hass, monkeypatch)
+    hass.states.async_set("sensor.price", "unavailable")
+    # the next morning: nothing stored for today, a new forecast table
+    freezer.move_to(dt_util.as_utc(now + timedelta(days=1)))
+    answer(aioclient_mock, feed(now + timedelta(days=1), 1, 0.05))
+    await co.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _minutes(hass, freezer, co, 30)
+    assert co.last_update_success and co.data["price_source"]["reserve"] == ["today"]
+    assert co.data["all_price"][:96] == [round(market(q), 5) for q in range(96)]
+    assert reloads and set(reloads) == {price_entry.entry_id}                    # still reloaded
+    reg = ir.async_get(hass)
+    issue = reg.async_get_issue("ess_manager", f"prices_reserve_{entry.entry_id}")
+    assert issue and issue.translation_placeholders["source"] == "jeroen.nl"
+    assert reg.async_get_issue("ess_manager", f"prices_cached_{entry.entry_id}") is None
+    assert reg.async_get_issue("ess_manager", f"input_unavailable_{entry.entry_id}") is None
+    hass.states.async_set("sensor.price", "0.16", price_sensor(1.0, False))
+    await _minutes(hass, freezer, co, 1)
+    assert co.data["price_source"]["source"] == "sensor"
+    assert reg.async_get_issue("ess_manager", f"prices_reserve_{entry.entry_id}") is None
 
 
 async def test_reference_from_the_forecast_and_fallback(hass, freezer, aioclient_mock):

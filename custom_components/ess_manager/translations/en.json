@@ -543,6 +543,10 @@
       "title": "ESS Manager: planning on stored prices - the price sensor has none",
       "description": "**{entry_title}**: **{entity}** has no up-to-date prices (unavailable, empty, or an old day's list), and reloading the integration behind it didn't help ({reloads} reloads so far; it keeps trying every hour). Meanwhile ESS Manager plans with the prices it stored earlier, known until **{until}**. After that nothing can be planned.\n\nCheck the price integration (Settings > Devices & services). This notice goes away by itself once the sensor has prices again."
     },
+    "prices_reserve": {
+      "title": "ESS Manager: planning without the price sensor - it has no prices",
+      "description": "**{entry_title}**: **{entity}** has no up-to-date prices (unavailable, empty, or an old day's list), and reloading the integration behind it didn't help ({reloads} reloads so far; it keeps trying every hour). Planning goes on: with the prices stored earlier, and with the published prices of {source} for the days without. Known now until **{until}**.\n\nCheck the price integration (Settings > Devices & services). This notice goes away by itself once the sensor has prices again."
+    },
     "solar_unreadable": {
       "title": "ESS Manager: a solar forecast sensor can't be read",
       "description": "**{entry_title}**: {entities} has no solar forecast the integration can read - the sensor is unavailable or gone, or it has neither a Solcast `detailedHourly` nor a Helios Forecast `forecast` attribute. Planning goes on, but counts it as no sun at all.\n\nCheck the solar forecast integration and the solar forecast sensors in Configure - for Helios Forecast choose its **Power now** sensor. This notice goes away by itself once the forecast can be read."

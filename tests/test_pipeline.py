@@ -8,7 +8,7 @@ import importlib.util
 import os
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 # Load the pure-Python modules directly, bypassing custom_components/
 # ess_manager/__init__.py (which imports Home Assistant itself and isn't
@@ -43,6 +43,7 @@ savings = _load("savings")
 price_reference = _load("price_reference")
 price_forecast = _load("price_forecast")
 concept = _load("concept")
+price_cache = _load("price_cache")
 
 FAILURES = []
 
@@ -7960,6 +7961,25 @@ _cp_l.note(_cp_d, None, [], _cp_u, [_cp_d, _cp_d + timedelta(days=1)], _cp_at)
 check("draft log: the real plan next to it, today isn't touched", _cp_l.days == {"2026-11-25": {"d1": "ggc--c" + "-" * 18, "real": "ggc--c" + "-" * 18}})
 _cp_l.note(_cp_d + timedelta(days=62), None, [], {}, [], _cp_at)
 check("draft log: older than 60 days is dropped", _cp_l.days == {})
+
+# (2026.12.19) the reserve for the price sensor: the store first, then the source's real prices
+_rs_now = datetime(2026, 11, 24, 14, 0)
+_rs_none = {"today": None, "tomorrow": None, "today_stale": False, "tomorrow_stale": False, "stamped": False}
+_rs_c = price_cache.PriceCache()
+_rs_c.days = {"2026-11-24": [0.3] * 96}
+_rs_r = _rs_c.resolve(_rs_none, _rs_now, lambda day: [0.1] * 96)
+check("reserve: a stored day goes before it, a missing day comes from it, and the fault stays",
+      _rs_r["today"] == [0.3] * 96 and _rs_r["tomorrow"] == [0.1] * 96 and _rs_r["fault"]
+      and (_rs_c.source, _rs_c.tomorrow_source) == ("cached", "reserve") and "2026-11-25" not in _rs_c.days)
+_rs_r = price_cache.PriceCache().resolve({**_rs_none, "today": [0.2] * 24}, _rs_now, lambda day: [0.1] * 96)
+check("reserve: not after a list with a price per hour", _rs_r["tomorrow"] == [])
+_rs_f = price_forecast.PriceForecast()
+_rs_f.table = {"columns": ["time_utc", "known_market_price", "forecast_p50"],
+               "rows": [[datetime.fromtimestamp(900 * i, timezone.utc).isoformat(), 0.1 if i < 96 else None, 0.2] for i in range(192)]}
+_rs_a = _rs_f.real_day(0, 96, timezone.utc)
+_rs_f.line = {"a": 1.21, "b": 0.01}
+check("reserve: only with the line to the price sensor, and never an expected price",
+      _rs_a is None and _rs_f.real_day(0, 96, timezone.utc) == [0.131] * 96 and _rs_f.real_day(900 * 96, 96, timezone.utc) is None)
 
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")

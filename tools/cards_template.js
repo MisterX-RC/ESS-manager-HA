@@ -73,6 +73,7 @@ const I18N = {
     ed_export_color: "Solar export", tip_grid_use: "House from the grid", tip_export: "Solar export (expected)",
     no_prices: "No prices yet",
     concept_buy: "Expected charge", concept_grid: "Expected from the grid", legend_concept: "Expected plan (draft)", concept_tip: "draft, not steered with",
+    reserve_today: "Today's prices from", reserve_tomorrow: "Tomorrow's prices from", reserve_both: "Prices from", reserve_why: "the price sensor doesn't have them (yet)",
     price_source: "Price forecast, source:", price_expected: "expected", price_band: "likely between", legend_expected: "Expected price", price_exp_label: "exp.",
     price_exp_info: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - not in use now",
     price_exp_used: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - in use: above it the plans wait",
@@ -331,6 +332,7 @@ const I18N = {
     ed_export_color: "Teruglevering", tip_grid_use: "Huis uit het net", tip_export: "Teruglevering (verwacht)",
     no_prices: "Nog geen prijzen",
     concept_buy: "Verwacht laden", concept_grid: "Verwacht uit het net", legend_concept: "Verwachte planning (concept)", concept_tip: "concept, stuurt niets aan",
+    reserve_today: "Prijzen van vandaag van", reserve_tomorrow: "Prijzen van morgen van", reserve_both: "Prijzen van", reserve_why: "de prijssensor heeft ze (nog) niet",
     price_source: "Prijsvoorspelling, bron:", price_expected: "verwacht", price_band: "waarschijnlijk tussen", legend_expected: "Verwachte prijs", price_exp_label: "verw.",
     price_exp_info: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - nu niet in gebruik",
     price_exp_used: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - in gebruik: daarboven wachten de plannen",
@@ -2056,7 +2058,8 @@ class EssManagerPriceCard extends EssChartCard {
     // (2026.11.64) planning on stored prices: only once two reloads of the
     // price integration didn't help (`price_source.problem`)
     const psrc = attrs.price_source || {};
-    const storedText = psrc.problem
+    const fromReserve = Array.isArray(psrc.reserve) ? psrc.reserve : [];
+    const storedText = psrc.problem && !fromReserve.length
       ? `${this._t("stored_prices")} ${psrc.known_until ? `${f.weekday(Date.parse(psrc.known_until))} ${f.time(Date.parse(psrc.known_until))}` : "–"}`
       : "";
     let extremes = "";
@@ -2088,8 +2091,12 @@ class EssManagerPriceCard extends EssChartCard {
       ${showBuyLine ? `<span><i style="width:12px;height:0;border-top:1px dashed var(--primary-text-color, #e8e8e8);border-radius:0"></i>${esc(this._t("legend_buy_line"))}</span>` : ""}
     </div>`;
     // the source of the expected prices has to be named wherever they're shown (also without the legend)
-    const source = expected.length && fc.source
-      ? `<div class="src">${esc(this._t("price_source"))} <a href="https://${esc(fc.source)}" target="_blank" rel="noopener noreferrer">${esc(fc.source)}</a></div>` : "";
+    const link = (name) => `<a href="https://${esc(name)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`;
+    // real prices of the same source while the price sensor has none (as of 2026.12.19)
+    const reserve = fromReserve.length && psrc.reserve_name
+      ? `<div class="src">${esc(this._t(`reserve_${fromReserve.length > 1 ? "both" : fromReserve[0]}`))} ${link(psrc.reserve_name)} - ${esc(this._t("reserve_why"))}</div>` : "";
+    const source = `${reserve}${expected.length && fc.source
+      ? `<div class="src">${esc(this._t("price_source"))} ${link(fc.source)}</div>` : ""}`;
 
     const css = `${BASE_CSS}
       .now { display: flex; flex-direction: column; gap: 2px; flex-grow: 1; min-width: 0; }

@@ -216,6 +216,7 @@ that's briefly gone after a restart doesn't raise one:
 | The setpoint can't be sent | direct control is on, but the target entity doesn't exist, is unavailable or the service call fails - the battery isn't steered meanwhile | 5 minutes |
 | Planning paused - a sensor has no value | the battery SOC sensor has no number, or the price sensor is unavailable / has no prices for today - nothing is planned and direct control keeps the battery idle - for prices only when there are no stored prices for now either (see below) | 15 minutes |
 | Planning on stored prices | the price sensor has no good prices, planning goes on with the stored ones, and two reloads of the price integration didn't bring them back | after the second reload + 5 minutes |
+| Planning without the price sensor | the same, with the [reserve](prices.md#reserve-for-the-price-sensor) of the price forecast behind it for the days that aren't stored | after the second reload + 5 minutes |
 | A solar forecast sensor can't be read | a chosen solar forecast sensor is unavailable or gone (after the first 10 minutes from the start), or it has neither a Solcast `detailedHourly` nor a Helios Forecast `forecast` attribute - planning goes on but counts it as no sun (an attribute that's just empty for now is fine) | 15 minutes |
 | Battery expected below its minimum | even with the plans, the battery is expected to run into a dip below its minimum within the next 24 hours that have prices and lie within the planning horizon - usually a charge that can't be fitted (charge speed, night limit, too little room) | 30 minutes |
 | Planning stopped - unexpected error | the cycle keeps stopping on an error none of the other notices covers (a bug, a recorder error, data it can't handle) - nothing is planned and direct control keeps the battery idle; the notice shows the error and where in the code it happened, the log and the diagnostics have the details | 15 minutes |
@@ -232,7 +233,9 @@ ways at once:
   tomorrow's when it was known; after midnight the stored "tomorrow" is
   today. Planning only stops (the *Planning paused* notice) when there's no
   list for the current day at all - the sensor was gone from before
-  tomorrow's prices came out until after midnight.
+  tomorrow's prices came out until after midnight. With the price forecast on,
+  such a day comes from its source's published prices
+  ([Reserve for the price sensor](prices.md#reserve-for-the-price-sensor)).
 - **It reloads the integration the price sensor belongs to** - the same as
   **Reload** on that integration's page in Settings > Devices & services.
   Nothing to set: the integration is looked up from the price sensor. The
@@ -264,7 +267,7 @@ price card. Each reload is logged (warning). The diagnostics show it under
 `coordinator.price_reload` (since when, the number of reloads, the last one
 and its result: `ok`, `not_loaded`, `failed: ...`, `busy`, `disabled` or
 `no_integration`) and `coordinator.price_cache` (the stored days and where
-this cycle's prices came from: `sensor`, `cached` or `none`).
+this cycle's prices came from: `sensor`, `cached`, `reserve` or `none`).
 
 **A sensor that stopped updating.** An integration that loses its
 connection often keeps the sensor's last value instead of making it
