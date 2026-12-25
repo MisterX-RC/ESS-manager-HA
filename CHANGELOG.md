@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.18] - 2026-12-25
+
+### Added
+- **Expected plan (draft) after the known prices**, with the price forecast
+  on: when the battery will probably charge and when the house will probably
+  run from the grid, to the end of the day after tomorrow. The same planner
+  works it out on the expected prices, on top of the finished real plan.
+  - **Price card**: dashed, faint blocks in whole hours ("Expected charge
+    00:00"). **Battery card**: the same hours as dashed columns, and from the
+    end of the known prices the battery level with the draft plan as a dashed
+    line.
+  - **Only shown**: nothing is steered with it and the real plan doesn't know
+    it. The real plan takes its place once the prices are in. No sales and no
+    price spikes in it - those depend on exact prices too much.
+  - Per day the draft is kept next to what was really planned (60 days, in the
+    diagnostics as `concept_log`), to see how often it was right. The Status
+    sensor's `concept_plan` attribute has the blocks. No new setting.
+
 ## [2026.12.17] - 2026-12-25
 
 ### Changed

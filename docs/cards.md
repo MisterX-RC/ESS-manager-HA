@@ -81,7 +81,11 @@ expected:
   there. A blue ring marks where it would go below it without plans;
 - the stretch from now to the **planning horizon** (the Planning horizon
   number - what the plans cover) a little brighter, everything after it
-  dimmed.
+  dimmed;
+- with a [price forecast](prices.md#price-forecast), after the known prices:
+  the **expected plan** (a draft, see [Expected plan](prices.md#expected-plan))
+  as faint dashed columns, and the level line dashed - the battery level with
+  that draft.
 
 Top right: the battery level now (% and kWh) and **without grid**: when
 the forecast without plans runs empty ("without grid: empty Wed 06:15",
@@ -123,7 +127,9 @@ to expensive (orange), negative prices in turquoise. With a
 prices aren't published yet it shows the **expected price** - light bars with
 a dashed top, and the band it's likely to be in as a grey area - and a real price
 takes its place as soon as it's in. The cheapest and most expensive moment at
-the top only count real prices; the source is named under the chart. Every planned buy
+the top only count real prices; the source is named under the chart. Faint
+blocks with a dashed edge ("Expected charge 00:00", "Expected from the grid
+11:00") are the [expected plan](prices.md#expected-plan) in that part. Every planned buy
 and sell block (the same list as the status card's planning panel - a
 spike charge and the low charge plan's later blocks alike) keeps its full
 colour, with a light column and a line under it in the plan's colour and

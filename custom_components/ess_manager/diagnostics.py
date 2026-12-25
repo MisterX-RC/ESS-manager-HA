@@ -184,6 +184,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "price_cache": coordinator.price_cache.as_diag(),
         # (2026.12.16) the price forecast: its line to the price sensor, and the last forecasts
         "price_forecast": coordinator.price_forecast.as_diag(),
+        # (2026.12.18) per day what the draft plan said and what was really planned
+        "concept_log": coordinator.concept_log.days,
     }
     result["numbers"] = {
         key: _jsonable(getattr(entity, "native_value", None)) for key, entity in sorted(coordinator._numbers.items())

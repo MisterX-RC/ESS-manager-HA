@@ -82,7 +82,8 @@ expensive, with the planned moments in full colour. Switch on the price
 forecast of [jeroen.nl](https://jeroen.nl) and a third day comes with it:
 where the real prices aren't published yet, light bars with a dashed top show
 the expected price and the grey band what it's likely to be between; a real
-price takes its place as soon as it's in. The dashed line across is what
+price takes its place as soon as it's in. Dashed blocks in that part are the
+expected plan - a draft, only to look at. The dashed line across is what
 buying later is expected to cost (without the forecast: the reference price
 of the last week). Top: the price now and the cheapest / most expensive
 moment still to come. More in [Prices](docs/prices.md#price-forecast).

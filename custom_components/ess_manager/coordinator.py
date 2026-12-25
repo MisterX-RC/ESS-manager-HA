@@ -47,6 +47,7 @@ from . import price_reference
 from . import reserve
 from .price_reload import PriceReloader
 from . import price_cache as pc
+from . import concept
 from . import price_forecast as pf
 from . import price_source
 from . import savings as sv
@@ -384,6 +385,19 @@ def zappi_entities(hass: HomeAssistant, device_id: Optional[str]) -> dict[str, s
                 out.setdefault(role, entry.entity_id)
     return out
 
+def _planned_units(plan: dict[str, Any]) -> tuple[dict[int, str], dict[int, float]]:
+    """The quarters of a low charge plan: {unit: charge / grid}, {unit: kWh}."""
+    kinds: dict[int, str] = {}
+    kwh: dict[int, float] = {}
+    for u, v in zip(plan.get("grid_units") or [], plan.get("grid_unit_kwh") or []):
+        kinds[u], kwh[u] = concept.GRID, v
+    for block in (plan.get("blocks") or []) if plan.get("active") else []:
+        span = range(int(block["start_unit"]), int(block["end_unit"]))
+        for u in span:
+            kinds[u], kwh[u] = concept.CHARGE, float(block.get("kwh") or 0.0) / len(span)
+    return kinds, kwh
+
+
 class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Owns the whole compute pipeline for one ESS Manager config entry."""
 
@@ -558,6 +572,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.price_forecast = pf.PriceForecast()
         self._price_forecast_task: Optional[asyncio.Task] = None
         self.price_forecast_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_price_forecast")
+        # (2026.12.18) the draft plan after the known prices, only shown - concept.py
+        self.concept_log = concept.Log()
+        self.concept_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_concept")
+        self._concept_failed = False
+        self._concept_last: tuple[Any, Optional[dict[str, Any]]] = (None, None)
         # buy prices of the forecast (as the plans count them), from the end of the known prices
         self._later_buy: list[float] = []
         self._prices: dict[str, Any] = {"today": [], "tomorrow": [], "fault": False}
@@ -707,6 +726,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.savings.restore(await self.savings_store.async_load())
         self.price_cache.restore(await self.price_lists_store.async_load())
         self.price_forecast.restore(await self.price_forecast_store.async_load())
+        self.concept_log.restore(await self.concept_store.async_load())
         prices = await self.price_store.async_load()
         if isinstance(prices, dict):
             self.price_model.restore(prices)
@@ -3510,6 +3530,40 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if first and forecast.table:
             await self.async_request_refresh()
 
+    def _concept_error(self) -> None:
+        """The draft plan failed: logged once, everything else goes on."""
+        if not self._concept_failed:
+            _LOGGER.exception("ESS Manager (%s): the draft plan after the known prices failed", self.entry.title)
+        self._concept_failed = True
+
+    def _concept_result(self, draft: Optional[dict[str, Any]], cur_unit: int, now: datetime,
+                        known_units: int) -> Optional[dict[str, Any]]:
+        """The draft plan for the cards, and noted next to the real plan."""
+        if not self._later_buy:
+            return None
+
+        def at(unit: int) -> datetime:
+            return units.shift(now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0),
+                               timedelta(minutes=15 * (unit - cur_unit)))
+
+        today = now.date()
+        known = [d for d in (today + timedelta(days=k) for k in (1, 2)) if at(known_units - 1).date() >= d]
+        real, _ = _planned_units(self._low_charge_plan)
+        real.update(dict.fromkeys(plans.spike_charge_units(self._spike_plan, cur_unit), concept.CHARGE))
+        real.update(dict.fromkeys(plans.full_charge_units(self._full_charge_plan, cur_unit), concept.CHARGE))
+        # only days the draft covers to their end
+        ahead = [d for d in (today + timedelta(days=k) for k in (1, 2))
+                 if draft and d not in known and at(draft["end_unit"]).date() > d]
+        if self.concept_log.note(today, draft and draft["planned"], ahead, real, known, at):
+            self.concept_store.async_delay_save(self.concept_log.as_store, 300)
+        if draft is None:
+            return None
+        return {
+            "start": at(draft["start_unit"]).isoformat(), "stop": at(draft["end_unit"]).isoformat(),
+            "blocks": concept.blocks(draft["planned"], draft["kwh"], draft["buy"], at),
+            "battery_forecast": [round(v, 2) for v in draft["forecast"]],
+        }
+
     def _later_price_limit(self, plan_buy: list[float], known_hours_left: float) -> Any:
         """What a charge for after the known prices may cost now: the estimate
         for the night after them (2026.12.5), and with a price forecast at
@@ -4283,6 +4337,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             forecasting.grid_use_rates(net_energy, now, rate_units, house_de, max_battery_discharge_speed_kw)
             if conf.get(CONF_ENABLE_GRID_USE_PLAN) else None
         )
+        # the draft plan after the known prices goes to the end of the third day (2026.12.18)
+        concept_units = int((dt_util.start_of_local_day(now.date() + timedelta(days=3))
+                             - dt_util.start_of_local_day(now.date())).total_seconds() // 900)
+        # made once a quarter, and when the prices, the forecast or a setting change
+        concept_key = (now.date(), current_price_unit, len(plan_buy), len(self._later_buy), self.price_forecast.made,
+                       self._replan_requested)
         negative_charge_rates = forecasting.grid_charge_rates(
             net_energy, now, negative_price_charge_speed_kw, max_battery_charge_speed_kw, rate_units,
             charge_efficiency, discharge_efficiency, night_kw=night_charge_kw, house_efficiency=(house_ce, house_de),
@@ -4773,7 +4833,66 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                                      solar=solar_forecast),
                 "solar_export_expected": export_expected,
                 "system_status": system_status,
+                "concept": (self._concept_last[1] if concept_key == self._concept_last[0]
+                            else _concept(battery_forecast_adjusted, battery_forecast_adjusted_uncapped)),
             }
+
+        def _concept(base: list[float], uncapped: list[float]) -> Optional[dict[str, Any]]:
+            """The draft plan after the known prices (as of 2026.12.18), on
+            top of the finished real plan. Only for the cards: whatever goes
+            wrong here never touches the plan."""
+            start = len(plan_buy)
+            if concept_units <= start or not self._later_buy:
+                return None
+            try:
+                buy = plan_buy + self._later_buy[: concept_units - start]
+                rest = self._later_buy[concept_units - start:]
+                sell = plan_sell + self.price_forecast.price[: concept_units - start]
+                end = min(concept_units, len(buy), len(sell))
+                buy, sell = buy[:end], sell[:end]
+
+                def after(rates: Optional[list[float]]) -> Optional[list[float]]:
+                    # nothing in the quarters the real plan is for
+                    return None if rates is None else [0.0 if u < start else r for u, r in enumerate(rates)]
+
+                rates = after(forecasting.grid_charge_rates(
+                    net_energy, now, charge_speed_kw, max_battery_charge_speed_kw, end,
+                    charge_efficiency, discharge_efficiency, night_kw=night_charge_kw,
+                    house_efficiency=(house_ce, house_de), night_battery=night_battery))
+                holds = after(forecasting.grid_use_rates(net_energy, now, end, house_de, max_battery_discharge_speed_kw)
+                              if grid_use_rates is not None else None)
+                imports = forecasting.grid_charge_imports(
+                    rates, now, charge_speed_kw, charge_efficiency, night_kw=night_charge_kw,
+                    night_battery=night_battery, net=net_energy, max_charge_kw=max_battery_charge_speed_kw,
+                    house_efficiency=(house_ce, house_de))
+                hour0 = current_price_unit - now.minute // 15
+                first = max((start - hour0) // 4, 0)
+                # the expected prices after the draft, like the real plan has
+                # them after the known ones
+                night = price_reference.night_estimate(buy, (end - start) / 4)
+                later = pf.limit(rest, night) if rest and night is not None else night
+                low_soon = min(base[first: first + 12] or [0.0]) < low_threshold_kwh
+                draft = plans.compute_low_charge_plan(
+                    None, current_price_unit, base, now, charge_speed_kw, low_plan_kwh, minimum_charge_target_kwh,
+                    upper_limit_kwh, usage_forecast, sell, planning_horizon_hours, battery_now_kwh,
+                    high_threshold_kwh=high_threshold_kwh, buy_price=buy, charge_efficiency=charge_efficiency,
+                    discharge_efficiency=discharge_efficiency, floor_kwh=low_floor_kwh, floor_by_hour=reserve_plan,
+                    peak_kwh=max(uncapped[: planning_horizon_hours + 1] or [battery_now_kwh]), charge_rates=rates,
+                    charge_buffer_kwh=safety_buffer_kwh, min_charge_units=min_charge_units, hold_rates=holds,
+                    hold_factor=discharge_efficiency, charge_imports=imports,
+                    deficit=solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT,
+                    sun_extra=forecasting.solar_extra_p90(solar_p90, solar_forecast),
+                    price_ref=None if low_soon else pf.cheap(rest), later_max=later)
+                level, _ = forecasting.clip_at_capacity(
+                    plans.compose_forecast_adjusted(base, draft, {"active": False}, current_price_unit, now,
+                                                    upper_limit_kwh=upper_limit_kwh, battery_now_kwh=battery_now_kwh),
+                    battery_now_kwh, upper_limit_kwh)
+                planned, kwh = _planned_units(draft)
+                planned = {u: k for u, k in planned.items() if u >= start}
+                return {"start_unit": start, "end_unit": end, "planned": planned, "kwh": kwh, "buy": buy, "forecast": level}
+            except Exception:  # noqa: BLE001 - only shown, never in the way of the plan
+                self._concept_error()
+                return None
 
         _planned = await self.hass.async_add_executor_job(_plans)
         battery_forecast_adjusted = _planned["battery_forecast_adjusted"]
@@ -4791,6 +4910,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         solar_surplus = _planned["solar_surplus"]
         grid_use = _planned["grid_use"]
         export_expected = _planned["solar_export_expected"]
+        self._concept_last = (concept_key, _planned["concept"])
+        try:
+            concept_attr = self._concept_result(_planned["concept"], current_price_unit, now, len(plan_buy))
+        except Exception:  # noqa: BLE001 - only shown, never in the way of the plan
+            self._concept_error()
+            concept_attr = None
         system_status = _planned["system_status"]
         # A sensor that stopped updating (as of 2026.10.44): the battery SOC,
         # or the battery's power while the setpoint follows it - Standby
@@ -4971,6 +5096,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # all_buy_price_incl (selling is the bare all_price)
             **price_incl,
             # the expected prices after the known ones (as of 2026.12.16) - price_forecast.py
+            # the draft plan after the known prices, only shown (as of 2026.12.18) - concept.py
+            "concept_plan": concept_attr,
             "price_forecast": price_forecast_attr and {"source": price_source.NAME, **price_forecast_attr},
             # what the battery saves (as of 2026.11.0) - the savings card
             "savings": self.savings.attribute(self._buy_line),

@@ -42,6 +42,7 @@ price_incl = _load("price_incl")
 savings = _load("savings")
 price_reference = _load("price_reference")
 price_forecast = _load("price_forecast")
+concept = _load("concept")
 
 FAILURES = []
 
@@ -7939,6 +7940,26 @@ check("full by with a price forecast: cheaper after the known prices -> it waits
 check("full by with a price forecast: dearer after them -> the known quarters", _pf_c2["wait_kwh"] == 0)
 check("full by with a price forecast that ends too early: last week's reference",
       evc.plan_full_by_ref(_rf_now, _rf_dl, 8.75, _rf_net, _rf_now, _rf_pr, _rf_ps, 1, 13, 13, price_later=[0.20] * 8, **_pf_kw) == _pf_c0)
+
+# (2026.12.18) the draft plan after the known prices, in whole hours
+_cp_at = lambda u: datetime(2026, 11, 24) + timedelta(minutes=15 * u)
+_cp_u = {**{u: "grid" for u in range(97, 104)}, **{u: "charge" for u in range(104, 109)}, 119: "charge", 120: "charge"}
+check("draft plan: an hour counts from half of it planned, a charge before the house from the grid",
+      concept.hours_of(_cp_u) == {24: "grid", 25: "grid", 26: "charge", 29: "charge"})
+_cp_b = concept.blocks(_cp_u, {u: 0.5 for u in _cp_u}, [0.2] * 192, _cp_at)
+check("draft plan: hours next to each other are one block, with its energy and price",
+      [(b["kind"], b["start"][11:16], b["stop"][11:16]) for b in _cp_b]
+      == [("grid", "00:00", "02:00"), ("charge", "02:00", "03:00"), ("charge", "05:00", "06:00")] and _cp_b[0]["price"] == 0.2)
+_cp_l = concept.Log()
+_cp_d = datetime(2026, 11, 24).date()
+_cp_n = _cp_l.note(_cp_d, _cp_u, [_cp_d + timedelta(days=1)], {}, [], _cp_at)
+check("draft log: a day in 24 characters, kept once",
+      _cp_n and _cp_l.days["2026-11-25"]["d1"] == "ggc--c" + "-" * 18
+      and not _cp_l.note(_cp_d, _cp_u, [_cp_d + timedelta(days=1)], {}, [], _cp_at))
+_cp_l.note(_cp_d, None, [], _cp_u, [_cp_d, _cp_d + timedelta(days=1)], _cp_at)
+check("draft log: the real plan next to it, today isn't touched", _cp_l.days == {"2026-11-25": {"d1": "ggc--c" + "-" * 18, "real": "ggc--c" + "-" * 18}})
+_cp_l.note(_cp_d + timedelta(days=62), None, [], {}, [], _cp_at)
+check("draft log: older than 60 days is dropped", _cp_l.days == {})
 
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")

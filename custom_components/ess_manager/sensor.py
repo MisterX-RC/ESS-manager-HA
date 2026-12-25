@@ -42,6 +42,8 @@ STATUS_ATTRIBUTES = [
     "all_buy_price_incl",
     # the expected prices after the known ones (as of 2026.12.16) - price_forecast.py
     "price_forecast",
+    # the draft plan after the known prices (as of 2026.12.18) - concept.py
+    "concept_plan",
     "today_price_units",
     "solar_120h",
     "energy_usage_120h",

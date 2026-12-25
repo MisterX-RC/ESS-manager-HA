@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from custom_components.ess_manager import coordinator
 from custom_components.ess_manager.const import CONF_PRICE_FORECAST
 from custom_components.ess_manager.price_source import URL
 
@@ -149,7 +150,46 @@ async def test_kept_for_a_later_check_and_restored(hass, freezer, aioclient_mock
     assert len(co.price_forecast.runs) == 1 and co.price_forecast.line
 
 
+async def test_draft_plan_after_the_known_prices(hass, freezer, aioclient_mock, monkeypatch):
+    async def usage(self, conf, now):
+        return [0.6] * 192
+
+    monkeypatch.setattr(coordinator.EssManagerCoordinator, "_async_get_measured_usage_forecast", usage)
+    now, entry, co = await _start(hass, freezer, aioclient_mock)
+    draft = co.data["concept_plan"]
+    midnight = now.replace(hour=0)
+    assert datetime.fromisoformat(draft["start"]) == midnight + timedelta(days=1)      # where the known prices end
+    assert datetime.fromisoformat(draft["stop"]) == midnight + timedelta(days=3)
+    assert draft["blocks"] and all(datetime.fromisoformat(b["start"]) >= midnight + timedelta(days=1)
+                                   and datetime.fromisoformat(b["start"]).minute == 0 for b in draft["blocks"])
+    assert max(draft["battery_forecast"]) <= co.data["capacity_kwh"] + 0.01
+    assert set(co.concept_log.days["2026-11-25"]) == {"d1"} and set(co.concept_log.days["2026-11-26"]) == {"d2"}
+    # nothing that steers knows it
+    keys = ("system_status", "control_action", "control_power_kw", "card_plans", "low_charge_plan", "high_discharge_plan",
+            "battery_forecast_adjusted", "grid_use")
+    with_draft = {k: co.data[k] for k in keys}
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("draft")
+
+    monkeypatch.setattr("custom_components.ess_manager.coordinator._planned_units",
+                        lambda plan, real=coordinator._planned_units: real(plan) if plan is co._low_charge_plan else broken())
+    co._concept_last = (None, None)
+    await co.async_refresh()
+    assert co.last_update_success and co.data["concept_plan"] is None and co._concept_failed
+    assert {k: co.data[k] for k in keys} == with_draft
+    # and when working it out for the cards or keeping it fails
+    monkeypatch.undo()
+    monkeypatch.setattr(coordinator.EssManagerCoordinator, "_async_get_measured_usage_forecast", usage)
+    monkeypatch.setattr(coordinator.concept, "blocks", broken)
+    co._concept_last, co._concept_failed = (None, None), False
+    await co.async_refresh()
+    assert co.last_update_success and co.data["concept_plan"] is None and co._concept_failed
+    assert {k: co.data[k] for k in keys} == with_draft
+
+
 async def test_not_chosen_nothing_is_fetched(hass, freezer, aioclient_mock):
     _, _, co = await _start(hass, freezer, aioclient_mock, source="none")
     assert aioclient_mock.call_count == 0
     assert co.data["price_forecast"] is None and co.data["price_reference"]["source"] == "week"
+    assert co.data["concept_plan"] is None and co.concept_log.days == {}

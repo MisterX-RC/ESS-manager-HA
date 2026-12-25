@@ -122,6 +122,7 @@ the last known hour, and that shift fades out over the next day.
 
 - the [price card](cards.md) shows three days, the unknown part with the
   expected prices;
+- the expected plan on the price card and the battery card, see below;
 - the battery and a car's "full by" wait when buying after the known prices
   is expected to be cheaper (see [Battery planning](battery-planning.md) and
   [Electric car](electric-car.md)).
@@ -130,3 +131,25 @@ Selling, the spike plan, full-charge balancing, the emergency reserve and
 the minimum SOC only use real prices. The Status sensor's `price_forecast`
 attribute shows the source, the status (`ready`, `learning`, `mismatch`, `too_old`,
 `no_data`), the line and the expected prices.
+
+### Expected plan
+
+After the known prices the cards show what the battery will probably do, to
+the end of the day after tomorrow: **charging** and the **house from the
+grid**. It's a draft, made once a quarter by the same planner on the expected
+prices, on top of the finished real plan. It comes with the price forecast,
+there's no setting for it.
+
+- **Nothing is steered with it.** The real plan is made first and doesn't know
+  it; once the real prices are in, the real plan takes its place.
+- **In whole hours**: an hour counts when at least half of it is planned. The
+  expected prices aren't precise enough for quarters.
+- **No sales and no price spikes**: those depend on exact prices too much.
+- It moves with the price, solar and usage forecasts, so expect it to change,
+  the day after tomorrow most.
+
+The Status sensor's `concept_plan` attribute has the blocks (with the energy
+and the average expected price) and the battery level. The diagnostics'
+`concept_log` keeps 60 days, 24 characters per day (`c` charge, `g` house from
+the grid, `-` neither): `d2` and `d1` are the last draft two days and one day
+before, `real` the last real plan before the day began.
