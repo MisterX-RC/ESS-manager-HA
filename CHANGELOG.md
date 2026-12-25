@@ -12,6 +12,12 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.17] - 2026-12-25
+
+### Changed
+- **README**: the price card's screenshot and text now show the price
+  forecast and the third day. Nothing changes in how it works.
+
 ## [2026.12.16] - 2026-12-25
 
 ### Added

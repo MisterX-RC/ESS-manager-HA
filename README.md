@@ -25,7 +25,8 @@ around the same prices.
   (entered by hand or learned from your supplier's price sensor) and a
   grid transport tariff. A reference price from the last week keeps the
   plans from buying at a dear moment while later prices aren't known yet;
-  with the price forecast of jeroen.nl (optional) the expected prices do that.
+  with the **price forecast** of jeroen.nl (optional) it looks further ahead
+  and waits when a cheaper moment is expected.
 - **Electric car** - a Victron EV charging station or a myenergi zappi:
   charging sessions "full by" a time (in the cheapest quarters), as soon as
   possible, slowly or on the sun, predicted from when the car is usually
@@ -77,10 +78,14 @@ the chart a tile per day.
 ![Battery forecast card](https://raw.githubusercontent.com/MisterX-RC/ESS-manager-HA/main/docs/images/battery-card.jpg)
 
 **Prices** - today's and tomorrow's prices coloured from cheap to
-expensive, the planned moments in full colour, the reference price as a
-dashed line. With the price forecast switched on also the day after, with the
-expected prices. Top: the price now and the cheapest / most expensive moment
-still to come.
+expensive, with the planned moments in full colour. Switch on the price
+forecast of [jeroen.nl](https://jeroen.nl) and a third day comes with it:
+where the real prices aren't published yet, light bars with a dashed top show
+the expected price and the grey band what it's likely to be between; a real
+price takes its place as soon as it's in. The dashed line across is what
+buying later is expected to cost (without the forecast: the reference price
+of the last week). Top: the price now and the cheapest / most expensive
+moment still to come. More in [Prices](docs/prices.md#price-forecast).
 
 ![Price card](https://raw.githubusercontent.com/MisterX-RC/ESS-manager-HA/main/docs/images/price-card.jpg)
 
