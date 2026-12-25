@@ -1,6 +1,6 @@
 # Prices
 
-The grid transport tariff and prices including taxes - what the plans count with when they buy and sell.
+The grid transport tariff, prices including taxes and the price forecast - what the plans count with when they buy and sell.
 
 [← Back to the README](../README.md)
 
@@ -90,3 +90,49 @@ the heat pump's buffer, and:
   top-up's price cap and the sale's price floor follow the same gain. The
   buy price is the cheapest one from now on: last night's low doesn't make
   a spike in the morning that would then charge at daytime prices.
+
+## Price forecast
+
+Day-ahead prices are known up to midnight, or the midnight after it once
+they're published around 13:00. Optionally choose a **Price forecast
+sensor** (Configure, page 1) with the expected prices after that. ESS
+Manager doesn't fetch a forecast itself: any sensor will do that has a table
+in its attributes, in one of these forms:
+
+- `columns` (a list of names) with `rows` (a list of lists), or
+- `forecast`: a list of items with those names.
+
+| Value | Names read |
+|---|---|
+| start of the quarter or hour | `time_utc`, `start`, `time`, `datetime`, `period_start`, `time_local` |
+| expected price | `forecast_p50`, `expected_price`, `expected`, `p50`, `price`, `value` |
+| low / high side of the band (optional) | `forecast_p10`, `low`, `p10` / `forecast_p90`, `high`, `p90` |
+| real price, where already known | `known_market_price`, `known_price`, `known` |
+
+and next to it when the forecast was made (`forecast_made_at_utc`,
+`forecast_made_at` or `made_at`). One made more than 30 hours ago isn't
+used. The price sensor has to give prices per quarter.
+
+**The same price as your price sensor.** One source gives the bare market
+price, another includes VAT or a fee. The source's real prices of today are
+therefore needed: next to the price sensor's own prices of the same quarters
+they give the line price sensor = a x source + b, and the forecast goes
+through that line. It takes at least 6 hours of prices with 2 ct between the
+cheapest and dearest; on a flat day the line from before stays. If the two don't follow each other the
+forecast isn't used (`status` `mismatch`).
+
+**Joined to the last known price.** The forecast is moved to the price of
+the last known hour, and that shift fades out over the next day.
+
+**What it's used for:**
+
+- the [price card](cards.md) shows three days, the unknown part with the
+  expected prices;
+- the battery and a car's "full by" wait when buying after the known prices
+  is expected to be cheaper (see [Battery planning](battery-planning.md) and
+  [Electric car](electric-car.md)).
+
+Selling, the spike plan, full-charge balancing, the emergency reserve and
+the minimum SOC only use real prices. The Status sensor's `price_forecast`
+attribute shows the status (`ready`, `learning`, `mismatch`, `too_old`,
+`no_data`), the line and the expected prices.

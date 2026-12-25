@@ -796,7 +796,7 @@ class _VictronMixin:
                 now_epoch, deadline, left, house_net, hour0, prices, price_start, phases, plan_lo, plan_hi,
                 keep, ((flow.get("plan") or {}).get("current_a") if running else None), margin,
                 battery=self._battery(now_epoch, hour0, house_net, deadline), keep_battery=keep_batt, sun=sun,
-                sun_min_a=sun_lo, price_ref=self.ctx.get("price_ref"),
+                sun_min_a=sun_lo, price_ref=self.ctx.get("price_ref"), price_later=self.ctx.get("price_later"),
             )
             flow["windows"] = plan["windows"]
             flow["quarters"] = plan["quarters"]
@@ -1262,7 +1262,7 @@ class EvRuntime(_VictronMixin):
                     s, now_epoch, hour0, hours, net_left, self.ctx.get("prices") or [], int(self.ctx.get("price_start") or 0),
                     phases, plan_lo, plan_hi,
                     battery=self._battery(now_epoch, hour0, net_left, int(s.get("deadline") or 0)), sun=sun, sun_min_a=sun_lo,
-                    price_ref=self.ctx.get("price_ref"),
+                    price_ref=self.ctx.get("price_ref"), price_later=self.ctx.get("price_later"),
                 )
                 info = [{**s, "end": pinfo["end"], "charged_kwh": pinfo["kwh"], "warning": pinfo["warning"], "full_by": pinfo["plan"]}]
             else:

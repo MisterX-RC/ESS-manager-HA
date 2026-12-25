@@ -118,7 +118,8 @@ step 4 above. You'll have to repeat this for every update.
 
 The setup wizard walks through these pages:
 
-1. **Sensors** - name, battery SOC sensor, price sensor, solar forecast
+1. **Sensors** - name, battery SOC sensor, price sensor, a price
+   forecast sensor (optional, see [Price forecast](prices.md#price-forecast)), solar forecast
    sensor(s), the household usage source, and a switch for full-charge
    balancing.
 2. **Usage source** - for the Energy dashboard: shows which statistics it

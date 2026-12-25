@@ -221,6 +221,14 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    recorder). The `price_reference` attribute shows the price, whether it
    applies (`reason`: `active`, `prices_late`, `empty_soon`,
    `fill_plan`, `too_few_days`) and the value per day. No setting.
+   **With a price forecast sensor** (optional, see
+   [Price forecast](prices.md#price-forecast)) the reference is what buying
+   after the known prices is expected to cost instead (`source` `forecast`
+   instead of `week`): the 6 cheapest hours of the first 24 hours after
+   them, plus 1 cent. What's needed after the known prices also has to be
+   cheaper than the cheapest hours expected **before it's needed** (plus 1
+   cent) - never above the limit of the last known hour, so a dear
+   forecast doesn't buy more now.
    A quarter that started from the grid is finished that way, like a
    running charge window - unless a charge takes it over - so with the
    battery nearly full and the sun filling it to the top later on, it

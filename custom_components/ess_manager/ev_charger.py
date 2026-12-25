@@ -100,6 +100,7 @@ CHOICE_SOLAR = "solar"
 CHOICES = (CHOICE_ASAP, CHOICE_CALM, CHOICE_DEADLINE, CHOICE_SOLAR)
 # "full by" is planned to be done this long before the time given (as of 2026.10.29)
 DEADLINE_MARGIN = 3600
+WAIT_MARGIN = 0.01  # waiting for a forecast price has to save at least this per kWh
 DAY_TODAY = "today"
 DAY_TOMORROW = "tomorrow"
 # the day after tomorrow (as of 2026.10.31)
@@ -536,6 +537,7 @@ def plan_full_by_ref(
     sun: bool = True,
     sun_min_a: Optional[float] = None,
     price_ref: Optional[float] = None,
+    price_later: Optional[list[float]] = None,
 ) -> dict[str, Any]:
     """plan_full_by with the reference price of the last week (as of
     2026.11.57). When the car has to be done (`margin` before the deadline)
@@ -547,7 +549,8 @@ def plan_full_by_ref(
     when no prices come in); once they're known, the deadline lies within
     them and the cheapest quarters are chosen as before. Doesn't it fit, no
     reference price, done within the known prices, or none known ahead:
-    plan_full_by as it is. Adds `price_ref`, `wait_kwh` and `wait_from`
+    plan_full_by as it is. `price_later`: the expected prices from the end
+    of the known ones on, when there is a price forecast. Adds `price_ref`, `wait_kwh` and `wait_from`
     (epoch, None when nothing waits)."""
     args = (net, hour0_epoch, prices, price_start_epoch, phases)
     prices_end = price_start_epoch + len(prices) * UNIT
@@ -559,6 +562,13 @@ def plan_full_by_ref(
                             battery, keep_battery, sun, sun_min_a)
         return {**plan, "price_ref": price_ref, "wait_kwh": 0.0, "wait_from": None}
 
+    if price_later and prices_end < ready:
+        # a price forecast (as of 2026.12.16): what is expected between the
+        # known prices and the time it has to be done, instead of last week's
+        count = max(math.ceil(need_kwh / (power_kw(max_a, phases) / 4) - 1e-9), 1)
+        window = price_later[:int((ready - prices_end) // UNIT)]
+        if len(window) == int((ready - prices_end) // UNIT) and len(window) >= count:
+            price_ref = round(sum(sorted(window)[:count]) / count + WAIT_MARGIN, 5)
     if price_ref is None or need_kwh <= 0.05 or ready <= prices_end or first >= prices_end:
         return plain()
     p_max = power_kw(max_a, phases)
@@ -728,6 +738,7 @@ def planned_full_by(
     sun: bool = True,
     sun_min_a: Optional[float] = None,
     price_ref: Optional[float] = None,
+    price_later: Optional[list[float]] = None,
 ) -> tuple[list[float], list[float], dict[str, Any]]:
     """A planned "full by" session (as of 2026.10.29) in the forecast: per
     hour what it takes (a full-hour value for hour 0) and the part of it in
@@ -746,7 +757,7 @@ def planned_full_by(
     prices_end = price_start_epoch + len(prices) * UNIT
     if deadline - DEADLINE_MARGIN <= prices_end or (price_ref is not None and start - start % UNIT < prices_end):
         plan = plan_full_by_ref(start, deadline, need, net, hour0_epoch, prices, price_start_epoch, phases, min_a, max_a,
-                                battery=battery, sun=sun, sun_min_a=sun_min_a, price_ref=price_ref)
+                                battery=battery, sun=sun, sun_min_a=sun_min_a, price_ref=price_ref, price_later=price_later)
     else:
         ready = max(deadline - DEADLINE_MARGIN, start + UNIT)
         amps = int(round(max_a))

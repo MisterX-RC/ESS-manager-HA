@@ -44,6 +44,7 @@ from . import price_reference
 from . import reserve
 from .price_reload import PriceReloader
 from . import price_cache as pc
+from . import price_forecast as pf
 from . import savings as sv
 from . import floor_control as fc
 from .const import (
@@ -178,6 +179,7 @@ from .const import (
     USAGE_SOURCE_ENERGY_DASHBOARD,
     CONF_ENABLE_GRID_USE_PLAN,
     CONF_BATTERY_POWER_ENTITY,
+    CONF_PRICE_FORECAST_ENTITY,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
     CONF_PRICE_PURCHASE_FEE,
@@ -400,6 +402,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._buy_line: tuple[float, float] = (1.0, 0.0)
         self._price_reference_attr: Optional[dict[str, Any]] = None
         self._price_reference_days: dict[str, Optional[float]] = {}
+        self._price_reference_expected = False
         # end of the fill hold (epoch, 2026.11.66): a charge planned while the
         # battery was about to run low is finished without the reference
         self._price_ref_fill_until: Optional[float] = None
@@ -547,6 +550,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (2026.11.64) the last good price lists, used while the sensor has none - price_cache.py
         self.price_cache = pc.PriceCache()
         self.price_lists_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_price_lists")
+        # (2026.12.16) the expected prices after the known ones - price_forecast.py
+        self.price_forecast = pf.PriceForecast()
+        self.price_forecast_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_price_forecast")
+        # buy prices of the forecast (as the plans count them), from the end of the known prices
+        self._later_buy: list[float] = []
         self._prices: dict[str, Any] = {"today": [], "tomorrow": [], "fault": False}
         # Sensors that stop updating (as of 2026.10.44) - sensor_watch.py.
         self.watch = sw.SensorWatch()
@@ -693,6 +701,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_restore(self) -> None:
         self.savings.restore(await self.savings_store.async_load())
         self.price_cache.restore(await self.price_lists_store.async_load())
+        self.price_forecast.restore(await self.price_forecast_store.async_load())
         prices = await self.price_store.async_load()
         if isinstance(prices, dict):
             self.price_model.restore(prices)
@@ -3441,6 +3450,41 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return {"price_incl": attr if mode != pi.MODE_NONE else None, "all_buy_price_incl": None}
         return {"price_incl": attr, "all_buy_price_incl": pi.apply_line(buy_price, line)}
 
+    def _update_price_forecast(self, conf: dict[str, Any], all_price: list[float], now: datetime) -> Optional[dict[str, Any]]:
+        """The expected prices after the known ones (as of 2026.12.16), as
+        the price sensor would give them; the buy prices of them for the
+        plans in `_later_buy`. None without a price forecast sensor."""
+        self._later_buy = []
+        entity = conf.get(CONF_PRICE_FORECAST_ENTITY)
+        if not entity or len(self._prices["today"]) <= 25:   # (a price per hour: not supported)
+            return None
+        forecast = self.price_forecast
+        state = self.hass.states.get(entity)
+        usable = state is not None and state.state != "unavailable"
+        midnight = dt_util.start_of_local_day()
+        if forecast.update(state.attributes if usable else {}, all_price, int(midnight.timestamp()), now.timestamp(),
+                           now.tzinfo):
+            self.hass.async_create_task(self.price_forecast_store.async_save(forecast.as_store()))
+        start = dt_util.as_local(dt_util.utc_from_timestamp(forecast.start))
+        a, b = self._buy_line
+
+        def buy_of(prices: list[Optional[float]]) -> list[Optional[float]]:
+            return [None if p is None else round(a * p + b, 5) for p in self._savings_buy_of(prices, start)]
+
+        self._later_buy = [float(p) for p in buy_of(forecast.price) if p is not None]
+        # up to the end of the third day: what the price card shows
+        end = dt_util.start_of_local_day(now.date() + timedelta(days=3)).timestamp()
+        return forecast.attribute(buy_of, int((end - forecast.start) // pf.UNIT))
+
+    def _later_price_limit(self, plan_buy: list[float], known_hours_left: float) -> Any:
+        """What a charge for after the known prices may cost now: the estimate
+        for the night after them (2026.12.5), and with a price forecast at
+        most what it's expected to cost then (2026.12.16)."""
+        night = price_reference.night_estimate(plan_buy, known_hours_left)
+        if night is None or not self._later_buy:
+            return night
+        return pf.limit(self._later_buy, night)
+
     def _price_reference_now(self, now: datetime, hours_left: float,
                              hours_to_empty: Optional[int]) -> tuple[Optional[float], Optional[float], str]:
         """The reference price (buy price incl, as the plans use it) when it
@@ -3449,6 +3493,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Also the reference itself and the reason before the fill hold
         (2026.11.66), for `_price_reference_after_plan`."""
         ref, days = self._price_reference_value(now)
+        # with a price forecast: what buying after the known prices is
+        # expected to cost, instead of what it cost last week (2026.12.16)
+        expected = pf.cheap(self._later_buy)
+        self._price_reference_expected = expected is not None
+        ref = expected if expected is not None else ref
         raw = price_reference.active_reason(ref, hours_left, hours_to_empty)
         reason = price_reference.fill_reason(raw, self._price_ref_fill_until, now.timestamp())
         self._price_reference_days = days
@@ -3459,7 +3508,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         until = self._price_ref_fill_until
         self._price_reference_attr = price_reference.attribute(
             ref, reason, self._price_reference_days, now.date(),
-            dt_util.as_local(dt_util.utc_from_timestamp(until)).isoformat() if until is not None else None)
+            dt_util.as_local(dt_util.utc_from_timestamp(until)).isoformat() if until is not None else None,
+            self._price_reference_expected)
 
     def _price_reference_after_plan(self, now: datetime, ref: Optional[float], raw: str, used: Optional[float],
                                     plan: Optional[dict], cur_unit: int) -> bool:
@@ -3793,6 +3843,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         price_incl = await self._async_price_incl(conf, all_price, buy_price, units.price_unit(now), now)
         plan_buy = price_incl["all_buy_price_incl"] or buy_price
         plan_sell = all_price
+        price_forecast_attr = self._update_price_forecast(conf, all_price, now)
         if self.savings.note_prices(now.date().isoformat(), [float(p) for p in today_price]):
             self.hass.async_create_task(self.savings_store.async_save(self.savings.as_store()))
         self._savings_start(conf, today_price and [float(p) for p in today_price] or [], now)
@@ -4032,6 +4083,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # (as of 2026.11.57) a "full by" after the known prices: the known
             # quarters only up to the reference price, see ev_charger.plan_full_by_ref
             ev_victron["price_ref"] = self._price_reference_value(now)[0]
+            # with a price forecast: what is expected before the car has to be done (2026.12.16)
+            ev_victron["price_later"] = list(self._later_buy)
         if conf.get(CONF_EV_ENABLED):
             ev_total, ev_attribute = self.ev.update(
                 {
@@ -4488,7 +4541,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                 # what's needed after the known prices only below the estimate
                 # for the night after them (2026.12.5)
-                later_max = price_reference.night_estimate(plan_buy, known_hours_left)
+                # - with a price forecast below what it is expected to cost then
+                later_max = self._later_price_limit(plan_buy, known_hours_left)
                 self._low_charge_plan = _low_plan(ref_price)
                 # a charge planned while the battery was about to run low is
                 # finished without the reference (2026.11.66); once that hold
@@ -4882,6 +4936,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # how it was learned),
             # all_buy_price_incl (selling is the bare all_price)
             **price_incl,
+            # the expected prices after the known ones (as of 2026.12.16) - price_forecast.py
+            "price_forecast": price_forecast_attr,
             # what the battery saves (as of 2026.11.0) - the savings card
             "savings": self.savings.attribute(self._buy_line),
             # Where the "tomorrow" half of all_price begins (i.e. len(today's

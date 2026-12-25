@@ -12,9 +12,27 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
-## [2026.12.16] - 2026-12-24
+## [2026.12.16] - 2026-12-25
 
 ### Added
+- **Price forecast sensor** (optional, Configure > page 1): a sensor with the
+  expected prices after the known ones, from any source, as a table in its
+  attributes (see [Prices](docs/prices.md#price-forecast)). Whether the source
+  counts VAT or a fee like the price sensor does is worked out from the prices
+  both know; a source that doesn't follow the price sensor isn't used.
+  - **Price card: three days instead of two** - what isn't published yet shows
+    the expected price as light bars with a dashed top and the band around it;
+    a real price takes its place as soon as it's in.
+  - **Waiting for a cheaper moment**: what buying later is expected to cost
+    takes the place of the last week's reference price, for the battery and
+    for a car's "full by" after the known prices. What's needed after the
+    known prices waits when it's expected to be cheaper then; a dear forecast
+    never makes the battery buy more now. Selling, spikes, the emergency
+    reserve and the minimum SOC don't use the forecast.
+  - The last 60 forecasts are kept (and in the diagnostics), to check how good
+    they were.
+
+  Without the sensor nothing changes.
 - **Categories in the manifest**, so people can find the integration by what
   it does: solar and batteries, EV charging, and heat pumps. Nothing changes
   in how it works.

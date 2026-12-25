@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from .control import (
     ACTION_CHARGE,
@@ -294,7 +294,7 @@ def _schedule_charge(
     holds_out: Optional[list[int]] = None,
     deficit: bool = False,
     price_ref: Optional[float] = None,
-    later_max: Optional[float] = None,
+    later_max: "Optional[float | Callable[[int, int], Optional[float]]]" = None,
     blocked_units: Optional[set[int]] = None,
     spare_units: Optional[dict[int, float]] = None,
 ) -> list[int]:
@@ -323,7 +323,9 @@ def _schedule_charge(
     cheaper than this - the cheapest quarter of the last known hour, the
     estimate for the night after it (prices usually run on from there, and
     a block up to midnight simply carries on after it). The rest waits for
-    the prices.
+    the prices. With a price forecast (as of 2026.12.16) it's a function
+    (quarters after the known prices, quarters of charging) -> that limit
+    (price_forecast.limit).
 
     `rates`: what the grid really adds per quarter (grid_charge_rates);
     cost per kWh = (bought - sent straight back) / added. `import_per_unit`
@@ -455,7 +457,7 @@ def _schedule_charge(
     # the cheaper part of the known quarters - at most their average buy
     # price: where soft parts may go (2026.10.40)
     known = [buy[u] for u in range(cur_unit, n) if judged[u] > 1e-6]
-    soft_max = sum(known) / len(known) if known else math.inf
+    soft_max = known_mean = sum(known) / len(known) if known else math.inf
     # the house from the grid only below the lowest known price after the
     # losses of putting energy in and taking it out again (2026.10.41):
     # above it, a charge at that lowest price would be cheaper
@@ -470,9 +472,10 @@ def _schedule_charge(
         if hold_factor > 0:
             hold_max = min(hold_max, price_ref / (ce * hold_factor))
 
+    soft_top = soft_max
     met: list[tuple[int, float, bool]] = []
     for deadline, need, hard in sorted(requirements):
-        later = deadline > n
+        later, needed_at = deadline > n, deadline
         if deadline > n:
             # needed after the known prices: bought now where it fits and is
             # cheap, the rest when the prices come in (as of 2026.10.40)
@@ -480,7 +483,17 @@ def _schedule_charge(
             deadline = n
         # what's needed after them only below the estimate for the night
         # after them (2026.12.5): an equal price after midnight is as good
-        part_max = min(soft_max, later_max - 1e-6) if (later and later_max is not None) else soft_max
+        part_max = soft_max
+        if later and callable(later_max):
+            # a price forecast (as of 2026.12.16): at most what charging for it
+            # after the known prices is expected to cost, before it's needed
+            rate = max(rates[cur_unit:n], default=0.0)
+            missing = max(need - delivered_before(chosen, deadline), 0.0)
+            expected = later_max(needed_at - n, math.ceil(missing / rate) if rate > 1e-6 else 4)
+            part_max = known_mean if expected is None else min(known_mean, expected - 1e-6)
+            soft_top = max(soft_top, part_max)
+        elif later and later_max is not None:
+            part_max = min(soft_max, later_max - 1e-6)
         # what's in by the deadline, kept up to date as quarters are chosen
         # (as of 2026.10.44 - summed again on every step before)
         got = delivered_before(chosen, deadline)
@@ -576,7 +589,7 @@ def _schedule_charge(
                 continue
             fitting = [u for u in options if rates[u] > 1e-6 and fits(u)] or options
             pick = min(fitting, key=lambda u: (round(cost(u), 6) if rates[u] > 1e-6 else 1e9, u))
-            if buy[pick] > soft_max + 1e-9 and not hard_needs(chosen - set(run)):
+            if buy[pick] > soft_top + 1e-9 and not hard_needs(chosen - set(run)):
                 # only soft parts in it and lengthening it would reach into
                 # the dearer quarters: left out instead (as of 2026.10.40)
                 for u in run:
@@ -1780,7 +1793,7 @@ def compute_low_charge_plan(
     deficit: bool = False,
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
-    later_max: Optional[float] = None,
+    later_max: "Optional[float | Callable[[int, int], Optional[float]]]" = None,
     blocked_units: Optional[set[int]] = None,
     spare_units: Optional[dict[int, float]] = None,
     floor_by_hour: Optional[list[float]] = None,
@@ -2102,7 +2115,7 @@ def _soft_low_charge(
     deficit: bool = False,
     sun_extra: Optional[list[float]] = None,
     price_ref: Optional[float] = None,
-    later_max: Optional[float] = None,
+    later_max: "Optional[float | Callable[[int, int], Optional[float]]]" = None,
     blocked_units: Optional[set[int]] = None,
     spare_units: Optional[dict[int, float]] = None,
     floor_by_hour: Optional[list[float]] = None,

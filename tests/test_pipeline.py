@@ -41,6 +41,7 @@ sensor_watch = _load("sensor_watch")
 price_incl = _load("price_incl")
 savings = _load("savings")
 price_reference = _load("price_reference")
+price_forecast = _load("price_forecast")
 
 FAILURES = []
 
@@ -7878,6 +7879,65 @@ check("reserve: a sale stops at the reserve instead of minimum + buffer",
       _rs_s0["block_kwh"] == 5.0 and _rs_s1["block_kwh"] == 2.0)
 check("reserve: lower than minimum + buffer it changes nothing for a sale",
       plans.compute_high_discharge_plan(None, 0, _rs_sf, floor_by_hour=[2.5] * 48, **_rs_hd) == _rs_s0)
+
+# (2026.12.16) the price forecast after the known prices
+_pf_utc = ZoneInfo("UTC")
+_pf_t0 = datetime(2026, 11, 24, tzinfo=_pf_utc)
+_pf_mid = int(_pf_t0.timestamp())
+_pf_rows = [{"start": (_pf_t0 + timedelta(hours=h)).isoformat(), "price": 0.1 + 0.01 * (h % 5), "low": 0.05, "high": 0.2} for h in range(48)]
+_pf_read = price_forecast.read({"forecast": _pf_rows, "made_at": _pf_t0.isoformat()}, _pf_utc)
+check("price forecast: a list with prices per hour is read as quarters",
+      len(_pf_read["points"]) == 192 and _pf_read["points"][_pf_mid + 7 * 900] == (None, 0.11, 0.05, 0.2) and _pf_read["made"] == _pf_mid)
+check("price forecast: a sensor without a table gives nothing",
+      price_forecast.read({"friendly_name": "x"}, _pf_utc)["points"] == {} and price_forecast.read(None, _pf_utc)["points"] == {})
+_pf_pairs = [(0.05 + 0.002 * i, 1.21 * (0.05 + 0.002 * i) + 0.02) for i in range(96)]
+_pf_line, _pf_why = price_forecast.fit(_pf_pairs)
+check("price forecast: VAT and a fee in the price sensor are found from the known prices",
+      _pf_why == "ready" and abs(_pf_line["a"] - 1.21) < 1e-4 and abs(_pf_line["b"] - 0.02) < 1e-4)
+check("price forecast: too few or too flat prices -> no line yet",
+      price_forecast.fit(_pf_pairs[:20]) == (None, "learning") and price_forecast.fit([(0.1, 0.12)] * 96) == (None, "learning"))
+_pf_flat = [(0.1, 0.1 * 1.21 + 0.02)] * 96
+check("price forecast: on a flat day the line from before stays while it fits",
+      price_forecast.fit(_pf_flat, _pf_line) == (_pf_line, "kept") and price_forecast.fit([(0.1, 0.3)] * 96, _pf_line)[0] is None)
+check("price forecast: a source that doesn't follow the price sensor isn't used",
+      price_forecast.fit([(0.05 + 0.002 * i, 0.1 + 0.05 * ((i * 7) % 11) / 11) for i in range(96)], _pf_line) == (None, "mismatch"))
+_pf_hour = [(0.05 + 0.002 * (i // 4) * 4 + 0.02 * (i % 4 - 1.5), 1.21 * (0.05 + 0.002 * (i // 4) * 4)) for i in range(96)]
+check("price forecast: a price sensor with the hour's price in every quarter still gives the line",
+      price_forecast.fit(_pf_hour)[1] == "ready" and abs(price_forecast.fit(_pf_hour)[0]["a"] - 1.21) < 1e-3)
+check("price forecast: a cheap moment = the 6 cheapest of the next 24 hours plus the margin, not with too few hours",
+      abs(price_forecast.cheap([0.1] * 24 + [0.3] * 72 + [0.0] * 96) - 0.11) < 1e-9 and price_forecast.cheap([0.1] * 60) is None)
+_pf_lim = price_forecast.limit([0.30] * 40 + [0.10] * 56, 0.25)
+check("price forecast: the limit is what's expected before the energy is needed, never above the night estimate",
+      _pf_lim(40, 8) == 0.25 and abs(_pf_lim(60, 8) - 0.11) < 1e-9 and _pf_lim(2, 8) == 0.25 and abs(_pf_lim(200, 8) - 0.11) < 1e-9)
+_pf_f = price_forecast.PriceForecast()
+_pf_known = [0.05 + 0.002 * (i % 96) for i in range(96)]
+_pf_table = {"columns": ["time_utc", "known_market_price", "forecast_p10", "forecast_p50", "forecast_p90"],
+             "forecast_made_at_utc": _pf_t0.isoformat(),
+             "rows": [[(_pf_t0 + timedelta(minutes=15 * i)).isoformat()] + ([_pf_known[i], None, None, None] if i < 96 else [None, 0.02, 0.05, 0.08])
+                      for i in range(288)]}
+_pf_new = _pf_f.update(_pf_table, _pf_known, _pf_mid, _pf_mid + 36000, _pf_utc)
+check("price forecast: joined to the last known hour, the shift fades out",
+      _pf_new and _pf_f.status == "ready" and len(_pf_f.price) == 192 and abs(_pf_f.price[0] - sum(_pf_known[-4:]) / 4) < 1e-4
+      and abs(_pf_f.price[-1] - 0.05) < 0.005 and abs(_pf_f.high[0] - _pf_f.low[0] - 0.06) < 1e-4)
+check("price forecast: the same one again is nothing new to store", not _pf_f.update(_pf_table, _pf_known, _pf_mid, _pf_mid + 36300, _pf_utc))
+_pf_f.update(_pf_table, _pf_known, _pf_mid, _pf_mid + 31 * 3600, _pf_utc)
+check("price forecast: too old -> not used", _pf_f.status == "too_old" and _pf_f.price == [])
+
+# ... a charge for after the known prices waits when it's expected to be cheaper then
+check("after the known prices with a price forecast: cheaper then than the cheap known quarters -> it waits",
+      _lm_plan(_lm_cheap, price_forecast.limit([0.20] * 96, 0.48)) == [])
+check("after the known prices with a price forecast: a dear one changes nothing",
+      sorted(_lm_plan(_lm_cheap, price_forecast.limit([0.90] * 96, 0.48))) == [0, 1]
+      and _lm_plan(_lm_buy, price_forecast.limit([0.90] * 96, 0.48)) == [])
+_pf_c0 = _rf_z(8.75, 0.35)
+_pf_kw = dict(sun=False, sun_min_a=13, price_ref=0.35)
+_pf_c1 = evc.plan_full_by_ref(_rf_now, _rf_dl, 8.75, _rf_net, _rf_now, _rf_pr, _rf_ps, 1, 13, 13, price_later=[0.20] * 40, **_pf_kw)
+_pf_c2 = evc.plan_full_by_ref(_rf_now, _rf_dl, 8.75, _rf_net, _rf_now, _rf_pr, _rf_ps, 1, 13, 13, price_later=[0.40] * 40, **_pf_kw)
+check("full by with a price forecast: cheaper after the known prices -> it waits for them",
+      _pf_c0["wait_kwh"] == 0 and _pf_c1["wait_kwh"] == 8.75 and abs(_pf_c1["price_ref"] - 0.21) < 1e-9)
+check("full by with a price forecast: dearer after them -> the known quarters", _pf_c2["wait_kwh"] == 0)
+check("full by with a price forecast that ends too early: last week's reference",
+      evc.plan_full_by_ref(_rf_now, _rf_dl, 8.75, _rf_net, _rf_now, _rf_pr, _rf_ps, 1, 13, 13, price_later=[0.20] * 8, **_pf_kw) == _pf_c0)
 
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")

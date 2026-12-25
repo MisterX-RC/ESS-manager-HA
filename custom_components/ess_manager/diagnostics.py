@@ -182,6 +182,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "balance_hold": getattr(coordinator, "_balance_hold", False),
         # (2026.11.64) the stored price lists and where this cycle's prices came from
         "price_cache": coordinator.price_cache.as_diag(),
+        # (2026.12.16) the price forecast: its line to the price sensor, and the last forecasts
+        "price_forecast": coordinator.price_forecast.as_diag(),
     }
     result["numbers"] = {
         key: _jsonable(getattr(entity, "native_value", None)) for key, entity in sorted(coordinator._numbers.items())

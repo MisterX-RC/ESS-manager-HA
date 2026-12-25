@@ -3,7 +3,7 @@
  * shown in the dashboard's "Add card" picker:
  *
  *   custom:ess-manager-battery-card   battery forecast: five whole days, measured + expected
- *   custom:ess-manager-price-card     today's and tomorrow's prices with the planned moments
+ *   custom:ess-manager-price-card     today's and tomorrow's prices (and the forecast after them) with the planned moments
  *   custom:ess-manager-status-card    Sell / Buy blocks, price plans, control toggle, timeline
  *   custom:ess-manager-ev-card        the electric car's charging sessions (as of 2026.10.11)
  *   custom:ess-manager-heatpump-card  the heat pump forecast from the weather (as of 2026.10.16)
@@ -72,6 +72,9 @@ const I18N = {
     plan_export: "Solar export", plan_exported: "Exported", export_expected: "Export expected", legend_export: "Solar export",
     ed_export_color: "Solar export", tip_grid_use: "House from the grid", tip_export: "Solar export (expected)",
     no_prices: "No prices yet",
+    price_expected: "expected", price_band: "likely between", legend_expected: "Expected price", price_exp_label: "exp.",
+    price_exp_info: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - not in use now",
+    price_exp_used: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - in use: above it the plans wait",
     stored_prices: "Stored prices - the price sensor has none; known until", stored_prices_tip: "The price sensor has had no up-to-date prices and reloading its integration didn't help - the plans use the prices stored earlier",
     price_ref_label: "ref", price_ref_info: "Reference price: the median over the last 7 days of each day's 6 cheapest hours (buy price) - not in use now",
     price_ref_used: "Reference price: the median over the last 7 days of each day's 6 cheapest hours (buy price) - in use: the plans only buy at or below it while later prices aren't known",
@@ -326,6 +329,9 @@ const I18N = {
     plan_export: "Teruglevering", plan_exported: "Teruggeleverd", export_expected: "Teruglevering verwacht", legend_export: "Teruglevering",
     ed_export_color: "Teruglevering", tip_grid_use: "Huis uit het net", tip_export: "Teruglevering (verwacht)",
     no_prices: "Nog geen prijzen",
+    price_expected: "verwacht", price_band: "waarschijnlijk tussen", legend_expected: "Verwachte prijs", price_exp_label: "verw.",
+    price_exp_info: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - nu niet in gebruik",
+    price_exp_used: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - in gebruik: daarboven wachten de plannen",
     stored_prices: "Opgeslagen prijzen - de prijssensor heeft er geen; bekend tot", stored_prices_tip: "De prijssensor heeft geen actuele prijzen en herladen van de integratie hielp niet - de plannen gebruiken de eerder opgeslagen prijzen",
     price_ref_label: "ref", price_ref_info: "Referentieprijs: de mediaan over de afgelopen 7 dagen van de 6 goedkoopste uren per dag (inkoopprijs) - nu niet in gebruik",
     price_ref_used: "Referentieprijs: de mediaan over de afgelopen 7 dagen van de 6 goedkoopste uren per dag (inkoopprijs) - in gebruik: zolang latere prijzen onbekend zijn, kopen de plannen alleen tot deze prijs",
@@ -1670,7 +1676,7 @@ class EssManagerPriceCard extends EssChartCard {
   static get info() {
     return {
       name: "ESS Manager - Prices",
-      description: "Today's and tomorrow's prices coloured by price level, with the planned buy / sell moments.",
+      description: "Today's and tomorrow's prices coloured by price level, with the planned buy / sell moments - and the expected prices after them with a price forecast.",
       schema: PRICE_SCHEMA,
       defaults: PRICE_DEFAULTS,
       labels: {
@@ -1752,10 +1758,17 @@ class EssManagerPriceCard extends EssChartCard {
     // 15-minute prices; an hourly price list (24 values a day) works too.
     const unitMs = (num(attrs.today_price_units) || 96) <= 25 ? HOUR_MS : UNIT_MS;
     const n = prices.length;
-    // Always two whole days (today and tomorrow); until tomorrow's prices are
-    // published, that half stays empty.
-    const twoDays = nextMidnight(this._hass, nextMidnight(this._hass, T0));
-    const T1 = Math.max(twoDays, T0 + n * unitMs);
+    // Always whole days: today and tomorrow, and with a price forecast (as of
+    // 2026.12.16) the day after. What isn't published yet shows the expected
+    // price, or stays empty without one; a real price takes its place.
+    const fc = attrs.price_forecast && unitMs === UNIT_MS ? attrs.price_forecast : null;
+    const fcOf = (bare, bought) => ((fc && (view === "buy" ? fc[bought] : fc[bare])) || []).map(num);
+    const expected = fcOf("price", "buy");
+    const expLow = fcOf("low", "buy_low");
+    const expHigh = fcOf("high", "buy_high");
+    const midnights = [nextMidnight(this._hass, T0)];
+    for (let d = 1; d < (fc ? 3 : 2); d++) midnights.push(nextMidnight(this._hass, midnights[d - 1]));
+    const T1 = Math.max(midnights[midnights.length - 1], T0 + n * unitMs);
     const slots = Math.max(n, Math.round((T1 - T0) / unitMs));
     const cur = clamp(Math.floor((now - T0) / unitMs), 0, n - 1);
     const W = width;
@@ -1783,7 +1796,9 @@ class EssManagerPriceCard extends EssChartCard {
     const top = windows.length || surplus.length || gridUse.length || exportExp.length ? 18 : 8;
     const H = Math.max(clamp(Number(opt.height) || 170, 100, 600) - 18, 60);
     const bottom = top + H;
-    const valid = prices.filter((v) => v !== null);
+    expected.length = Math.min(expected.length, slots - n);
+    const nAll = n + expected.length;
+    const valid = prices.concat(expected).filter((v) => v !== null);
     // The buy price line only when it differs from the price (a transport
     // tariff is set); without one it would just trace the top of the bars.
     const showBuyLine = opt.show_buy_line !== false && buy.some((v, i) => v !== null && prices[i] !== null && Math.abs(v - prices[i]) > 1e-6);
@@ -1799,6 +1814,8 @@ class EssManagerPriceCard extends EssChartCard {
       || ((attrs.ev || {}).sessions || []).some((x) => x && x.full_by && x.full_by.wait_from);
     let lo = Math.min(0, ...valid, ...lineVals);
     let hi = Math.max(...valid, ...lineVals);
+    // the band counts for the scale too, but never squeezes the prices themselves
+    if (expected.length) hi = Math.max(hi, Math.min(Math.max(hi, ...expHigh.slice(0, expected.length).filter((v) => v !== null)), hi * 1.25));
     const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5];
     const step = steps.find((s) => (hi - lo) / s <= 5) || 10;
     // round outwards to whole steps; the tiny margin absorbs float noise
@@ -1811,8 +1828,8 @@ class EssManagerPriceCard extends EssChartCard {
     const xi = (i) => X0 + i * bw;
     const y = (v) => top + ((hi - v) / (hi - lo)) * H;
     const base = y(0);
-    this._geo = { W, X0, top, H, bottom, bw, xi, y, T0, unitMs, n, slots };
-    this._prices = { prices, buy, incl, inclBuy, inclSell };
+    this._geo = { W, X0, top, H, bottom, bw, xi, y, T0, unitMs, n, nAll, slots };
+    this._prices = { prices, buy, incl, inclBuy, inclSell, expected, expLow, expHigh, view };
 
     // colour by level: negative apart, then cheap -> average -> expensive
     const pmin = Math.max(0, Math.min(...valid));
@@ -1927,24 +1944,38 @@ class EssManagerPriceCard extends EssChartCard {
       const d = buy.map((v, i) => (v === null ? "" : `${i === 0 || buy[i - 1] === null ? "M" : "L"}${r1(xi(i))} ${r1(y(v))}H${r1(xi(i + 1))}`)).join("");
       buyLine = `<path d="${d}" fill="none" style="stroke:var(--primary-text-color, #e8e8e8)" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 2"/>`;
     }
-    const dayLine = nextMidnight(this._hass, T0);
+    // the expected prices: light bars with a dashed top, the band around them
+    let expSvg = "";
+    if (expected.length) {
+      const ys = (v) => r1(y(clamp(v, lo, hi)));
+      const barsOf = expected.map((v, k) => (v === null ? "" : `M${r1(xi(n + k))} ${r1(base)}V${ys(v)}H${r1(xi(n + k) + bw - gap)}V${r1(base)}Z`)).join("");
+      const lineOf = expected.map((v, k) => (v === null ? "" : `${k === 0 || expected[k - 1] === null ? "M" : "L"}${r1(xi(n + k))} ${ys(v)}H${r1(xi(n + k + 1))}`)).join("");
+      const ks = expected.map((v, k) => k).filter((k) => expLow[k] != null && expHigh[k] != null);
+      const band = ks.length
+        ? `M${ks.map((k) => `${r1(xi(n + k) + bw / 2)} ${ys(expHigh[k])}`).join("L")}L${ks.slice().reverse().map((k) => `${r1(xi(n + k) + bw / 2)} ${ys(expLow[k])}`).join("L")}Z`
+        : "";
+      expSvg = `<path d="${barsOf}" fill="url(#lvl)" fill-opacity="0.32"/>
+        ${band ? `<path d="${band}" style="fill:var(--primary-text-color, #e8e8e8)" fill-opacity="0.1"/>` : ""}
+        <path d="${lineOf}" fill="none" stroke="url(#lvl)" stroke-width="1.6" stroke-dasharray="4 2.5"/>`;
+    }
     const svg = `<defs>${grad}</defs>${axis}${sunUnder}${under}
-      <path d="${bars(all)}" fill="url(#lvl)" fill-opacity="0.75"/>
+      <path d="${bars(all)}" fill="url(#lvl)" fill-opacity="0.75"/>${expSvg}
       <path d="${bars(all.filter(inWindow))}" fill="url(#lvl)"/>
-      ${sunStreaks}${streaks}${buyLine}${refPrice !== null ? `<g><title>${esc(this._t(refUsed ? "price_ref_used" : "price_ref_info"))}</title>
+      ${sunStreaks}${streaks}${buyLine}${refPrice !== null ? `<g><title>${esc(this._t(`${pref.source === "forecast" ? "price_exp" : "price_ref"}_${refUsed ? "used" : "info"}`))}</title>
         <line x1="${X0}" y1="${r1(y(refPrice))}" x2="${W}" y2="${r1(y(refPrice))}" style="stroke:var(--primary-text-color, #e8e8e8)" stroke-opacity="${refUsed ? 0.9 : 0.45}" stroke-width="${refUsed ? 1.5 : 1}" stroke-dasharray="6 4"/>
-        <text x="${W - 2}" y="${r1(y(refPrice) - 4)}" text-anchor="end" style="font-size:10px;fill:var(--primary-text-color, #e8e8e8);paint-order:stroke;stroke:${bg};stroke-width:3px;stroke-linejoin:round" fill-opacity="${refUsed ? 0.95 : 0.6}">${esc(this._t("price_ref_label"))} ${esc(f.money(refPrice))}</text></g>` : ""}
+        <text x="${W - 2}" y="${r1(y(refPrice) - 4)}" text-anchor="end" style="font-size:10px;fill:var(--primary-text-color, #e8e8e8);paint-order:stroke;stroke:${bg};stroke-width:3px;stroke-linejoin:round" fill-opacity="${refUsed ? 0.95 : 0.6}">${esc(this._t(pref.source === "forecast" ? "price_exp_label" : "price_ref_label"))} ${esc(f.money(refPrice))}</text></g>` : ""}
       <rect x="${X0}" y="0" width="${r1(clamp(xNow - X0, 0, W - X0))}" height="${r1(bottom + 8)}" style="fill:${bg}" fill-opacity="0.6"/>
-      ${dayLine ? `<line x1="${r1(x(dayLine))}" y1="${top - 4}" x2="${r1(x(dayLine))}" y2="${r1(bottom + 8)}" stroke="rgba(127,127,127,.45)"/>` : ""}
-      ${n < slots ? `<text x="${r1((xi(n) + W) / 2)}" y="${r1(top + H / 2)}" text-anchor="middle" style="font-size:11px">${esc(this._t("no_prices"))}</text>` : ""}
+      ${midnights.slice(0, -1).map((m) => `<line x1="${r1(x(m))}" y1="${top - 4}" x2="${r1(x(m))}" y2="${r1(bottom + 8)}" stroke="rgba(127,127,127,.45)"/>`).join("")}
+      ${nAll < slots - 4 ? `<text x="${r1((xi(nAll) + W) / 2)}" y="${r1(top + H / 2)}" text-anchor="middle" style="font-size:11px">${esc(this._t("no_prices"))}</text>` : ""}
       <line x1="${r1(xNow)}" y1="${top - 4}" x2="${r1(xNow)}" y2="${r1(bottom)}" style="stroke:var(--primary-text-color, #e8e8e8)" stroke-width="1.2"/>
       ${prices[cur] !== null ? `<circle cx="${r1(xNow)}" cy="${r1(y(prices[cur]))}" r="4" style="fill:var(--primary-text-color, #e8e8e8);stroke:${bg}" stroke-width="2"/>` : ""}`;
 
-    // hour labels: every 6 hours, the new day by name
+    // hour labels: every 6 hours (12 when three days leave too little room), the new day by name
     let hours = "";
-    for (let h = 0; T0 + h * HOUR_MS < T1; h += 6) {
+    const every = ((W - X0) / ((T1 - T0) / HOUR_MS)) * 6 < 34 ? 12 : 6;
+    for (let h = 0; T0 + h * HOUR_MS < T1; h += every) {
       const t = T0 + h * HOUR_MS;
-      const isDay = dayLine && Math.abs(t - dayLine) < HOUR_MS;
+      const isDay = midnights.some((m) => Math.abs(t - m) < HOUR_MS);
       if (h === 0 && !isDay) {
         hours += `<span style="left:${r1(x(t))}px">00</span>`;
         continue;
@@ -1984,6 +2015,7 @@ class EssManagerPriceCard extends EssChartCard {
     }
     const legend = opt.legend === false ? "" : `<div class="legend">
       <span><i style="width:36px;background:linear-gradient(90deg, ${opt.negative_color}, ${opt.cheap_color}, ${opt.mid_color}, ${opt.high_color})"></i>${esc(this._t("legend_level"))}</span>
+      ${expected.length ? `<span><i style="width:14px;height:0;border-top:2px dashed ${opt.mid_color};border-radius:0"></i>${esc(this._t("legend_expected"))}</span>` : ""}
       <span><i style="background:${tint(opt.sell_color, 0.6)}"></i>${esc(this._t("legend_sell"))}</span>
       <span><i style="background:${tint(opt.buy_color, 0.6)}"></i>${esc(this._t("legend_buy"))}</span>
       ${surplus.length ? `<span><i style="background:${tint(sc, 0.6)}"></i>${esc(this._t("legend_surplus"))}</span>` : ""}
@@ -2048,15 +2080,16 @@ class EssManagerPriceCard extends EssChartCard {
     const g = this._geo;
     const f = formats(this._hass);
     const i = clamp(Math.floor(px / g.bw), 0, g.slots - 1);
-    if (i >= g.n) {
-      // tomorrow's prices aren't known yet
+    if (i >= g.nAll) {
+      // no price known or expected
       cross.innerHTML = "";
       tip.style.display = "none";
       return;
     }
     const t = g.T0 + i * g.unitMs;
-    const p = this._prices.prices[i];
-    const b = this._prices.buy[i];
+    const k = i - g.n; // from 0 on: an expected price
+    const p = k >= 0 ? this._prices.expected[k] : this._prices.prices[i];
+    const b = k >= 0 ? null : this._prices.buy[i];
     const xx = g.xi(i) + g.bw / 2;
     cross.innerHTML = `<line x1="${r1(xx)}" y1="${g.top}" x2="${r1(xx)}" y2="${g.bottom}" style="stroke:var(--primary-text-color, #e8e8e8)" stroke-opacity="0.7" stroke-dasharray="3 3"/>${
       p === null ? "" : `<circle cx="${r1(xx)}" cy="${r1(g.y(p))}" r="4" style="fill:var(--primary-text-color, #e8e8e8)" stroke="rgba(0,0,0,.5)" stroke-width="1.5"/>`
@@ -2064,7 +2097,11 @@ class EssManagerPriceCard extends EssChartCard {
     const w = (this._windows || []).find((win) => t + g.unitMs > win.start && t < win.stop);
     let html = `<div class="row"><b>${esc(f.dayLabel(t))} \u00b7 ${esc(f.time(t))}\u2013${esc(f.time(t + g.unitMs))}</b></div>`;
     const P = this._prices;
-    if (P.incl) {
+    if (k >= 0) {
+      const kind = !P.view ? this._t("price") : P.view === "sell" ? `${this._t("sell_price")} \u00b7 ${this._t("excl_tax")}` : `${this._t("buy_price")} \u00b7 ${this._t("incl_tax")}`;
+      if (p !== null) html += `<div class="row"><span class="k">${esc(kind)} \u00b7 ${esc(this._t("price_expected"))}</span><b>${esc(f.money(p))}</b></div>`;
+      if (P.expLow[k] != null && P.expHigh[k] != null) html += `<div class="row"><span class="k">${esc(this._t("price_band"))}</span><b>${esc(f.money(P.expLow[k]))} \u2013 ${esc(f.money(P.expHigh[k]))}</b></div>`;
+    } else if (P.incl) {
       const sellTax = "excl_tax";
       if (P.inclBuy[i] !== null) html += `<div class="row"><span class="k">${esc(this._t("buy_price"))} \u00b7 ${esc(this._t("incl_tax"))}</span><b>${esc(f.money(P.inclBuy[i]))}</b></div>`;
       if (P.inclSell[i] !== null) html += `<div class="row"><span class="k">${esc(this._t("sell_price"))} \u00b7 ${esc(this._t(sellTax))}</span><b>${esc(f.money(P.inclSell[i]))}</b></div>`;

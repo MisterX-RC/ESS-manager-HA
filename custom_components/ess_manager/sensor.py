@@ -40,6 +40,8 @@ STATUS_ATTRIBUTES = [
     # prices including taxes (as of 2026.10.44) - price_incl.py
     "price_incl",
     "all_buy_price_incl",
+    # the expected prices after the known ones (as of 2026.12.16) - price_forecast.py
+    "price_forecast",
     "today_price_units",
     "solar_120h",
     "energy_usage_120h",

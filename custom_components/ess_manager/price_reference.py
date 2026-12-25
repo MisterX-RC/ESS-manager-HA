@@ -135,12 +135,14 @@ def hours_below(forecast: list[float], threshold_kwh: float) -> Optional[int]:
 
 
 def attribute(ref: Optional[float], reason: str, days: dict[str, Optional[float]], today: date,
-              fill_until: Optional[str] = None) -> dict[str, Any]:
+              fill_until: Optional[str] = None, expected: bool = False) -> dict[str, Any]:
     wanted = [(today - timedelta(days=k)).isoformat() for k in range(LOOKBACK_DAYS, 0, -1)]
     return {
         "price": None if ref is None else round(ref, 4),
         "active": reason == "active",
         "reason": reason,
         "fill_until": fill_until,
+        # from a price forecast (as of 2026.12.16) or from the last week
+        "source": "forecast" if expected else "week",
         "days": {d: (None if days.get(d) is None else round(days[d], 4)) for d in wanted if d in days},
     }
