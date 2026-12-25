@@ -30,6 +30,9 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
     diagnostics as `concept_log`), to see how often it was right. The Status
     sensor's `concept_plan` attribute has the blocks. No new setting.
 
+### Changed
+- **README**: the price card's screenshot shows the expected plan.
+
 ## [2026.12.17] - 2026-12-25
 
 ### Changed
