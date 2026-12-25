@@ -15,11 +15,12 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 ## [2026.12.16] - 2026-12-25
 
 ### Added
-- **Price forecast sensor** (optional, Configure > page 1): a sensor with the
-  expected prices after the known ones, from any source, as a table in its
-  attributes (see [Prices](docs/prices.md#price-forecast)). Whether the source
-  counts VAT or a fee like the price sensor does is worked out from the prices
-  both know; a source that doesn't follow the price sensor isn't used.
+- **Price forecast of [jeroen.nl](https://jeroen.nl)** (Configure > page 1,
+  default off): the expected prices after the known ones, with the band
+  they're likely to be in. ESS Manager fetches it itself, once an hour,
+  without an account (see [Prices](docs/prices.md#price-forecast)). Whether
+  your price sensor includes VAT or a fee is worked out from the prices both
+  know.
   - **Price card: three days instead of two** - what isn't published yet shows
     the expected price as light bars with a dashed top and the band around it;
     a real price takes its place as soon as it's in.
@@ -32,7 +33,7 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
   - The last 60 forecasts are kept (and in the diagnostics), to check how good
     they were.
 
-  Without the sensor nothing changes.
+  Without it nothing changes.
 - **Categories in the manifest**, so people can find the integration by what
   it does: solar and batteries, EV charging, and heat pumps. Nothing changes
   in how it works.

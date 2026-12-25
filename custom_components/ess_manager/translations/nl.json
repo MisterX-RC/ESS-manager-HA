@@ -8,7 +8,7 @@
           "name": "Naam",
           "battery_soc_entity": "Laadstandsensor van de accu (%)",
           "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen)",
-          "price_forecast_entity": "Prijsvoorspellingssensor (optioneel): de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten",
+          "price_forecast": "Prijsvoorspelling: de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten. Wordt één keer per uur van internet gehaald",
           "solar_forecast_entities": "Zonnevoorspelling(en): Solcast (attribuut detailedHourly - voeg zoveel dagsensoren toe als nodig voor je horizon) of Helios Forecast (de sensor Power now van elke Helios-installatie - meerdere worden opgeteld, bijv. één per dakvlak)",
           "usage_source": "Bron voor de verbruiksvoorspelling - de volgende pagina stelt die in",
           "enable_full_charge_plan": "Periodiek vol laden en balanceren aan (laadt met een interval tot 100% en houdt dat even vast zodat het BMS de cellen kan balanceren) - de sensoren volgen op de volgende pagina",
@@ -272,7 +272,7 @@
         "data": {
           "battery_soc_entity": "Laadstandsensor van de accu (%)",
           "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen)",
-          "price_forecast_entity": "Prijsvoorspellingssensor (optioneel): de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten",
+          "price_forecast": "Prijsvoorspelling: de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten. Wordt één keer per uur van internet gehaald",
           "solar_forecast_entities": "Zonnevoorspelling(en): Solcast (attribuut detailedHourly - voeg zoveel dagsensoren toe als nodig voor je horizon) of Helios Forecast (de sensor Power now van elke Helios-installatie - meerdere worden opgeteld, bijv. één per dakvlak)",
           "usage_source": "Bron voor de verbruiksvoorspelling - de volgende pagina stelt die in",
           "enable_full_charge_plan": "Periodiek vol laden en balanceren aan (laadt met een interval tot 100% en houdt dat even vast zodat het BMS de cellen kan balanceren) - de sensoren volgen op de volgende pagina",

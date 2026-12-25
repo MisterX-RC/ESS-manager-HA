@@ -8,7 +8,7 @@
           "name": "Name",
           "battery_soc_entity": "Battery state-of-charge sensor (%)",
           "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists)",
-          "price_forecast_entity": "Price forecast sensor (optional): the expected prices after the known ones - for the price card, and for waiting for a cheaper moment",
+          "price_forecast": "Price forecast: the expected prices after the known ones - for the price card, and for waiting for a cheaper moment. Fetched from the internet once an hour",
           "solar_forecast_entities": "Solar forecast sensor(s): Solcast (detailedHourly attribute - add as many day sensors as needed to cover your forecast horizon) or Helios Forecast (the Power now sensor of each Helios installation - several are added up, e.g. one per roof plane)",
           "usage_source": "Household usage forecast source - the next page sets it up",
           "enable_full_charge_plan": "Enable periodic full-charge balancing (charges to 100% on an interval and holds briefly so the BMS can balance the cells) - its sensors are asked on the next page",
@@ -272,7 +272,7 @@
         "data": {
           "battery_soc_entity": "Battery state-of-charge sensor (%)",
           "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists)",
-          "price_forecast_entity": "Price forecast sensor (optional): the expected prices after the known ones - for the price card, and for waiting for a cheaper moment",
+          "price_forecast": "Price forecast: the expected prices after the known ones - for the price card, and for waiting for a cheaper moment. Fetched from the internet once an hour",
           "solar_forecast_entities": "Solar forecast sensor(s): Solcast (detailedHourly attribute - add as many day sensors as needed to cover your forecast horizon) or Helios Forecast (the Power now sensor of each Helios installation - several are added up, e.g. one per roof plane)",
           "usage_source": "Household usage forecast source - the next page sets it up",
           "enable_full_charge_plan": "Enable periodic full-charge balancing (charges to 100% on an interval and holds briefly so the BMS can balance the cells) - its sensors are asked on the next page",

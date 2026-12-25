@@ -72,7 +72,7 @@ const I18N = {
     plan_export: "Solar export", plan_exported: "Exported", export_expected: "Export expected", legend_export: "Solar export",
     ed_export_color: "Solar export", tip_grid_use: "House from the grid", tip_export: "Solar export (expected)",
     no_prices: "No prices yet",
-    price_expected: "expected", price_band: "likely between", legend_expected: "Expected price", price_exp_label: "exp.",
+    price_source: "Price forecast, source:", price_expected: "expected", price_band: "likely between", legend_expected: "Expected price", price_exp_label: "exp.",
     price_exp_info: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - not in use now",
     price_exp_used: "What buying after the known prices is expected to cost: the 6 cheapest hours of the price forecast's next 24 hours, plus 1 cent - in use: above it the plans wait",
     stored_prices: "Stored prices - the price sensor has none; known until", stored_prices_tip: "The price sensor has had no up-to-date prices and reloading its integration didn't help - the plans use the prices stored earlier",
@@ -329,7 +329,7 @@ const I18N = {
     plan_export: "Teruglevering", plan_exported: "Teruggeleverd", export_expected: "Teruglevering verwacht", legend_export: "Teruglevering",
     ed_export_color: "Teruglevering", tip_grid_use: "Huis uit het net", tip_export: "Teruglevering (verwacht)",
     no_prices: "Nog geen prijzen",
-    price_expected: "verwacht", price_band: "waarschijnlijk tussen", legend_expected: "Verwachte prijs", price_exp_label: "verw.",
+    price_source: "Prijsvoorspelling, bron:", price_expected: "verwacht", price_band: "waarschijnlijk tussen", legend_expected: "Verwachte prijs", price_exp_label: "verw.",
     price_exp_info: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - nu niet in gebruik",
     price_exp_used: "Wat inkopen na de bekende prijzen naar verwachting kost: de 6 goedkoopste uren van de volgende 24 uur in de prijsvoorspelling, plus 1 cent - in gebruik: daarboven wachten de plannen",
     stored_prices: "Opgeslagen prijzen - de prijssensor heeft er geen; bekend tot", stored_prices_tip: "De prijssensor heeft geen actuele prijzen en herladen van de integratie hielp niet - de plannen gebruiken de eerder opgeslagen prijzen",
@@ -2023,6 +2023,9 @@ class EssManagerPriceCard extends EssChartCard {
       ${exportExp.length || windows.some((w) => w.kind === "export") ? `<span><i style="background:${tint(ec, 0.8)}"></i>${esc(this._t("legend_export"))}</span>` : ""}
       ${showBuyLine ? `<span><i style="width:12px;height:0;border-top:1px dashed var(--primary-text-color, #e8e8e8);border-radius:0"></i>${esc(this._t("legend_buy_line"))}</span>` : ""}
     </div>`;
+    // the source of the expected prices has to be named wherever they're shown (also without the legend)
+    const source = expected.length && fc.source
+      ? `<div class="src">${esc(this._t("price_source"))} <a href="https://${esc(fc.source)}" target="_blank" rel="noopener noreferrer">${esc(fc.source)}</a></div>` : "";
 
     const css = `${BASE_CSS}
       .now { display: flex; flex-direction: column; gap: 2px; flex-grow: 1; min-width: 0; }
@@ -2034,6 +2037,8 @@ class EssManagerPriceCard extends EssChartCard {
       @container (max-width: 420px) { .top { flex-direction: column; align-items: stretch; } }
       .top + div { margin-top: -8px; }
       .swap { cursor: pointer; }
+      .src { font-size: 11px; color: var(--secondary-text-color, #a0a0a0); }
+      .src a { color: inherit; }
       .stored { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #ffa500; }
     `;
     const changed = setCardContent(this, css, `
@@ -2054,7 +2059,7 @@ class EssManagerPriceCard extends EssChartCard {
         </div>
         <div class="axisrow" style="width:${W}px;margin-top:2px">${hours}</div>
       </div>
-      ${legend}
+      ${legend}${source}
     `);
     this._windows = windows;
     this._surplus = surplus;

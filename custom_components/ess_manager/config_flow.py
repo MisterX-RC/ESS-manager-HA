@@ -42,7 +42,7 @@ from .const import (
     CONF_ENABLE_GRID_USE_PLAN,
     DEFAULT_ENABLE_GRID_USE_PLAN,
     CONF_BATTERY_POWER_ENTITY,
-    CONF_PRICE_FORECAST_ENTITY,
+    CONF_PRICE_FORECAST,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
     CONF_PRICE_PURCHASE_FEE,
@@ -176,6 +176,11 @@ def _usage_source_options() -> list[selector.SelectOptionDict]:
     ]
 
 
+PRICE_FORECAST_OPTIONS = [
+    selector.SelectOptionDict(value="none", label="No (default)"),
+    selector.SelectOptionDict(value="jeroen", label="jeroen.nl"),
+]
+
 PRICE_INCL_OPTIONS = [
     selector.SelectOptionDict(value="none", label="No - the price sensor's own prices (default)"),
     selector.SelectOptionDict(value="manual", label="Enter the energy tax, purchase fee and VAT myself"),
@@ -279,9 +284,11 @@ def _sensors_schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
             vol.Required(CONF_PRICE_ENTITY, default=defaults.get(CONF_PRICE_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
-            vol.Optional(
-                CONF_PRICE_FORECAST_ENTITY, default=defaults.get(CONF_PRICE_FORECAST_ENTITY)
-            ): _optional_entity_selector(),
+            vol.Required(
+                CONF_PRICE_FORECAST, default=defaults.get(CONF_PRICE_FORECAST) or "none"
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=PRICE_FORECAST_OPTIONS, mode=selector.SelectSelectorMode.LIST)
+            ),
             vol.Required(
                 CONF_PRICE_INCL_MODE, default=defaults.get(CONF_PRICE_INCL_MODE) or "none"
             ): selector.SelectSelector(
@@ -853,7 +860,6 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
         CONF_EV_ENERGY_ENTITY,
         CONF_EV_POWER_ENTITY,
         CONF_BATTERY_POWER_ENTITY,
-        CONF_PRICE_FORECAST_ENTITY,
         CONF_PRICE_INCL_ENTITY,
         CONF_HP_TOTAL_ENTITY,
         CONF_HP_OUTDOOR_ENTITY,

@@ -13,7 +13,7 @@ browser refresh), edit a dashboard, choose **Add card** and search for
 | Card | Shows |
 |---|---|
 | ESS Manager - Battery forecast (`custom:ess-manager-battery-card`) | five whole days: the measured and the expected battery level, solar, usage, the planned buy / sell moments and how long you'd last without the grid |
-| ESS Manager - Prices (`custom:ess-manager-price-card`) | today's and tomorrow's prices coloured by price level, with the planned buy / sell moments - and the expected prices after them with a [price forecast sensor](prices.md#price-forecast) |
+| ESS Manager - Prices (`custom:ess-manager-price-card`) | today's and tomorrow's prices coloured by price level, with the planned buy / sell moments - and the expected prices after them with a [price forecast](prices.md#price-forecast) |
 | ESS Manager - Status (`custom:ess-manager-status-card`) | the planned sale and charge with their progress, the price plans, the control toggle and a timeline |
 | ESS Manager - Electric car (`custom:ess-manager-ev-card`) | the electric car's charging sessions in the planning: check, edit or add them (only with the electric car switched on, see [Electric car](electric-car.md#electric-car)) |
 | ESS Manager - Heat pump (`custom:ess-manager-heatpump-card`) | the heat pump forecast from the weather: the coming days, the energy signature and what the model has learned (only with the heat pump switched on, see [Heat pump](heat-pump.md#heat-pump)) |
@@ -119,11 +119,11 @@ Only with a planned sale does it say "Spike", "Active" and show the sale.
 **Price card.** Always two whole days: today and tomorrow (that half
 stays empty until tomorrow's prices are published), as bars coloured by price level: a gradient from cheap (green) via average
 to expensive (orange), negative prices in turquoise. With a
-[price forecast sensor](prices.md#price-forecast) it's three days: where
+[price forecast](prices.md#price-forecast) it's three days: where
 prices aren't published yet it shows the **expected price** - light bars with
 a dashed top, and the band it's likely to be in as a grey area - and a real price
 takes its place as soon as it's in. The cheapest and most expensive moment at
-the top only count real prices. Every planned buy
+the top only count real prices; the source is named under the chart. Every planned buy
 and sell block (the same list as the status card's planning panel - a
 spike charge and the low charge plan's later blocks alike) keeps its full
 colour, with a light column and a line under it in the plan's colour and

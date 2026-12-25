@@ -134,7 +134,7 @@ possible**, **Slowly now** or **Full by a time**.
   within the known prices and the cheapest quarters are chosen.
   Doesn't the rest fit in the unknown hours, or isn't there a reference
   price yet (fewer than 3 days of prices): the cheapest known quarters, as
-  before. With a [price forecast sensor](prices.md#price-forecast) the
+  before. With the [price forecast](prices.md#price-forecast) the
   reference is what charging is expected to cost between the end of the
   known prices and the time it has to be done, plus 1 cent. The answer and the card's charge plan say what waits, from when,
   and the reference price; its window shows "price not known yet".

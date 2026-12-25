@@ -94,28 +94,22 @@ the heat pump's buffer, and:
 ## Price forecast
 
 Day-ahead prices are known up to midnight, or the midnight after it once
-they're published around 13:00. Optionally choose a **Price forecast
-sensor** (Configure, page 1) with the expected prices after that. ESS
-Manager doesn't fetch a forecast itself: any sensor will do that has a table
-in its attributes, in one of these forms:
+they're published around 13:00. With **Price forecast** on `jeroen.nl`
+(Configure, page 1; default off) ESS Manager also knows what is expected
+after that: the price forecast of [jeroen.nl](https://jeroen.nl), for the
+Dutch market, per quarter with a low and a high side (the band that 80 % of
+the prices should fall in).
 
-- `columns` (a list of names) with `rows` (a list of lists), or
-- `forecast`: a list of items with those names.
+It's fetched once an hour from `https://jeroen.nl/mcp`, without an account;
+nothing about your home is sent. When that fails the last forecast stays in
+use until it's 30 hours old, then ESS Manager plans without it. The price
+sensor has to give prices per quarter. Source of the prices: jeroen.nl, used
+with permission; its [terms](https://jeroen.nl/api-voorwaarden) apply to what
+you do with them yourself.
 
-| Value | Names read |
-|---|---|
-| start of the quarter or hour | `time_utc`, `start`, `time`, `datetime`, `period_start`, `time_local` |
-| expected price | `forecast_p50`, `expected_price`, `expected`, `p50`, `price`, `value` |
-| low / high side of the band (optional) | `forecast_p10`, `low`, `p10` / `forecast_p90`, `high`, `p90` |
-| real price, where already known | `known_market_price`, `known_price`, `known` |
-
-and next to it when the forecast was made (`forecast_made_at_utc`,
-`forecast_made_at` or `made_at`). One made more than 30 hours ago isn't
-used. The price sensor has to give prices per quarter.
-
-**The same price as your price sensor.** One source gives the bare market
-price, another includes VAT or a fee. The source's real prices of today are
-therefore needed: next to the price sensor's own prices of the same quarters
+**The same price as your price sensor.** The forecast is the bare market
+price; your price sensor may include VAT or a fee. The source also gives
+today's real prices: next to the price sensor's own prices of the same quarters
 they give the line price sensor = a x source + b, and the forecast goes
 through that line. It takes at least 6 hours of prices with 2 ct between the
 cheapest and dearest; on a flat day the line from before stays. If the two don't follow each other the
@@ -134,5 +128,5 @@ the last known hour, and that shift fades out over the next day.
 
 Selling, the spike plan, full-charge balancing, the emergency reserve and
 the minimum SOC only use real prices. The Status sensor's `price_forecast`
-attribute shows the status (`ready`, `learning`, `mismatch`, `too_old`,
+attribute shows the source, the status (`ready`, `learning`, `mismatch`, `too_old`,
 `no_data`), the line and the expected prices.

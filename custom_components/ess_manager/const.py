@@ -29,8 +29,8 @@ DECISION_HISTORY_MAX = 1500
 CONF_NAME = "name"
 CONF_BATTERY_SOC_ENTITY = "battery_soc_entity"
 CONF_PRICE_ENTITY = "price_entity"
-# a forecast of the price after the known prices, optional (as of 2026.12.16) - price_forecast.py
-CONF_PRICE_FORECAST_ENTITY = "price_forecast_entity"
+# where the forecast of the price after the known prices comes from: none / jeroen (as of 2026.12.16) - price_source.py
+CONF_PRICE_FORECAST = "price_forecast"
 CONF_SOLAR_FORECAST_ENTITIES = "solar_forecast_entities"
 CONF_GRID_SETPOINT_ENTITY = "grid_setpoint_entity"
 # Polarity of that setpoint (as of v0.3.4): "charge_positive" (positive =

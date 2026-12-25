@@ -25,7 +25,7 @@ around the same prices.
   (entered by hand or learned from your supplier's price sensor) and a
   grid transport tariff. A reference price from the last week keeps the
   plans from buying at a dear moment while later prices aren't known yet;
-  with a price forecast sensor (optional) the expected prices do that.
+  with the price forecast of jeroen.nl (optional) the expected prices do that.
 - **Electric car** - a Victron EV charging station or a myenergi zappi:
   charging sessions "full by" a time (in the cheapest quarters), as soon as
   possible, slowly or on the sun, predicted from when the car is usually
@@ -78,7 +78,7 @@ the chart a tile per day.
 
 **Prices** - today's and tomorrow's prices coloured from cheap to
 expensive, the planned moments in full colour, the reference price as a
-dashed line. With a price forecast sensor also the day after, with the
+dashed line. With the price forecast switched on also the day after, with the
 expected prices. Top: the price now and the cheapest / most expensive moment
 still to come.
 

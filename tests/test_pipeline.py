@@ -7884,12 +7884,13 @@ check("reserve: lower than minimum + buffer it changes nothing for a sale",
 _pf_utc = ZoneInfo("UTC")
 _pf_t0 = datetime(2026, 11, 24, tzinfo=_pf_utc)
 _pf_mid = int(_pf_t0.timestamp())
-_pf_rows = [{"start": (_pf_t0 + timedelta(hours=h)).isoformat(), "price": 0.1 + 0.01 * (h % 5), "low": 0.05, "high": 0.2} for h in range(48)]
-_pf_read = price_forecast.read({"forecast": _pf_rows, "made_at": _pf_t0.isoformat()}, _pf_utc)
-check("price forecast: a list with prices per hour is read as quarters",
-      len(_pf_read["points"]) == 192 and _pf_read["points"][_pf_mid + 7 * 900] == (None, 0.11, 0.05, 0.2) and _pf_read["made"] == _pf_mid)
-check("price forecast: a sensor without a table gives nothing",
-      price_forecast.read({"friendly_name": "x"}, _pf_utc)["points"] == {} and price_forecast.read(None, _pf_utc)["points"] == {})
+_pf_read = price_forecast.read({"columns": ["time_utc", "known_market_price", "forecast_p50"], "forecast_made_at_utc": "2026-11-24T00:00:00Z",
+                                "rows": [["2026-11-24T00:00:00Z", 0.1, None], ["2026-11-24T00:15:00Z", None, 0.2],
+                                         ["2026-11-24T00:30:00Z", None, None], ["x", 0.1, 0.1], None]}, _pf_utc)
+check("price forecast: the table is read, rows without a time or price are skipped",
+      _pf_read == {"made": _pf_mid, "points": {_pf_mid: (0.1, None, None, None), _pf_mid + 900: (None, 0.2, None, None)}})
+check("price forecast: no table gives nothing",
+      price_forecast.read({}, _pf_utc)["points"] == {} and price_forecast.read(None, _pf_utc)["points"] == {})
 _pf_pairs = [(0.05 + 0.002 * i, 1.21 * (0.05 + 0.002 * i) + 0.02) for i in range(96)]
 _pf_line, _pf_why = price_forecast.fit(_pf_pairs)
 check("price forecast: VAT and a fee in the price sensor are found from the known prices",

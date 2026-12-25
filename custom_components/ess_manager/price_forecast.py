@@ -2,15 +2,10 @@
 2026.12.16) - pure Python.
 
 Day-ahead prices are known up to midnight, or the midnight after it once
-they're published around 13:00. A price forecast sensor (any source, chosen
-in Configure) says what is expected after that. What it gives is read as:
-
-- a table: `columns` (names) with `rows` (lists), or
-- a list of dicts in `forecast` (or `prices`),
-
-with per quarter or hour a start (`time_utc`, `start`, `time` or
-`time_local`), the expected price, optionally its low and high side (the
-band), and the real price where the source already knows it. See FIELDS.
+they're published around 13:00. A price forecast (price_source.py, chosen in
+Configure) says what is expected after that: a table, `columns` (names) with
+`rows` (lists), per quarter the start, the expected price with its low and
+high side (the band), and the real price where the source already knows it.
 
 **The same price as the price sensor.** One source gives the bare market
 price, another includes VAT or a fee, so the two can't be compared as they
@@ -49,14 +44,9 @@ FIT_RMS = 0.004           # how close the line has to fit
 FIT_A = (0.8, 1.6)
 KEEP_RUNS = 60            # forecasts kept for a later check (hour means)
 
-FIELDS = {
-    "start": ("time_utc", "start", "time", "datetime", "period_start", "time_local"),
-    "known": ("known_market_price", "known_price", "known"),
-    "price": ("forecast_p50", "expected_price", "expected", "p50", "price", "value"),
-    "low": ("forecast_p10", "low", "p10"),
-    "high": ("forecast_p90", "high", "p90"),
-}
-MADE = ("forecast_made_at_utc", "forecast_made_at", "made_at")
+START, KNOWN = "time_utc", "known_market_price"
+EXPECTED = ("forecast_p50", "forecast_p10", "forecast_p90")   # the price, its low and high side
+MADE = "forecast_made_at_utc"
 
 
 def _num(value: Any) -> Optional[float]:
@@ -82,40 +72,24 @@ def _epoch(value: Any, tz: Optional[tzinfo]) -> Optional[int]:
     return int(value.timestamp())
 
 
-def read(attrs: Any, tz: Optional[tzinfo]) -> dict[str, Any]:
+def read(table: Any, tz: Optional[tzinfo]) -> dict[str, Any]:
     """{made (epoch or None), points {quarter start: (known, price, low,
-    high)}} from the sensor's attributes; no points when it has no table."""
+    high)}} from the table; no points when it isn't one."""
     out: dict[str, Any] = {"made": None, "points": {}}
-    if not hasattr(attrs, "get"):
+    if not hasattr(table, "get"):
         return out
-    for key in MADE:
-        out["made"] = _epoch(attrs.get(key), timezone.utc)
-        if out["made"] is not None:
-            break
-    rows, columns = attrs.get("rows"), attrs.get("columns")
-    items: list[dict] = []
-    if isinstance(rows, (list, tuple)) and isinstance(columns, (list, tuple)):
-        items = [dict(zip(columns, r)) for r in rows if isinstance(r, (list, tuple))]
-    else:
-        for key in ("forecast", "prices"):
-            if isinstance(attrs.get(key), (list, tuple)):
-                items = [r for r in attrs[key] if isinstance(r, dict)]
-                break
-    found: list[tuple[int, tuple]] = []
-    for item in items:
-        def pick(field: str) -> Any:
-            return next((item[k] for k in FIELDS[field] if item.get(k) is not None), None)
-        start = _epoch(pick("start"), tz)
-        known, price = _num(pick("known")), _num(pick("price"))
-        if start is None or start % UNIT or (known is None and price is None):
+    out["made"] = _epoch(table.get(MADE), timezone.utc)
+    rows, columns = table.get("rows"), table.get("columns")
+    if not isinstance(rows, (list, tuple)) or not isinstance(columns, (list, tuple)):
+        return out
+    for row in rows:
+        if not isinstance(row, (list, tuple)):
             continue
-        found.append((start, (known, price, _num(pick("low")), _num(pick("high")))))
-    found.sort(key=lambda f: f[0])
-    steps = [b[0] - a[0] for a, b in zip(found, found[1:]) if b[0] > a[0]]
-    each = max(min(min(steps), 3600) // UNIT, 1) if steps else 1
-    for start, values in found:
-        for k in range(each):
-            out["points"][start + k * UNIT] = values
+        item = dict(zip(columns, row))
+        start, known = _epoch(item.get(START), tz), _num(item.get(KNOWN))
+        price, low, high = (_num(item.get(k)) for k in EXPECTED)
+        if start is not None and start % UNIT == 0 and (known is not None or price is not None):
+            out["points"][start] = (known, price, low, high)
     return out
 
 
@@ -185,17 +159,21 @@ class PriceForecast:
         self.high: list[Optional[float]] = []
         self.published: list[bool] = []     # the source already has the real price
         self.shift = 0.0
-        self._feed: dict[str, Any] = {"made": None, "points": {}}   # the last one read
+        self.table: dict[str, Any] = {}     # the last one fetched
+        self.fetched_at = 0.0               # the last try, also when it failed
+        self.error: Optional[str] = None
 
     # -- storage -----------------------------------------------------------
     def as_store(self) -> dict[str, Any]:
-        return {"line": self.line, "runs": self.runs}
+        return {"line": self.line, "runs": self.runs, "table": self.table, "fetched_at": self.fetched_at}
 
     def restore(self, data: Any) -> None:
         if not isinstance(data, dict):
             return
         line = data.get("line")
         self.line = line if isinstance(line, dict) and _num(line.get("a")) and _num(line.get("b")) is not None else None
+        self.table = data["table"] if isinstance(data.get("table"), dict) else {}
+        self.fetched_at = _num(data.get("fetched_at")) or 0.0
         runs = data.get("runs")
         self.runs = {k: v for k, v in runs.items() if isinstance(v, dict)} if isinstance(runs, dict) else {}
 
@@ -223,17 +201,12 @@ class PriceForecast:
         return True
 
     # -- every cycle ---------------------------------------------------------
-    def update(self, attrs: Any, prices: list[float], midnight: int, now_ts: float, tz: Optional[tzinfo]) -> bool:
+    def update(self, table: Any, prices: list[float], midnight: int, now_ts: float, tz: Optional[tzinfo]) -> bool:
         """Work out the prices after `prices` (the price sensor's, from
         `midnight` on). True when there's something new to store."""
         self.price, self.low, self.high, self.published, self.shift = [], [], [], [], 0.0
         self.start = midnight + len(prices) * UNIT
-        # a sensor that has nothing for a while (a failed fetch): the last one read
-        feed = read(attrs, tz)
-        if feed["points"]:
-            self._feed = feed
-        else:
-            feed = self._feed
+        feed = read(table, tz)
         points = feed["points"]
         self.made = feed["made"]
         if not points:
@@ -301,5 +274,5 @@ class PriceForecast:
         }
 
     def as_diag(self) -> dict[str, Any]:
-        return {"status": self.status, "line": self.line, "shift": round(self.shift, 5), "quarters": len(self.price),
-                "published": sum(self.published), "runs": self.runs}
+        return {"status": self.status, "error": self.error, "fetched_at": self.fetched_at, "line": self.line,
+                "shift": round(self.shift, 5), "quarters": len(self.price), "published": sum(self.published), "runs": self.runs}

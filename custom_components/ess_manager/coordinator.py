@@ -18,11 +18,14 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -45,6 +48,7 @@ from . import reserve
 from .price_reload import PriceReloader
 from . import price_cache as pc
 from . import price_forecast as pf
+from . import price_source
 from . import savings as sv
 from . import floor_control as fc
 from .const import (
@@ -179,7 +183,7 @@ from .const import (
     USAGE_SOURCE_ENERGY_DASHBOARD,
     CONF_ENABLE_GRID_USE_PLAN,
     CONF_BATTERY_POWER_ENTITY,
-    CONF_PRICE_FORECAST_ENTITY,
+    CONF_PRICE_FORECAST,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
     CONF_PRICE_PURCHASE_FEE,
@@ -552,6 +556,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.price_lists_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_price_lists")
         # (2026.12.16) the expected prices after the known ones - price_forecast.py
         self.price_forecast = pf.PriceForecast()
+        self._price_forecast_task: Optional[asyncio.Task] = None
         self.price_forecast_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_price_forecast")
         # buy prices of the forecast (as the plans count them), from the end of the known prices
         self._later_buy: list[float] = []
@@ -3453,16 +3458,16 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _update_price_forecast(self, conf: dict[str, Any], all_price: list[float], now: datetime) -> Optional[dict[str, Any]]:
         """The expected prices after the known ones (as of 2026.12.16), as
         the price sensor would give them; the buy prices of them for the
-        plans in `_later_buy`. None without a price forecast sensor."""
+        plans in `_later_buy`. None without a price forecast."""
         self._later_buy = []
-        entity = conf.get(CONF_PRICE_FORECAST_ENTITY)
-        if not entity or len(self._prices["today"]) <= 25:   # (a price per hour: not supported)
+        if (conf.get(CONF_PRICE_FORECAST) or price_source.SOURCE_NONE) == price_source.SOURCE_NONE:
+            return None
+        if len(self._prices["today"]) <= 25:   # (a price per hour: not supported)
             return None
         forecast = self.price_forecast
-        state = self.hass.states.get(entity)
-        usable = state is not None and state.state != "unavailable"
+        self._maybe_fetch_price_forecast(now)
         midnight = dt_util.start_of_local_day()
-        if forecast.update(state.attributes if usable else {}, all_price, int(midnight.timestamp()), now.timestamp(),
+        if forecast.update(forecast.table, all_price, int(midnight.timestamp()), now.timestamp(),
                            now.tzinfo):
             self.hass.async_create_task(self.price_forecast_store.async_save(forecast.as_store()))
         start = dt_util.as_local(dt_util.utc_from_timestamp(forecast.start))
@@ -3475,6 +3480,35 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # up to the end of the third day: what the price card shows
         end = dt_util.start_of_local_day(now.date() + timedelta(days=3)).timestamp()
         return forecast.attribute(buy_of, int((end - forecast.start) // pf.UNIT))
+
+    def _maybe_fetch_price_forecast(self, now: datetime) -> None:
+        """Fetch the price forecast in the background, at most once an hour
+        (also after a failure or a restart). Never holds up the planning."""
+        forecast = self.price_forecast
+        if self._price_forecast_task is not None and not self._price_forecast_task.done():
+            return
+        if 0 <= now.timestamp() - forecast.fetched_at < price_source.FETCH_SECONDS:
+            return
+        forecast.fetched_at = now.timestamp()
+        self._price_forecast_task = self.entry.async_create_background_task(
+            self.hass, self._async_fetch_price_forecast(), f"{DOMAIN}_price_forecast")
+
+    async def _async_fetch_price_forecast(self) -> None:
+        """A failure keeps the last forecast, until it's too old."""
+        forecast = self.price_forecast
+        first = not forecast.table
+        try:
+            forecast.table = await price_source.fetch(async_get_clientsession(self.hass))
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            if forecast.error is None:
+                _LOGGER.warning("The price forecast of %s couldn't be fetched (tried again every hour): %s",
+                                price_source.NAME, err or type(err).__name__)
+            forecast.error = str(err) or type(err).__name__
+        else:
+            forecast.error = None
+        await self.price_forecast_store.async_save(forecast.as_store())
+        if first and forecast.table:
+            await self.async_request_refresh()
 
     def _later_price_limit(self, plan_buy: list[float], known_hours_left: float) -> Any:
         """What a charge for after the known prices may cost now: the estimate
@@ -4937,7 +4971,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # all_buy_price_incl (selling is the bare all_price)
             **price_incl,
             # the expected prices after the known ones (as of 2026.12.16) - price_forecast.py
-            "price_forecast": price_forecast_attr,
+            "price_forecast": price_forecast_attr and {"source": price_source.NAME, **price_forecast_attr},
             # what the battery saves (as of 2026.11.0) - the savings card
             "savings": self.savings.attribute(self._buy_line),
             # Where the "tomorrow" half of all_price begins (i.e. len(today's
