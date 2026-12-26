@@ -29,6 +29,7 @@ import math
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Callable, Optional
 
+from . import price_schedule
 from .price_incl import fit_line
 
 UNIT = 900
@@ -164,6 +165,7 @@ class PriceForecast:
         self.error: Optional[str] = None
         self.failing_since: Optional[float] = None   # no usable data since (2026.12.20)
         self.known: dict[int, float] = {}   # the source's real prices of the last days, kept
+        self.schedule: dict[str, Any] = {}  # when it's fetched next, and why (2026.12.21)
 
     # -- storage -----------------------------------------------------------
     def as_store(self) -> dict[str, Any]:
@@ -226,6 +228,20 @@ class PriceForecast:
         """Note how the last fetch went, and since when it fails."""
         self.error = error
         self.failing_since = None if error is None else self.failing_since or now_ts
+
+    def fetch_due(self, now: datetime, has_prices: bool, offset: int) -> bool:
+        """Whether to fetch now (as of 2026.12.21) - price_schedule.py. The
+        usual times come from the forecasts kept in `runs`."""
+        seen = [t for t in (_epoch(k, timezone.utc) for k in self.runs) if t is not None]
+        times = price_schedule.learned(seen, now)
+        plan = price_schedule.plan(
+            now, self.fetched_at, _epoch(self.table.get(MADE), timezone.utc), times, has_prices=has_prices,
+            has_tomorrow=all(t in self.known for t in price_schedule.tomorrow(now)),
+            failed=self.error is not None or self.failing_since is not None, offset=offset)
+        self.schedule = {
+            "usual_times": [f"{m // 60:02d}:{m % 60:02d}" for m in times], "waiting": plan["waiting"], "offset": offset,
+            "next": datetime.fromtimestamp(plan["next"], now.tzinfo).isoformat() if self.fetched_at else None}
+        return now.timestamp() >= plan["next"]
 
     def bare(self, values: Optional[list[float]]) -> Optional[list[float]]:
         """The price sensor's prices as the source would give them (the line
@@ -330,6 +346,6 @@ class PriceForecast:
         }
 
     def as_diag(self) -> dict[str, Any]:
-        return {"status": self.status, "error": self.error, "fetched_at": self.fetched_at,
+        return {"status": self.status, "error": self.error, "fetched_at": self.fetched_at, "schedule": self.schedule,
                 "failing_since": self.failing_since, "known": len(self.known), "line": self.line,
                 "shift": round(self.shift, 5), "quarters": len(self.price), "published": sum(self.published), "runs": self.runs}

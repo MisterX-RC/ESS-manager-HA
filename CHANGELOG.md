@@ -12,6 +12,27 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.21] - 2026-12-26
+
+### Changed
+- **The prices and forecast of jeroen.nl are fetched when something new can be
+  expected**, instead of every hour: less often, and
+  new ones are usually in sooner.
+  - The times the forecast is usually made are learned from the last 7 days.
+    From such a time on every 15 minutes until the new one is in, for at most
+    2 hours.
+  - Tomorrow's prices: every 15 minutes from 13:00 until they're complete.
+  - Otherwise every 3 hours; every hour while no time is learned yet or after
+    a failure, and every 15 minutes without any price for now.
+  - Each installation starts up to 15 minutes later, by an amount of its own.
+  - The diagnostics show the learned times and the next fetch. No new setting.
+- **ESS Manager says who it is when it fetches from jeroen.nl** (User-Agent
+  `ESS-Manager/<version>` with the link to this project), at the request of
+  jeroen.nl. It's the same for every installation of a version; nothing about
+  your home is sent.
+- An answer of jeroen.nl may take 60 seconds instead of 30. Fetching is in the
+  background and never holds up the planning.
+
 ## [2026.12.20] - 2026-12-26
 
 ### OPT-OUT: the price forecast of jeroen.nl is now on by default

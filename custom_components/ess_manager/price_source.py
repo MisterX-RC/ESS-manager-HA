@@ -2,7 +2,9 @@
 prices of jeroen.nl, only when chosen in Configure.
 
 A public service without an account or key (JSON-RPC over HTTP). Nothing about
-the installation is sent. The source must be named wherever its prices are
+the installation is sent, only that it's ESS Manager, its version and the link
+to the project (`agent`, as of 2026.12.21, asked for by jeroen.nl). When it's
+fetched: price_schedule.py. The source must be named wherever its prices are
 shown ("Bron: jeroen.nl" - the price card and the docs do).
 """
 from __future__ import annotations
@@ -18,10 +20,8 @@ SOURCE_JEROEN = "jeroen"         # the price sensor; the forecast and a backup f
 SOURCE_MAIN = "jeroen_main"      # from here; a price sensor is an optional backup
 NAME = "jeroen.nl"
 URL = "https://jeroen.nl/mcp"
-FETCH_SECONDS = 3600      # at most once an hour, also after a failure
-NO_PRICES_SECONDS = 900   # without any price for now to plan with
 FAILED_NOTICE_SECONDS = 12 * 3600   # without usable data that long: a notice
-TIMEOUT = 30
+TIMEOUT = 60              # in the background; an answer can take half a minute
 KEYS = ("columns", "rows", "forecast_made_at_utc")
 HEADERS = {
     "Content-Type": "application/json",
@@ -32,7 +32,6 @@ PAYLOAD = {
     "jsonrpc": "2.0", "id": 1, "method": "tools/call",
     "params": {"name": "get_electricity_price_forecast", "arguments": {"days": 7, "resolution": "quarter"}},
 }
-
 
 
 def chosen(value: Optional[str], country: Optional[str]) -> str:
@@ -55,10 +54,15 @@ def parse(text: str) -> dict[str, Any]:
     return out
 
 
-async def fetch(session: Any) -> dict[str, Any]:
+def agent(version: Any, link: Optional[str]) -> str:
+    """Who asks: the same for every installation of a version."""
+    return f"ESS-Manager/{version or 'unknown'}" + (f" (+{link})" if link else "")
+
+
+async def fetch(session: Any, user_agent: str) -> dict[str, Any]:
     """The forecast table; raises (aiohttp.ClientError, TimeoutError,
     ValueError) when it can't be fetched."""
     async with asyncio.timeout(TIMEOUT):
-        async with session.post(URL, json=PAYLOAD, headers=HEADERS) as response:
+        async with session.post(URL, json=PAYLOAD, headers={**HEADERS, "User-Agent": user_agent}) as response:
             response.raise_for_status()
             return parse(await response.text())

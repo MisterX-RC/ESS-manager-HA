@@ -12,6 +12,7 @@ import functools
 import os
 import time
 import traceback
+import zlib
 from collections import deque
 
 import logging
@@ -28,6 +29,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import control, display, forecasting, plans, transport, units
@@ -49,7 +51,7 @@ from .price_reload import PriceReloader
 from . import price_cache as pc
 from . import concept
 from . import price_forecast as pf
-from . import price_source
+from . import price_schedule, price_source
 from . import savings as sv
 from . import floor_control as fc
 from .const import (
@@ -3550,14 +3552,15 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return forecast.attribute(buy_of, int((end - forecast.start) // pf.UNIT))
 
     def _maybe_fetch_price_forecast(self, now: datetime) -> None:
-        """Fetch the price forecast in the background, at most once an hour
-        (also after a failure or a restart; every 15 minutes when it's the
-        price source and there's no price for now). Never holds up the planning."""
+        """Fetch the price forecast in the background, when something new can
+        be expected (as of 2026.12.21 - price_schedule.py; the last try is
+        stored, so a restart changes nothing). Never holds up the planning."""
         forecast = self.price_forecast
         if self._price_forecast_task is not None and not self._price_forecast_task.done():
             return
-        every = price_source.FETCH_SECONDS if self._prices["today"] else price_source.NO_PRICES_SECONDS
-        if 0 <= now.timestamp() - forecast.fetched_at < every:
+        # its own start within the quarter, the same after a restart
+        offset = zlib.crc32(self.entry.entry_id.encode()) % price_schedule.RETRY
+        if not forecast.fetch_due(dt_util.as_local(now), bool(self._prices["today"]), offset):
             return
         forecast.fetched_at = now.timestamp()
         self._price_forecast_task = self.entry.async_create_background_task(
@@ -3568,11 +3571,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         forecast = self.price_forecast
         first = not forecast.table
         try:
-            table = await price_source.fetch(async_get_clientsession(self.hass))
+            integration = await async_get_integration(self.hass, DOMAIN)
+            table = await price_source.fetch(
+                async_get_clientsession(self.hass), price_source.agent(integration.version, integration.documentation))
             forecast.take(table, dt_util.utcnow().timestamp(), dt_util.get_default_time_zone())
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             if forecast.error is None:
-                _LOGGER.warning("The prices of %s couldn't be fetched or used (tried again every hour): %s",
+                _LOGGER.warning("The prices of %s couldn't be fetched or used (tried again within the hour): %s",
                                 price_source.NAME, err or type(err).__name__)
             forecast.fetch_result(dt_util.utcnow().timestamp(), str(err) or type(err).__name__)
         else:

@@ -41,6 +41,7 @@ sensor_watch = _load("sensor_watch")
 price_incl = _load("price_incl")
 savings = _load("savings")
 price_reference = _load("price_reference")
+price_schedule = _load("price_schedule")
 price_forecast = _load("price_forecast")
 concept = _load("concept")
 price_cache = _load("price_cache")
@@ -7881,6 +7882,78 @@ check("reserve: a sale stops at the reserve instead of minimum + buffer",
       _rs_s0["block_kwh"] == 5.0 and _rs_s1["block_kwh"] == 2.0)
 check("reserve: lower than minimum + buffer it changes nothing for a sale",
       plans.compute_high_discharge_plan(None, 0, _rs_sf, floor_by_hour=[2.5] * 48, **_rs_hd) == _rs_s0)
+
+# (2026.12.21) when the prices and the forecast are fetched
+_ps_tz = ZoneInfo("Europe/Amsterdam")
+_ps_day = datetime(2026, 11, 2, tzinfo=_ps_tz)
+
+
+def _ps_run(made_at, prices_at=13 * 60 + 10, days=14, offset=400, start=_ps_day, down=()):
+    """Fetches of a while, a cycle every minute: [(minute of the period, what for)], and per
+    forecast the minutes until it was in. `made_at(day)`: minutes of the day one is made."""
+    runs, fetched, have, made, failed, log, late = [], 0.0, -1, None, False, [], {}
+    for n in range(days * 1440):
+        now = datetime.fromtimestamp(start.timestamp() + n * 60, _ps_tz)
+        day, minute = (now.date() - start.date()).days, now.hour * 60 + now.minute
+        p = price_schedule.plan(now, fetched, made, price_schedule.learned(runs, now) if n % 5 == 0 or not log else _ps_run.times,
+                                has_prices=have >= day, has_tomorrow=have > day, failed=failed, offset=offset)
+        if n % 5 == 0 or not log:
+            _ps_run.times = price_schedule.learned(runs, now)
+        if now.timestamp() < p["next"]:
+            continue
+        fetched = now.timestamp()
+        log.append((n, p["waiting"]))
+        failed = n in down
+        if failed:
+            continue
+        have = day + (minute >= prices_at)
+        past = [start.timestamp() + (d * 1440 + m) * 60 for d in range(day + 1) for m in made_at(d) if d * 1440 + m <= n]
+        if past and past[-1] != made:
+            made = past[-1]
+            runs.append(made)
+            late[int(made - start.timestamp()) // 60] = n - int(made - start.timestamp()) // 60
+    return log, late
+
+
+_ps_log, _ps_late = _ps_run(lambda d: (240, 785))
+_ps_week = [n for n, _ in _ps_log if n >= 7 * 1440]
+print(f"  (fetches per day: first {sum(n < 1440 for n, _ in _ps_log)}, learned {len(_ps_week) / 7:.1f})")
+check("fetching: with learned times fewer than half of every hour, a new forecast in within the quarter",
+      len(_ps_week) / 7 <= 12 and max(v for k, v in _ps_late.items() if k >= 7 * 1440) <= 15 + 400 / 60)
+check("fetching: tomorrow's prices within a quarter of being published, then no more for them",
+      all(any(d * 1440 + 790 <= n <= d * 1440 + 805 for n, w in _ps_log if w == "prices") for d in range(14))
+      and not any(w == "prices" and n % 1440 > 806 for n, w in _ps_log))
+_ps_log, _ = _ps_run(lambda d: (240,) if d < 7 else ())
+check("fetching: a forecast that stays away is waited for 2 hours, and its time is forgotten after a week",
+      sum(w == "forecast" for n, w in _ps_log if 7 * 1440 <= n < 8 * 1440) == 8
+      and not any(w == "forecast" for n, w in _ps_log if n >= 13 * 1440))
+_ps_log, _ps_late = _ps_run(lambda d: (240,) if d < 6 else (540,), days=16)
+check("fetching: a forecast moved to another time is found, and learned within days",
+      max(_ps_late.values()) <= 181 and max(v for k, v in _ps_late.items() if k >= 9 * 1440) <= 22)
+_ps_log, _ = _ps_run(lambda d: (240,), days=6, down=range(3 * 1440, 5 * 1440))
+check("fetching: no prices at all today: every 15 minutes",
+      [w for n, w in _ps_log if 4 * 1440 <= n < 5 * 1440].count("prices_now") >= 95)
+_ps_log, _ = _ps_run(lambda d: (240,), days=8, down=range(7 * 1440 + 420, 7 * 1440 + 760))
+_ps_gap = [n for n, _ in _ps_log if 7 * 1440 + 420 <= n <= 7 * 1440 + 760]
+check("fetching: after a failure every hour", len(_ps_gap) >= 4 and all(b - a == 60 for a, b in zip(_ps_gap, _ps_gap[1:])))
+_ps_now = _ps_day + timedelta(days=7, hours=12)
+_ps_of = lambda *at: [(_ps_day + timedelta(days=d, minutes=m)).timestamp() for d, m in at]  # noqa: E731
+check("fetching: a time counts when seen on 2 days, also around midnight; once, or on one day, doesn't",
+      price_schedule.learned(_ps_of((5, 240), (6, 250), (6, 785), (7, 0), (4, 1435)), _ps_now) == [245, 1437])
+check("fetching: one time a day is not learned from one day, nor from longer than a week ago",
+      price_schedule.learned(_ps_of((6, 240), (6, 250)), _ps_now) == []
+      and price_schedule.learned(_ps_of((0, 60), (0, 61)), _ps_now + timedelta(days=9)) == [])
+check("fetching: at most 3 times a day are learned",
+      len(price_schedule.learned(_ps_of(*[(d, h * 60) for d in (4, 5, 6) for h in range(24)]), _ps_now)) == 3)
+check("fetching: a day when the clock changes has 92 or 100 quarters",
+      [len(price_schedule.tomorrow(datetime(2026, m, d, 14, tzinfo=_ps_tz))) for m, d in ((3, 28), (10, 24), (11, 2))] == [92, 100, 96])
+_ps_a = price_schedule.plan(_ps_day + timedelta(hours=13, minutes=3), 0.0 + (_ps_day + timedelta(hours=12)).timestamp(), None, [240],
+                            has_prices=True, has_tomorrow=False, failed=False, offset=600)
+check("fetching: every installation has its own start",
+      _ps_a["waiting"] is None and _ps_a["next"] == (_ps_day + timedelta(hours=13, minutes=10)).timestamp())
+check("fetching: the clock set back doesn't stop it",
+      price_schedule.plan(_ps_day, (_ps_day + timedelta(days=3)).timestamp(), None, [], has_prices=True, has_tomorrow=False, failed=False)["next"]
+      <= _ps_day.timestamp())
 
 # (2026.12.16) the price forecast after the known prices
 _pf_utc = ZoneInfo("UTC")

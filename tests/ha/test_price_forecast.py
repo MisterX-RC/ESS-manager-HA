@@ -1,6 +1,6 @@
 """The price forecast after the known prices (as of 2026.12.16): the line to
 the price sensor's prices, the attribute for the price card, the limits of the
-plans, fetching it (at most once an hour) and a source that fails."""
+plans, fetching it and a source that fails."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -167,7 +167,7 @@ async def test_reference_from_the_forecast_and_fallback(hass, freezer, aioclient
     now, _, co = await _start(hass, freezer, aioclient_mock, expected=0.05)
     ref = co.data["price_reference"]
     assert ref["source"] == "forecast" and ref["price"] < 0.12
-    # fetched once an hour, not every cycle
+    # fetched once an hour until its usual time is known, not every cycle
     assert aioclient_mock.call_count == 1
     await _later(hass, freezer, co, 30)
     assert aioclient_mock.call_count == 1
@@ -249,6 +249,39 @@ async def test_not_chosen_nothing_is_fetched(hass, freezer, aioclient_mock):
     assert aioclient_mock.call_count == 0
     assert co.data["price_forecast"] is None and co.data["price_reference"]["source"] == "week"
     assert co.data["concept_plan"] is None and co.concept_log.days == {}
+
+
+async def test_fetched_when_something_new_is_expected(hass, freezer, aioclient_mock):
+    """The User-Agent, the usual time learned over days and a restart, and tomorrow's prices from 13:00."""
+    from homeassistant.loader import async_get_integration
+
+    now, entry, co = await _start(hass, freezer, aioclient_mock)
+    integration = await async_get_integration(hass, "ess_manager")
+    sent = aioclient_mock.mock_calls[-1][3]
+    assert sent["User-Agent"] == f"ESS-Manager/{integration.version} (+https://github.com/MisterX-RC/ESS-manager-HA)"
+    assert entry.entry_id not in str(aioclient_mock.mock_calls[-1]) and co.price_forecast.schedule["usual_times"] == []
+    for day in (1, 2):                                                           # made at 04:00 each day
+        at = now + timedelta(days=day)
+        hass.states.async_set("sensor.price", "0.16", price_sensor(1.0, False))
+        answer(aioclient_mock, feed(at, 1, 0.05))
+        freezer.move_to(dt_util.as_utc(at))
+        await _later(hass, freezer, co, 0)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    co = hass.data["ess_manager"][entry.entry_id]["coordinator"]
+    calls = aioclient_mock.call_count
+    await _later(hass, freezer, co, 120)                                         # 11:00: nothing new expected
+    assert aioclient_mock.call_count == calls
+    schedule = co.data and co.price_forecast.as_diag()["schedule"]
+    assert schedule["usual_times"] == ["04:00"] and schedule["waiting"] is None and schedule["next"]
+    freezer.move_to(dt_util.as_utc(at.replace(hour=13, minute=16)))
+    await _later(hass, freezer, co, 0)
+    assert aioclient_mock.call_count == calls + 1 and co.price_forecast.schedule["waiting"] == "prices"
+    answer(aioclient_mock, feed(at, 2, 0.05))
+    await _later(hass, freezer, co, 16)
+    assert aioclient_mock.call_count == 1 and co.price_forecast.schedule["waiting"] is None
+    await _later(hass, freezer, co, 120)
+    assert aioclient_mock.call_count == 1
 
 
 async def _hours(hass, freezer, co, hours: int) -> None:

@@ -30,8 +30,8 @@ without VAT, energy tax or a fee - set those under
 [Prices including taxes](#prices-including-taxes). When you switch from a price
 sensor that includes VAT, check the amounts there and the transport tariff.
 
-- They're fetched once an hour, so tomorrow's prices can be up to an hour later
-  than they're published. Without any price for now: every 15 minutes.
+- Tomorrow's prices are looked for every 15 minutes from 13:00 until they're
+  in, see [When it's fetched](#when-its-fetched).
 - The known prices are stored: a short failure or a restart changes nothing.
 - **The backup sensor** is converted to bare prices on the line between the two
   (see [Price forecast](#price-forecast)), which takes at least 6 hours of
@@ -140,12 +140,35 @@ after that: the price forecast of [jeroen.nl](https://jeroen.nl), for the
 Dutch market, per quarter with a low and a high side (the band that 80 % of
 the prices should fall in).
 
-It's fetched once an hour from `https://jeroen.nl/mcp`, without an account;
-nothing about your home is sent. When that fails the last forecast stays in
+It's fetched from `https://jeroen.nl/mcp`, without an account; nothing about
+your home is sent. The request does say that it comes from ESS Manager, which
+version, and the link to this project (as of 2026.12.21), the same for every
+installation of that version. When fetching fails the last forecast stays in
 use until it's 30 hours old, then ESS Manager plans without it. The price
 sensor has to give prices per quarter. Source of the prices: jeroen.nl, used
 with permission; its [terms](https://jeroen.nl/api-voorwaarden) apply to what
 you do with them yourself.
+
+### When it's fetched
+
+As of 2026.12.21 ESS Manager fetches when something new can be expected. One
+answer has both the published prices and the forecast.
+
+- **The forecast**: the times of day it's usually made are learned from the
+  forecasts of the last 7 days (seen on at least 2 days, within half an hour;
+  at most 3 times a day). From such a time on it's fetched every 15 minutes
+  until the new one is in, for at most 2 hours.
+- **Tomorrow's prices**: every 15 minutes from 13:00 until they're complete.
+- **Otherwise every 3 hours**, for a forecast at another time than usual. Every
+  hour in the first days, while no time is learned yet, and after a failure.
+- **Without any price for now** to plan with: every 15 minutes.
+
+Every installation starts up to 15 minutes later than these times, by an amount
+of its own, so they don't all ask at once. A restart changes nothing. The
+diagnostics show the learned times, what is waited for and the next fetch
+(`price_forecast` > `schedule`).
+
+### How it's used
 
 **The same price as your price sensor** (when that's the source). The forecast is the bare market
 price; your price sensor may include VAT or a fee. The source also gives
@@ -187,8 +210,7 @@ It comes with the price forecast, there's no setting for it.
 - **Only when the prices match**: ESS Manager has to have seen both next to
   each other (at least 6 hours of prices with 2 ct between the cheapest and
   dearest). When they don't match (`mismatch`) there's no reserve.
-- It's fetched once an hour, so new prices can be up to an hour late. The last
-  answer is stored: it also works right after a restart.
+- The last answer is stored: it also works right after a restart.
 - A price sensor with a price per hour has no reserve.
 
 The price card names the source under the chart while it's in use; the Status
