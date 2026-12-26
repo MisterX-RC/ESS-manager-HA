@@ -654,7 +654,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (2026.12.19) and a day neither has: the real prices of the price
         # forecast's source, when that's chosen - price_forecast.real_day
         # (2026.12.20) or its prices first, and the sensor as the backup
-        mode = conf.get(CONF_PRICE_FORECAST) or price_source.SOURCE_NONE
+        mode = price_source.chosen(conf.get(CONF_PRICE_FORECAST), self.hass.config.country)
         backup, main = mode == price_source.SOURCE_JEROEN, mode == price_source.SOURCE_MAIN
         self._price_sensor = sensor
         if backup and not sensor["today"] and self.price_forecast.line is not None:
@@ -3517,7 +3517,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         the price sensor would give them; the buy prices of them for the
         plans in `_later_buy`. None without a price forecast."""
         self._later_buy = []
-        mode = conf.get(CONF_PRICE_FORECAST) or price_source.SOURCE_NONE
+        mode = price_source.chosen(conf.get(CONF_PRICE_FORECAST), self.hass.config.country)
         main = mode == price_source.SOURCE_MAIN
         if mode == price_source.SOURCE_NONE:
             return None

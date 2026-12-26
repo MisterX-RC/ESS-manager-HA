@@ -14,6 +14,29 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 
 ## [2026.12.20] - 2026-12-26
 
+### OPT-OUT: the price forecast of jeroen.nl is now on by default
+**This update switches it on by itself** when Home Assistant is set to the
+Netherlands and you never chose anything for it. What that means:
+
+- Home Assistant fetches the prices of jeroen.nl from the internet once an
+  hour. Nothing about your home is sent.
+- **The battery (and a car's "full by") can be planned differently**: it waits
+  when a cheaper moment is expected after the known prices.
+- Your price sensor stays the price source. The expected prices, the expected
+  plan and a backup for missing prices come with it.
+
+**Don't want this?** Settings > Devices & services > ESS Manager > Configure,
+page 1, **Price source**: choose **Price sensor only** and go through the
+pages to save. It stays off after that, also with later updates.
+
+Nothing changes when "Price forecast" was saved before, on "No" or on
+"jeroen.nl" (it's saved whenever you went through Configure on 2026.12.16 or
+later), or when Home Assistant is set to another country or none.
+
+*Nederlands: deze update zet de prijsvoorspelling van jeroen.nl vanzelf aan als
+je er nooit iets over koos. Uitzetten: Configureren, pagina 1, **Prijsbron**:
+kies **Price sensor only** en doorloop de pagina's om het op te slaan.*
+
 ### Added
 - **jeroen.nl as the price source**, the default for a new installation: the
   day-ahead prices of the Dutch market and the expected prices after them,
@@ -25,7 +48,8 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
   - **Existing installations keep their price sensor as the source.** Switch
     in Configure > page 1, **Price source**: jeroen.nl, the price sensor with
     the forecast and backup of jeroen.nl (what "Price forecast: jeroen.nl"
-    was), or the price sensor only.
+    was; now the default when nothing was chosen, see above), or the price
+    sensor only.
   - Home Assistant set to another country than the Netherlands: the price
     sensor stays the default at setup.
 - **A notice in Repairs after 12 hours without usable data from jeroen.nl**,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Optional
 
 # Where the prices come from (Configure, page 1; the setting is still called
 # price_forecast, so installations from before 2026.12.20 keep their choice):
@@ -32,6 +32,15 @@ PAYLOAD = {
     "jsonrpc": "2.0", "id": 1, "method": "tools/call",
     "params": {"name": "get_electricity_price_forecast", "arguments": {"days": 7, "resolution": "quarter"}},
 }
+
+
+
+def chosen(value: Optional[str], country: Optional[str]) -> str:
+    """The price source in use. An installation that never chose one (from
+    before 2026.12.16, or not configured since) keeps its price sensor and gets
+    the forecast and the backup next to it - in the Netherlands, the only
+    prices jeroen.nl has. A stored choice always counts, also "none"."""
+    return value or (SOURCE_JEROEN if country == "NL" else SOURCE_NONE)
 
 
 def parse(text: str) -> dict[str, Any]:

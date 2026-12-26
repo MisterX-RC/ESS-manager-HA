@@ -19,8 +19,11 @@ Configure (page 1, **Price source**) offers three choices:
   only has Dutch prices (at setup this is the default when Home Assistant is
   set to another country).
 
-An installation from before 2026.12.20 keeps its price sensor until you choose
-otherwise.
+An existing installation keeps its price sensor as the source. When nothing was
+ever chosen here and Home Assistant is set to the Netherlands, the forecast and
+backup of jeroen.nl are **on by default** next to it (as of 2026.12.20).
+**To opt out** choose **Price sensor only** and go through the pages to save:
+nothing is fetched then, also after later updates.
 
 **With jeroen.nl as the source** the prices are the **bare market prices**,
 without VAT, energy tax or a fee - set those under

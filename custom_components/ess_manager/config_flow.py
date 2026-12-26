@@ -169,6 +169,7 @@ from .const import (
 from .control import SIGN_CHARGE_POSITIVE, SIGN_DISCHARGE_POSITIVE, UNIT_KW, UNIT_W
 from .energy_source import async_get_energy_prefs
 from .price_source import SOURCE_JEROEN, SOURCE_MAIN, SOURCE_NONE
+from .price_source import chosen as price_source_chosen
 from .usage_forecast import energy_prefs_to_sources
 
 def _usage_source_options() -> list[selector.SelectOptionDict]:
@@ -1346,9 +1347,11 @@ class EssManagerOptionsFlow(_EssManagerSteps, config_entries.OptionsFlow):
             if not errors:
                 self._data = data
                 return await self._async_after_sensors()
+        current = {**self._defaults(), **(user_input or {})}
         return self.async_show_form(
-            step_id="init", data_schema=_sensors_schema({**self._defaults(), **(user_input or {})}, include_name=False),
-            errors=errors
+            step_id="init", errors=errors, data_schema=_sensors_schema(
+                {**current, CONF_PRICE_FORECAST: price_source_chosen(
+                    current.get(CONF_PRICE_FORECAST), self.hass.config.country)}, include_name=False)
         )
 
     async def _async_finish(self, data: dict[str, Any]):

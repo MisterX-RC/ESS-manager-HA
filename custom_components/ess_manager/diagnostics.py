@@ -33,7 +33,7 @@ import logging
 
 from homeassistant.util import dt as dt_util
 
-from . import forecasting, house_data
+from . import forecasting, house_data, price_source
 from .const import (
     CONF_FLOOR_DEMAND_ENTITY,
     CONF_FLOOR_ENABLED,
@@ -46,6 +46,7 @@ from .const import (
     CONF_FLOOR_SLAB_ENTITY,
     CONF_FLOOR_SUPPLY_ENTITY,
     CONF_PRICE_ENTITY,
+    CONF_PRICE_FORECAST,
     CONF_SOLAR_FORECAST_ENTITIES,
     DOMAIN,
     QUBE_STATUS_KEY,
@@ -184,6 +185,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "price_cache": coordinator.price_cache.as_diag(),
         # (2026.12.16) the price forecast: its line to the price sensor, and the last forecasts
         "price_forecast": coordinator.price_forecast.as_diag(),
+        # (2026.12.20) the source in use, also when none was ever chosen
+        "price_source": price_source.chosen(conf.get(CONF_PRICE_FORECAST), hass.config.country),
         # (2026.12.18) per day what the draft plan said and what was really planned
         "concept_log": coordinator.concept_log.days,
     }

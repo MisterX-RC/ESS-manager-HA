@@ -374,8 +374,34 @@ async def test_setup_and_configure_choose_the_source(hass, freezer, aioclient_mo
     assert form["errors"] == {"base": "price_entity_required"} and default(form, "price_forecast") == "none"
     form = await hass.config_entries.flow.async_configure(form["flow_id"], {**page, "price_forecast": "jeroen_main"})
     assert form["step_id"] == "usage_consumption"
-    # an installation from before keeps its price sensor as the source
-    entry, co = await _entry(hass)
+    # an installation that chose no forecast before keeps that
+    entry, co = await _entry(hass, **{CONF_PRICE_FORECAST: "none"})
     form = await hass.config_entries.options.async_init(entry.entry_id)
     assert default(form, "price_forecast") == "none" and default(form, "price_entity") == "sensor.price"
     assert aioclient_mock.call_count == 0 and "main" not in co.data["price_source"]
+
+
+async def test_update_without_a_choice(hass, freezer, aioclient_mock):
+    """Never chosen: on next to the price sensor, only in the Netherlands; a stored "none" stays off."""
+    from custom_components.ess_manager.price_source import chosen
+
+    assert [chosen(None, c) for c in ("NL", "BE", None)] == ["jeroen", "none", "none"]
+    assert chosen("none", "NL") == "none" and chosen("jeroen_main", "BE") == "jeroen_main"
+    now = datetime(2026, 11, 24, 9, 0, tzinfo=dt_util.get_default_time_zone())
+    freezer.move_to(dt_util.as_utc(now))
+    base_states(hass, dt_util.now())
+    hass.states.async_set("sensor.price", "0.16", price_sensor(1.0, False))
+    answer(aioclient_mock, feed(now, 1, 0.05))
+    hass.config.country = "NL"
+    entry, co = await _entry(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await co.async_refresh()
+    assert co.data["price_forecast"]["status"] == "ready" and co.data["price_source"]["source"] == "sensor"
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    key = next(k for k in form["data_schema"].schema if str(k) == "price_forecast")
+    assert key.default() == "jeroen"                                             # Configure shows what's in use
+    hass.config_entries.async_update_entry(entry, options={"price_forecast": "none"})   # the opt-out
+    await hass.async_block_till_done()
+    calls = aioclient_mock.call_count
+    await _later(hass, freezer, co, 120)
+    assert co.data["price_forecast"] is None and aioclient_mock.call_count == calls
