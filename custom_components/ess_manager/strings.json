@@ -7,8 +7,8 @@
         "data": {
           "name": "Name",
           "battery_soc_entity": "Battery state-of-charge sensor (%)",
-          "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists)",
-          "price_forecast": "Price forecast: the expected prices after the known ones - for the price card, and for waiting for a cheaper moment. Fetched from the internet once an hour",
+          "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists) - optional with jeroen.nl as the price source: a backup when jeroen.nl has no prices",
+          "price_forecast": "Price source. jeroen.nl gives the day-ahead prices of the Dutch market (bare, without taxes) and the expected prices after them; fetched from the internet once an hour, without an account",
           "solar_forecast_entities": "Solar forecast sensor(s): Solcast (detailedHourly attribute - add as many day sensors as needed to cover your forecast horizon) or Helios Forecast (the Power now sensor of each Helios installation - several are added up, e.g. one per roof plane)",
           "usage_source": "Household usage forecast source - the next page sets it up",
           "enable_full_charge_plan": "Enable periodic full-charge balancing (charges to 100% on an interval and holds briefly so the BMS can balance the cells) - its sensors are asked on the next page",
@@ -235,6 +235,7 @@
       }
     },
     "error": {
+      "price_entity_required": "Choose an electricity price sensor, or jeroen.nl as the price source.",
       "solar_forecast_required": "Select at least one solar forecast entity.",
       "battery_voltage_entity_required": "Select a battery pack voltage sensor - required alongside the full-charge balancing plan.",
       "days_since_full_charge_entity_required": "Select a days-since-full-charge sensor - required when using the external-sensor tracking option.",
@@ -271,8 +272,8 @@
         "description": "The sensors ESS Manager reads, where the household usage forecast comes from, and whether to use full-charge balancing.",
         "data": {
           "battery_soc_entity": "Battery state-of-charge sensor (%)",
-          "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists)",
-          "price_forecast": "Price forecast: the expected prices after the known ones - for the price card, and for waiting for a cheaper moment. Fetched from the internet once an hour",
+          "price_entity": "Electricity price sensor (Nordpool-style, with today/tomorrow quarter-hour price lists) - optional with jeroen.nl as the price source: a backup when jeroen.nl has no prices",
+          "price_forecast": "Price source. jeroen.nl gives the day-ahead prices of the Dutch market (bare, without taxes) and the expected prices after them; fetched from the internet once an hour, without an account",
           "solar_forecast_entities": "Solar forecast sensor(s): Solcast (detailedHourly attribute - add as many day sensors as needed to cover your forecast horizon) or Helios Forecast (the Power now sensor of each Helios installation - several are added up, e.g. one per roof plane)",
           "usage_source": "Household usage forecast source - the next page sets it up",
           "enable_full_charge_plan": "Enable periodic full-charge balancing (charges to 100% on an interval and holds briefly so the BMS can balance the cells) - its sensors are asked on the next page",
@@ -493,6 +494,7 @@
       }
     },
     "error": {
+      "price_entity_required": "Choose an electricity price sensor, or jeroen.nl as the price source.",
       "battery_voltage_entity_required": "Select a battery pack voltage sensor - required alongside the full-charge balancing plan.",
       "days_since_full_charge_entity_required": "Select a days-since-full-charge sensor - required when using the external-sensor tracking option.",
       "usage_consumption_entities_required": "Select at least one home energy consumption entity.",
@@ -546,6 +548,18 @@
     "prices_reserve": {
       "title": "ESS Manager: planning without the price sensor - it has no prices",
       "description": "**{entry_title}**: **{entity}** has no up-to-date prices (unavailable, empty, or an old day's list), and reloading the integration behind it didn't help ({reloads} reloads so far; it keeps trying every hour). Planning goes on: with the prices stored earlier, and with the published prices of {source} for the days without. Known now until **{until}**.\n\nCheck the price integration (Settings > Devices & services). This notice goes away by itself once the sensor has prices again."
+    },
+    "source_failed": {
+      "title": "ESS Manager: no usable data from {source} for 12 hours",
+      "description": "**{entry_title}**: {source}, your price source, hasn't given usable data since **{since}** ({error}). ESS Manager keeps trying every hour. Planning goes on with the prices already known, and with your price sensor if you chose one as a backup. Without a backup planning stops once the known prices run out.\n\nCheck Home Assistant's internet connection, and whether {source} works. If it stays this way, choose a price sensor (e.g. Nordpool) in Configure. This notice goes away by itself once there's data again."
+    },
+    "forecast_failed": {
+      "title": "ESS Manager: no price forecast from {source} for 12 hours",
+      "description": "**{entry_title}**: {source} hasn't given usable data since **{since}** ({error}). ESS Manager keeps trying every hour. Planning goes on with your price sensor's prices. When the last forecast gets too old, the expected prices and the expected plan disappear from the cards, and there's no backup for days the price sensor misses.\n\nCheck Home Assistant's internet connection, and whether {source} works. This notice goes away by itself once there's data again."
+    },
+    "no_prices": {
+      "title": "ESS Manager: planning paused - no electricity prices",
+      "description": "**{entry_title}** has had no electricity prices for now for 15 minutes, so nothing is planned and direct control keeps the battery idle. {source} has none ({error}) and there's no price sensor that has them. ESS Manager tries again every 15 minutes.\n\nCheck Home Assistant's internet connection, or choose a price sensor (e.g. Nordpool) as a backup in Configure. This notice goes away by itself once there are prices."
     },
     "solar_unreadable": {
       "title": "ESS Manager: a solar forecast sensor can't be read",

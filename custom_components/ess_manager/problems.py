@@ -18,6 +18,11 @@ Kinds:
   the price integration didn't bring them back.
 - prices_reserve (as of 2026.12.19): the same, with the price forecast's
   source as the reserve for the days the store doesn't have.
+- source_failed / forecast_failed (as of 2026.12.20): jeroen.nl gave no
+  usable data for 12 hours - as the price source, or next to a price sensor.
+  The check itself counts the 12 hours, also over a restart.
+- no_prices (as of 2026.12.20): jeroen.nl is the price source and there's no
+  price for now, also not from a price sensor - 15 minutes.
 - solar_unreadable: a solar forecast sensor has no forecast the
   integration can read - available without a known attribute, or (as of
   2026.11.65) unavailable or gone after the startup grace - 15 minutes.
@@ -51,6 +56,10 @@ PROBLEM_DELAYS = {
     # the check itself waits for two failed reloads of the price integration
     "prices_cached": timedelta(0),
     "prices_reserve": timedelta(0),
+    # the check itself counts the 12 hours
+    "source_failed": timedelta(0),
+    "forecast_failed": timedelta(0),
+    "no_prices": timedelta(minutes=15),
     "battery_below_minimum": timedelta(minutes=30),
     "update_failed": timedelta(minutes=15),
     # the check itself already waited (sensor_watch.py)

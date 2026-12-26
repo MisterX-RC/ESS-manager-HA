@@ -1,8 +1,45 @@
 # Prices
 
-The grid transport tariff, prices including taxes and the price forecast - what the plans count with when they buy and sell.
+The price source, the grid transport tariff, prices including taxes and the price forecast - what the plans count with when they buy and sell.
 
 [← Back to the README](../README.md)
+
+## Price source
+
+Configure (page 1, **Price source**) offers three choices:
+
+- **jeroen.nl** (the default for a new installation) - the day-ahead prices of
+  the Dutch market per quarter, and the [price forecast](#price-forecast)
+  after them. Nothing to install and no account. A price sensor is optional:
+  a **backup** for a day jeroen.nl has no prices for.
+- **Price sensor, with the price forecast and a backup of jeroen.nl** - the
+  sensor's prices come first, see
+  [Reserve for the price sensor](#reserve-for-the-price-sensor).
+- **Price sensor only** - nothing is fetched. For other countries: jeroen.nl
+  only has Dutch prices (at setup this is the default when Home Assistant is
+  set to another country).
+
+An installation from before 2026.12.20 keeps its price sensor until you choose
+otherwise.
+
+**With jeroen.nl as the source** the prices are the **bare market prices**,
+without VAT, energy tax or a fee - set those under
+[Prices including taxes](#prices-including-taxes). When you switch from a price
+sensor that includes VAT, check the amounts there and the transport tariff.
+
+- They're fetched once an hour, so tomorrow's prices can be up to an hour later
+  than they're published. Without any price for now: every 15 minutes.
+- The known prices are stored: a short failure or a restart changes nothing.
+- **The backup sensor** is converted to bare prices on the line between the two
+  (see [Price forecast](#price-forecast)), which takes at least 6 hours of
+  prices next to each other. If the two don't match, it isn't used. As soon as
+  jeroen.nl has the day again, its prices come first again.
+- The price card names the source under the chart, and says when the sensor
+  stands in.
+
+**When jeroen.nl gives no usable data for 12 hours** there's a notice in
+Repairs, also with a price sensor as the source (see
+[Problem notices](control.md#problem-notices)).
 
 ## Grid transport tariff
 
@@ -94,8 +131,8 @@ the heat pump's buffer, and:
 ## Price forecast
 
 Day-ahead prices are known up to midnight, or the midnight after it once
-they're published around 13:00. With **Price forecast** on `jeroen.nl`
-(Configure, page 1; default off) ESS Manager also knows what is expected
+they're published around 13:00. With jeroen.nl as the
+[price source](#price-source), or next to the price sensor, ESS Manager also knows what is expected
 after that: the price forecast of [jeroen.nl](https://jeroen.nl), for the
 Dutch market, per quarter with a low and a high side (the band that 80 % of
 the prices should fall in).
@@ -107,7 +144,7 @@ sensor has to give prices per quarter. Source of the prices: jeroen.nl, used
 with permission; its [terms](https://jeroen.nl/api-voorwaarden) apply to what
 you do with them yourself.
 
-**The same price as your price sensor.** The forecast is the bare market
+**The same price as your price sensor** (when that's the source). The forecast is the bare market
 price; your price sensor may include VAT or a fee. The source also gives
 today's real prices: next to the price sensor's own prices of the same quarters
 they give the line price sensor = a x source + b, and the forecast goes
@@ -135,7 +172,8 @@ attribute shows the source, the status (`ready`, `learning`, `mismatch`, `too_ol
 
 ### Reserve for the price sensor
 
-The source has the real day-ahead prices too, once they're published. A day
+With the price sensor as the source and jeroen.nl next to it: jeroen.nl has the
+real day-ahead prices too, once they're published. A day
 your price sensor has no prices for - tomorrow's haven't come in, or the
 sensor is gone - comes from there, on the line to your price sensor's prices.
 It comes with the price forecast, there's no setting for it.

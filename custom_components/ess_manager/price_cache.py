@@ -22,6 +22,9 @@ The reserve (as of 2026.12.19): a day neither the sensor nor the store has
 can come from the price forecast's source - its real, published prices
 (PriceForecast.real_day). Those are never stored here: the sensor's own list
 takes over as soon as it's there.
+
+The other way round (as of 2026.12.20, `resolve_main`): that source gives the
+prices, and the sensor - if there is one - stands in for a day it doesn't have.
 """
 from __future__ import annotations
 
@@ -98,7 +101,7 @@ class PriceCache:
 
     def __init__(self) -> None:
         self.days: dict[str, list[float]] = {}
-        self.source: str = "sensor"           # sensor / cached / reserve / none (today's list)
+        self.source: str = "sensor"           # sensor / cached / reserve / jeroen / none (today's list)
         self.tomorrow_source: Optional[str] = None
         self.fault_since: Optional[datetime] = None
 
@@ -165,6 +168,24 @@ class PriceCache:
             self.fault_since = now
         return {"today": list(today_list or []), "tomorrow": list(tomorrow_list or []),
                 "fault": fault, "changed": changed}
+
+    def resolve_main(self, sensor: dict[str, Any], now: datetime, main: Callable[[date], Optional[list[float]]],
+                     bare: Callable[[Optional[list[float]]], Optional[list[float]]]) -> dict[str, Any]:
+        """This cycle's lists with the source first, then the price sensor's
+        (or the stored ones) as `bare` prices. Whole days only."""
+        out = self.resolve(sensor, now)
+        for key, day, attr in (("today", now.date(), "source"), ("tomorrow", now.date() + timedelta(days=1), "tomorrow_source")):
+            values = main(day)
+            if values:
+                setattr(self, attr, "jeroen")
+            else:
+                values = bare(out[key]) if len(out[key]) == day_units(day, now.tzinfo) else None
+                if not values:
+                    setattr(self, attr, "none" if key == "today" else None)
+            out[key] = list(values or [])
+        if not out["today"]:
+            out["tomorrow"], self.tomorrow_source = [], None
+        return out
 
     def known_until(self, now: datetime, today_n: int, tomorrow_n: int) -> Optional[str]:
         """When the last known price ends (local ISO), None without prices."""

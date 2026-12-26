@@ -12,7 +12,9 @@ integration producing the same shape works):
 
 - **Battery state of charge**: a sensor whose numeric state is a percentage
   (0-100).
-- **Electricity price**: a sensor exposing `today` and `tomorrow` attributes
+- **Electricity price**: nothing extra for the Dutch market - jeroen.nl is the
+  price source by default (see [Price source](prices.md#price-source)).
+  Otherwise, or as a backup: a sensor exposing `today` and `tomorrow` attributes
   as flat lists of **quarter-hour (15-minute)** prices - this is the shape
   the Nordpool HACS integration produces for markets settled at 15-minute
   resolution. A sensor with hourly-only prices will not line up correctly
@@ -118,8 +120,9 @@ step 4 above. You'll have to repeat this for every update.
 
 The setup wizard walks through these pages:
 
-1. **Sensors** - name, battery SOC sensor, price sensor, the price
-   forecast (default off, see [Price forecast](prices.md#price-forecast)), solar forecast
+1. **Sensors** - name, battery SOC sensor, the price source
+   (jeroen.nl by default, see [Price source](prices.md#price-source)) and the price
+   sensor (optional with jeroen.nl as the source), solar forecast
    sensor(s), the household usage source, and a switch for full-charge
    balancing.
 2. **Usage source** - for the Energy dashboard: shows which statistics it

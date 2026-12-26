@@ -7,8 +7,8 @@
         "data": {
           "name": "Naam",
           "battery_soc_entity": "Laadstandsensor van de accu (%)",
-          "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen)",
-          "price_forecast": "Prijsvoorspelling: de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten. Wordt één keer per uur van internet gehaald",
+          "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen) - optioneel met jeroen.nl als prijsbron: een reserve voor als jeroen.nl geen prijzen heeft",
+          "price_forecast": "Prijsbron. jeroen.nl geeft de dagprijzen van de Nederlandse markt (kaal, zonder belastingen) en de verwachte prijzen daarna; wordt één keer per uur van internet gehaald, zonder account",
           "solar_forecast_entities": "Zonnevoorspelling(en): Solcast (attribuut detailedHourly - voeg zoveel dagsensoren toe als nodig voor je horizon) of Helios Forecast (de sensor Power now van elke Helios-installatie - meerdere worden opgeteld, bijv. één per dakvlak)",
           "usage_source": "Bron voor de verbruiksvoorspelling - de volgende pagina stelt die in",
           "enable_full_charge_plan": "Periodiek vol laden en balanceren aan (laadt met een interval tot 100% en houdt dat even vast zodat het BMS de cellen kan balanceren) - de sensoren volgen op de volgende pagina",
@@ -235,6 +235,7 @@
       }
     },
     "error": {
+      "price_entity_required": "Kies een stroomprijssensor, of jeroen.nl als prijsbron.",
       "solar_forecast_required": "Kies minstens één zonnevoorspelling.",
       "battery_voltage_entity_required": "Kies een spanningssensor van het accupakket - nodig bij het vol-laadplan.",
       "days_since_full_charge_entity_required": "Kies een sensor voor dagen-sinds-vol - nodig bij bijhouden via een externe sensor.",
@@ -271,8 +272,8 @@
         "description": "De sensoren die ESS Manager leest, waar de verbruiksvoorspelling vandaan komt, en of vol laden en balanceren wordt gebruikt.",
         "data": {
           "battery_soc_entity": "Laadstandsensor van de accu (%)",
-          "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen)",
-          "price_forecast": "Prijsvoorspelling: de verwachte prijzen na de bekende - voor de prijskaart, en om op een goedkoper moment te wachten. Wordt één keer per uur van internet gehaald",
+          "price_entity": "Stroomprijssensor (Nordpool-stijl, met kwartierprijzen voor vandaag/morgen) - optioneel met jeroen.nl als prijsbron: een reserve voor als jeroen.nl geen prijzen heeft",
+          "price_forecast": "Prijsbron. jeroen.nl geeft de dagprijzen van de Nederlandse markt (kaal, zonder belastingen) en de verwachte prijzen daarna; wordt één keer per uur van internet gehaald, zonder account",
           "solar_forecast_entities": "Zonnevoorspelling(en): Solcast (attribuut detailedHourly - voeg zoveel dagsensoren toe als nodig voor je horizon) of Helios Forecast (de sensor Power now van elke Helios-installatie - meerdere worden opgeteld, bijv. één per dakvlak)",
           "usage_source": "Bron voor de verbruiksvoorspelling - de volgende pagina stelt die in",
           "enable_full_charge_plan": "Periodiek vol laden en balanceren aan (laadt met een interval tot 100% en houdt dat even vast zodat het BMS de cellen kan balanceren) - de sensoren volgen op de volgende pagina",
@@ -493,6 +494,7 @@
       }
     },
     "error": {
+      "price_entity_required": "Kies een stroomprijssensor, of jeroen.nl als prijsbron.",
       "battery_voltage_entity_required": "Kies een spanningssensor van het accupakket - nodig bij het vol-laadplan.",
       "days_since_full_charge_entity_required": "Kies een sensor voor dagen-sinds-vol - nodig bij bijhouden via een externe sensor.",
       "usage_consumption_entities_required": "Kies minstens één entiteit voor het huisverbruik.",
@@ -546,6 +548,18 @@
     "prices_reserve": {
       "title": "ESS Manager: plant zonder de prijssensor - die heeft geen prijzen",
       "description": "**{entry_title}**: **{entity}** heeft geen actuele prijzen (onbeschikbaar, leeg of een lijst van een andere dag), en de integratie erachter herladen hielp niet (tot nu toe {reloads} keer; hij blijft het elk uur proberen). Het plannen gaat door: met de eerder opgeslagen prijzen, en met de gepubliceerde prijzen van {source} voor de dagen die ontbreken. Nu bekend tot **{until}**.\n\nControleer de prijsintegratie (Instellingen > Apparaten & diensten). Deze melding verdwijnt vanzelf zodra de sensor weer prijzen heeft."
+    },
+    "source_failed": {
+      "title": "ESS Manager: al 12 uur geen bruikbare gegevens van {source}",
+      "description": "**{entry_title}**: {source}, je prijsbron, geeft sinds **{since}** geen bruikbare gegevens ({error}). ESS Manager blijft het elk uur proberen. Het plannen gaat door met de prijzen die al bekend zijn, en met je prijssensor als je die als reserve hebt gekozen. Zonder reserve stopt het plannen zodra de bekende prijzen op zijn.\n\nControleer de internetverbinding van Home Assistant, en of {source} werkt. Blijft het zo, kies dan een prijssensor (bijv. Nordpool) via Configureren. Deze melding verdwijnt vanzelf zodra er weer gegevens zijn."
+    },
+    "forecast_failed": {
+      "title": "ESS Manager: al 12 uur geen prijsvoorspelling van {source}",
+      "description": "**{entry_title}**: {source} geeft sinds **{since}** geen bruikbare gegevens ({error}). ESS Manager blijft het elk uur proberen. Het plannen gaat door met de prijzen van je prijssensor. Is de laatste voorspelling te oud, dan verdwijnen de verwachte prijzen en de verwachte planning van de kaarten, en is er geen reserve voor dagen die de prijssensor mist.\n\nControleer de internetverbinding van Home Assistant, en of {source} werkt. Deze melding verdwijnt vanzelf zodra er weer gegevens zijn."
+    },
+    "no_prices": {
+      "title": "ESS Manager: planning gepauzeerd - geen stroomprijzen",
+      "description": "**{entry_title}** heeft al 15 minuten geen stroomprijzen voor nu, dus er wordt niets gepland en directe sturing houdt de accu in rust. {source} heeft ze niet ({error}) en er is geen prijssensor die ze wel heeft. ESS Manager probeert het elk kwartier opnieuw.\n\nControleer de internetverbinding van Home Assistant, of kies via Configureren een prijssensor (bijv. Nordpool) als reserve. Deze melding verdwijnt vanzelf zodra er prijzen zijn."
     },
     "solar_unreadable": {
       "title": "ESS Manager: een zonnevoorspelling kan niet worden gelezen",

@@ -162,10 +162,13 @@ class PriceForecast:
         self.table: dict[str, Any] = {}     # the last one fetched
         self.fetched_at = 0.0               # the last try, also when it failed
         self.error: Optional[str] = None
+        self.failing_since: Optional[float] = None   # no usable data since (2026.12.20)
+        self.known: dict[int, float] = {}   # the source's real prices of the last days, kept
 
     # -- storage -----------------------------------------------------------
     def as_store(self) -> dict[str, Any]:
-        return {"line": self.line, "runs": self.runs, "table": self.table, "fetched_at": self.fetched_at}
+        return {"line": self.line, "runs": self.runs, "table": self.table, "fetched_at": self.fetched_at,
+                "failing_since": self.failing_since, "known": {str(t): v for t, v in self.known.items()}}
 
     def restore(self, data: Any) -> None:
         if not isinstance(data, dict):
@@ -174,6 +177,9 @@ class PriceForecast:
         self.line = line if isinstance(line, dict) and _num(line.get("a")) and _num(line.get("b")) is not None else None
         self.table = data["table"] if isinstance(data.get("table"), dict) else {}
         self.fetched_at = _num(data.get("fetched_at")) or 0.0
+        self.failing_since = _num(data.get("failing_since"))
+        known = data.get("known")
+        self.known = {int(t): float(v) for t, v in known.items() if _num(v) is not None} if isinstance(known, dict) else {}
         runs = data.get("runs")
         self.runs = {k: v for k, v in runs.items() if isinstance(v, dict)} if isinstance(runs, dict) else {}
 
@@ -200,26 +206,60 @@ class PriceForecast:
             del self.runs[old]
         return True
 
+    # -- fetching (as of 2026.12.20) ---------------------------------------------
+    def take(self, table: Any, now_ts: float, tz: Optional[tzinfo]) -> None:
+        """A fetched table takes the place of the last one. ValueError when it
+        can't be used: unreadable (then the last one stays), or its forecast is
+        too old (its real prices do count)."""
+        feed = read(table, tz)
+        if not feed["points"]:
+            raise ValueError("the answer has no prices that can be read")
+        self.table = table
+        self.known.update({t: p[0] for t, p in feed["points"].items() if p[0] is not None})
+        self.known = {t: v for t, v in self.known.items() if t >= now_ts - 2 * 86400}
+        made = feed["made"]
+        if made is None or now_ts - made > MAX_AGE_HOURS * 3600:
+            when = "unknown" if made is None else datetime.fromtimestamp(made, tz or timezone.utc).strftime("%Y-%m-%d %H:%M")
+            raise ValueError(f"the forecast isn't renewed (made: {when})")
+
+    def fetch_result(self, now_ts: float, error: Optional[str]) -> None:
+        """Note how the last fetch went, and since when it fails."""
+        self.error = error
+        self.failing_since = None if error is None else self.failing_since or now_ts
+
+    def bare(self, values: Optional[list[float]]) -> Optional[list[float]]:
+        """The price sensor's prices as the source would give them (the line
+        the other way); None without the line."""
+        if not values or self.line is None:
+            return None
+        return [round((float(v) - self.line["b"]) / self.line["a"], 5) for v in values]
+
     # -- the reserve for the price sensor (as of 2026.12.19) --------------------
-    def real_day(self, start: int, units: int, tz: Optional[tzinfo]) -> Optional[list[float]]:
+    def real_day(self, start: int, units: int, tz: Optional[tzinfo], bare: bool = False) -> Optional[list[float]]:
         """The source's real, published prices of a whole day (`units`
         quarters from `start`) as the price sensor would give them; None when
         one is missing - an expected price is never used - or when the line to
-        the price sensor isn't known or its prices didn't match."""
-        if self.line is None or units <= 0:
+        the price sensor isn't known or its prices didn't match. `bare`: the
+        source's own prices (as of 2026.12.20, when it's the price source)."""
+        if units <= 0 or (self.line is None and not bare):
             return None
         points = read(self.table, tz)["points"]
         known = [points.get(start + i * UNIT, (None,))[0] for i in range(units)]
+        known = [self.known.get(start + i * UNIT) if v is None else v for i, v in enumerate(known)]
         if any(v is None for v in known):
             return None
+        if bare:
+            return [round(v, 5) for v in known]
         return [round(self.line["a"] * v + self.line["b"], 5) for v in known]
 
     # -- every cycle ---------------------------------------------------------
     def update(self, table: Any, prices: list[float], midnight: int, now_ts: float, tz: Optional[tzinfo],
-               own: Optional[list[bool]] = None) -> bool:
-        """Work out the prices after `prices` (the price sensor's, from
-        `midnight` on; `own` False: from the source itself, no use for the
-        line). True when there's something new to store."""
+               sensor: Optional[list[Optional[float]]] = None, bare: bool = False) -> bool:
+        """Work out the prices after `prices` (this cycle's, from `midnight`
+        on). `sensor`: the price sensor's own prices for the line, None where
+        it has none (left out: `prices`). `bare`: the prices are the source's
+        own, the line is only for the sensor as a backup. True when there's
+        something new to store."""
         self.price, self.low, self.high, self.published, self.shift = [], [], [], [], 0.0
         self.start = midnight + len(prices) * UNIT
         feed = read(table, tz)
@@ -233,16 +273,16 @@ class PriceForecast:
             return False
         changed = self._keep(self.made, points)
         # the source's real prices next to the sensor's own
-        pairs = [(points[t][0], float(p)) for i, p in enumerate(prices)
-                 if (own is None or own[i]) and (t := midnight + i * UNIT) in points and points[t][0] is not None]
+        pairs = [(points[t][0], float(p)) for i, p in enumerate(prices if sensor is None else sensor)
+                 if p is not None and (t := midnight + i * UNIT) in points and points[t][0] is not None]
         line, reason = fit(pairs, self.line)
         if line != self.line and (line is None or self.line is None or reason == "ready"):
             changed = True
             self.line = line
-        if line is None:
+        if line is None and not bare:
             self.status = reason
             return changed
-        a, b = line["a"], line["b"]
+        a, b = (1.0, 0.0) if bare or line is None else (line["a"], line["b"])
         # the last known hour: the sensor's, or the source's own when that
         # already has later prices
         last = [float(p) for p in prices[-4:]]
@@ -290,5 +330,6 @@ class PriceForecast:
         }
 
     def as_diag(self) -> dict[str, Any]:
-        return {"status": self.status, "error": self.error, "fetched_at": self.fetched_at, "line": self.line,
+        return {"status": self.status, "error": self.error, "fetched_at": self.fetched_at,
+                "failing_since": self.failing_since, "known": len(self.known), "line": self.line,
                 "shift": round(self.shift, 5), "quarters": len(self.price), "published": sum(self.published), "runs": self.runs}

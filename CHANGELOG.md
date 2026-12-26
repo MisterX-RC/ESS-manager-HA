@@ -12,6 +12,30 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.20] - 2026-12-26
+
+### Added
+- **jeroen.nl as the price source**, the default for a new installation: the
+  day-ahead prices of the Dutch market and the expected prices after them,
+  without a price integration. A price sensor (e.g. Nordpool) is optional
+  then: a backup for a day jeroen.nl has no prices for.
+  - The prices are the bare market prices. A backup sensor that includes VAT
+    or a fee is converted to them; the two are compared while both have
+    prices.
+  - **Existing installations keep their price sensor as the source.** Switch
+    in Configure > page 1, **Price source**: jeroen.nl, the price sensor with
+    the forecast and backup of jeroen.nl (what "Price forecast: jeroen.nl"
+    was), or the price sensor only.
+  - Home Assistant set to another country than the Netherlands: the price
+    sensor stays the default at setup.
+- **A notice in Repairs after 12 hours without usable data from jeroen.nl**,
+  with since when and what went wrong; it goes away by itself. Also when
+  jeroen.nl answers with something that can't be read (until now that wasn't
+  noticed; the last good answer stays in use now) or its forecast isn't renewed.
+- **Planning paused - no electricity prices**: the notice after 15 minutes
+  when jeroen.nl is the source and nothing has a price for now. It's then
+  fetched every 15 minutes instead of every hour.
+
 ## [2026.12.19] - 2026-12-25
 
 ### Added

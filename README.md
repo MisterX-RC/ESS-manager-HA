@@ -21,11 +21,12 @@ around the same prices.
   example a Victron GX's ESS setpoint), or leave that to your own
   automation that follows its Status sensor. With control switched off the
   status card sets the setpoint by hand.
-- **Prices** - Nord Pool day-ahead prices, optionally including taxes
+- **Prices** - day-ahead prices from jeroen.nl (the Netherlands, nothing to
+  install) or a Nordpool-style price sensor, optionally including taxes
   (entered by hand or learned from your supplier's price sensor) and a
   grid transport tariff. A reference price from the last week keeps the
   plans from buying at a dear moment while later prices aren't known yet;
-  with the **price forecast** of jeroen.nl (optional) it looks further ahead
+  with the **price forecast** of jeroen.nl it looks further ahead
   and waits when a cheaper moment is expected, and has a reserve when the
   price sensor has no prices.
 - **Electric car** - a Victron EV charging station or a myenergi zappi:
@@ -79,8 +80,8 @@ the chart a tile per day.
 ![Battery forecast card](https://raw.githubusercontent.com/MisterX-RC/ESS-manager-HA/main/docs/images/battery-card.jpg)
 
 **Prices** - today's and tomorrow's prices coloured from cheap to
-expensive, with the planned moments in full colour. Switch on the price
-forecast of [jeroen.nl](https://jeroen.nl) and a third day comes with it:
+expensive, with the planned moments in full colour. With the price
+forecast of [jeroen.nl](https://jeroen.nl) a third day comes with it:
 where the real prices aren't published yet, light bars with a dashed top show
 the expected price and the grey band what it's likely to be between; a real
 price takes its place as soon as it's in. Dashed blocks in that part are the
@@ -117,8 +118,9 @@ per day, week, month or year.
 
 - Home Assistant with **HACS**.
 - A **battery state of charge** sensor (0-100 %).
-- A **quarter-hour price** sensor with `today` / `tomorrow` lists, like the
-  Nordpool integration gives.
+- **Quarter-hour prices**: from jeroen.nl for the Dutch market, nothing to
+  install (default). Elsewhere, or as a backup: a price sensor with `today` /
+  `tomorrow` lists, like the Nordpool integration gives.
 - A **solar forecast**: Solcast or Helios Forecast (several roof planes are
   added up).
 - A **household usage forecast**: nothing extra when the Energy dashboard is

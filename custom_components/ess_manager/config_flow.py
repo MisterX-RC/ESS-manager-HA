@@ -168,6 +168,7 @@ from .const import (
 )
 from .control import SIGN_CHARGE_POSITIVE, SIGN_DISCHARGE_POSITIVE, UNIT_KW, UNIT_W
 from .energy_source import async_get_energy_prefs
+from .price_source import SOURCE_JEROEN, SOURCE_MAIN, SOURCE_NONE
 from .usage_forecast import energy_prefs_to_sources
 
 def _usage_source_options() -> list[selector.SelectOptionDict]:
@@ -176,13 +177,22 @@ def _usage_source_options() -> list[selector.SelectOptionDict]:
     ]
 
 
+# As of 2026.12.20 the price source: jeroen.nl by default at setup. The values
+# "none" and "jeroen" are what they were as a price forecast.
 PRICE_FORECAST_OPTIONS = [
-    selector.SelectOptionDict(value="none", label="No (default)"),
-    selector.SelectOptionDict(value="jeroen", label="jeroen.nl"),
+    selector.SelectOptionDict(value=SOURCE_MAIN, label="jeroen.nl - a price sensor is optional, as a backup"),
+    selector.SelectOptionDict(value=SOURCE_JEROEN, label="Price sensor - with the price forecast and a backup of jeroen.nl"),
+    selector.SelectOptionDict(value=SOURCE_NONE, label="Price sensor only"),
 ]
 
+
+def _default_price_source(country: str | None) -> str:
+    """At setup: jeroen.nl has the prices of the Dutch market only."""
+    return SOURCE_MAIN if country in (None, "", "NL") else SOURCE_NONE
+
+
 PRICE_INCL_OPTIONS = [
-    selector.SelectOptionDict(value="none", label="No - the price sensor's own prices (default)"),
+    selector.SelectOptionDict(value="none", label="No - the prices as the source gives them (default)"),
     selector.SelectOptionDict(value="manual", label="Enter the energy tax, purchase fee and VAT myself"),
     selector.SelectOptionDict(value="sensor", label="Learn it from my supplier's price sensor (incl. taxes)"),
 ]
@@ -281,14 +291,13 @@ def _sensors_schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
             vol.Required(CONF_BATTERY_SOC_ENTITY, default=defaults.get(CONF_BATTERY_SOC_ENTITY)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
-            vol.Required(CONF_PRICE_ENTITY, default=defaults.get(CONF_PRICE_ENTITY)): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="sensor")
-            ),
             vol.Required(
-                CONF_PRICE_FORECAST, default=defaults.get(CONF_PRICE_FORECAST) or "none"
+                CONF_PRICE_FORECAST, default=defaults.get(CONF_PRICE_FORECAST) or SOURCE_NONE
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=PRICE_FORECAST_OPTIONS, mode=selector.SelectSelectorMode.LIST)
             ),
+            # required unless jeroen.nl is the source (_sensors_errors)
+            vol.Optional(CONF_PRICE_ENTITY, default=defaults.get(CONF_PRICE_ENTITY)): _optional_entity_selector(),
             vol.Required(
                 CONF_PRICE_INCL_MODE, default=defaults.get(CONF_PRICE_INCL_MODE) or "none"
             ): selector.SelectSelector(
@@ -860,6 +869,7 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
         CONF_EV_ENERGY_ENTITY,
         CONF_EV_POWER_ENTITY,
         CONF_BATTERY_POWER_ENTITY,
+        CONF_PRICE_ENTITY,
         CONF_PRICE_INCL_ENTITY,
         CONF_HP_TOTAL_ENTITY,
         CONF_HP_OUTDOOR_ENTITY,
@@ -959,6 +969,8 @@ class _EssManagerSteps:
     def _sensors_errors(self, data: dict[str, Any]) -> dict[str, str]:
         if not data.get(CONF_SOLAR_FORECAST_ENTITIES):
             return {"base": "solar_forecast_required"}
+        if not data.get(CONF_PRICE_ENTITY) and data.get(CONF_PRICE_FORECAST) != SOURCE_MAIN:
+            return {"base": "price_entity_required"}
         return {}
 
     async def async_step_usage_energy_dashboard(self, user_input: dict[str, Any] | None = None):
@@ -1290,7 +1302,8 @@ class EssManagerConfigFlow(_EssManagerSteps, config_entries.ConfigFlow, domain=D
                 self._data = data
                 return await self._async_after_sensors()
         return self.async_show_form(
-            step_id="user", data_schema=_sensors_schema({}, include_name=True), errors=errors
+            step_id="user", errors=errors, data_schema=_sensors_schema(
+                {CONF_PRICE_FORECAST: _default_price_source(self.hass.config.country), **(user_input or {})}, include_name=True)
         )
 
     async def _async_finish(self, data: dict[str, Any]):
@@ -1334,7 +1347,8 @@ class EssManagerOptionsFlow(_EssManagerSteps, config_entries.OptionsFlow):
                 self._data = data
                 return await self._async_after_sensors()
         return self.async_show_form(
-            step_id="init", data_schema=_sensors_schema(self._defaults(), include_name=False), errors=errors
+            step_id="init", data_schema=_sensors_schema({**self._defaults(), **(user_input or {})}, include_name=False),
+            errors=errors
         )
 
     async def _async_finish(self, data: dict[str, Any]):

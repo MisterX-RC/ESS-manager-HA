@@ -185,7 +185,7 @@ async def test_reference_from_the_forecast_and_fallback(hass, freezer, aioclient
     assert co.price_forecast.error and co.data["price_forecast"]["status"] == "ready"
     answer(aioclient_mock, feed(now, 1, 0.05, made=now - timedelta(hours=40)))
     await _later(hass, freezer, co, 61)
-    assert co.price_forecast.error is None
+    assert "isn't renewed" in co.price_forecast.error
     assert co.data["price_forecast"]["status"] == "too_old" and co.data["price_reference"]["source"] == "week"
 
 
@@ -249,3 +249,133 @@ async def test_not_chosen_nothing_is_fetched(hass, freezer, aioclient_mock):
     assert aioclient_mock.call_count == 0
     assert co.data["price_forecast"] is None and co.data["price_reference"]["source"] == "week"
     assert co.data["concept_plan"] is None and co.concept_log.days == {}
+
+
+async def _hours(hass, freezer, co, hours: int) -> None:
+    for _ in range(hours):
+        await _later(hass, freezer, co, 61)
+
+
+async def test_notice_after_12_hours_without_data(hass, freezer, aioclient_mock):
+    _, entry, co = await _start(hass, freezer, aioclient_mock)
+    reg = ir.async_get(hass)
+    notice = lambda kind: reg.async_get_issue("ess_manager", f"{kind}_{entry.entry_id}")  # noqa: E731
+    # an answer in another shape: not used, the last good table stays, and it counts as a failure
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(URL, json={"result": {"structuredContent": {"columns": ["x"], "rows": [[1]], "forecast_made_at_utc": None}}})
+    await _hours(hass, freezer, co, 1)
+    assert co.price_forecast.error and co.data["price_forecast"]["status"] == "ready"
+    since = co.price_forecast.failing_since
+    await _hours(hass, freezer, co, 11)
+    assert notice("forecast_failed") is None
+    await _hours(hass, freezer, co, 2)
+    issue = notice("forecast_failed")
+    assert issue and issue.translation_placeholders["source"] == "jeroen.nl" and issue.translation_placeholders["since"]
+    assert notice("source_failed") is None and co.price_forecast.failing_since == since
+    other = type(co.price_forecast)()                                            # over a restart
+    other.restore(co.price_forecast.as_store())
+    assert other.failing_since == since
+    answer(aioclient_mock, feed(dt_util.now(), 1, 0.05))
+    await _hours(hass, freezer, co, 1)
+    assert notice("forecast_failed") is None and co.price_forecast.failing_since is None
+
+
+async def _start_main(hass, freezer, mock, hour=9, known_days=1, sensor=None, table=True):
+    now = datetime(2026, 11, 24, hour, 0, tzinfo=dt_util.get_default_time_zone())
+    freezer.move_to(dt_util.as_utc(now))
+    base_states(hass, dt_util.now())
+    if sensor is None:
+        hass.states.async_remove("sensor.price")
+    else:
+        hass.states.async_set("sensor.price", "0.16", sensor)
+    answer(mock, feed(now, known_days, 0.05) if table else None)
+    entry, co = await _entry(hass, **{CONF_PRICE_FORECAST: "jeroen_main", "price_entity": "sensor.price" if sensor else None})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await co.async_refresh()
+    return now, entry, co
+
+
+async def test_source_without_a_price_sensor(hass, freezer, aioclient_mock):
+    now, entry, co = await _start_main(hass, freezer, aioclient_mock)
+    assert co.last_update_success and co.data["all_price"] == [round(market(q), 5) for q in range(96)]
+    src = co.data["price_source"]
+    assert (src["main"], src["source"], src["tomorrow_source"], src["backup"]) == ("jeroen.nl", "jeroen", None, [])
+    assert len(co.data["price_forecast"]["price"]) == 192 and co.data["price_forecast"]["status"] == "ready"
+    assert co.data["concept_plan"] is not None
+    # published in the afternoon
+    freezer.move_to(dt_util.as_utc(now.replace(hour=14)))
+    answer(aioclient_mock, feed(now.replace(hour=14), 2, 0.05))
+    await _later(hass, freezer, co, 1)
+    assert len(co.data["all_price"]) == 192 and co.data["price_source"]["tomorrow_source"] == "jeroen"
+    # gone from then on: planning goes on to the end of the known prices, then stops, with the notices
+    answer(aioclient_mock, None)
+    freezer.move_to(dt_util.as_utc(now.replace(hour=23) + timedelta(days=1)))
+    await _later(hass, freezer, co, 1)
+    assert len(co.data["all_price"]) == 96 and co.data["price_source"]["source"] == "jeroen"
+    freezer.move_to(dt_util.as_utc(now.replace(hour=1) + timedelta(days=2)))
+    await _later(hass, freezer, co, 1)
+    assert co.last_update_success and co.data["all_price"] == [] and co.data["system_status"] == "Standby"
+    calls = aioclient_mock.call_count
+    await _later(hass, freezer, co, 16)                                          # every 15 minutes now
+    assert aioclient_mock.call_count == calls + 1
+    reg = ir.async_get(hass)
+    assert reg.async_get_issue("ess_manager", f"no_prices_{entry.entry_id}")
+    assert reg.async_get_issue("ess_manager", f"input_unavailable_{entry.entry_id}") is None
+    freezer.move_to(dt_util.as_utc(now.replace(hour=13) + timedelta(days=2)))
+    await _later(hass, freezer, co, 1)
+    assert reg.async_get_issue("ess_manager", f"source_failed_{entry.entry_id}")
+    assert reg.async_get_issue("ess_manager", f"forecast_failed_{entry.entry_id}") is None
+
+
+async def test_source_with_the_price_sensor_as_backup(hass, freezer, aioclient_mock):
+    # the sensor includes VAT: the plans keep counting with the bare prices
+    now, entry, co = await _start_main(hass, freezer, aioclient_mock, sensor=price_sensor(1.21, False))
+    assert co.data["price_source"]["source"] == "jeroen" and co.data["all_price"][:1] == [0.08]
+    assert abs(co.price_forecast.line["a"] - 1.21) < 1e-3
+    # the sensor has tomorrow, jeroen.nl doesn't yet
+    hass.states.async_set("sensor.price", "0.16", price_sensor(1.21, True))
+    await co.async_refresh()
+    assert co.data["price_source"]["tomorrow_source"] == "sensor" and co.data["price_source"]["backup"] == ["tomorrow"]
+    assert abs(co.data["all_price"][96] - 0.08) < 1e-3 and len(co.data["all_price"]) == 192
+    # a broken backup is no problem as long as the source works
+    hass.states.async_set("sensor.price", "unavailable")
+    await _minutes(hass, freezer, co, 40)
+    assert co.data["price_source"]["source"] == "jeroen"
+    assert not [i for i in ir.async_get(hass).issues.values() if i.domain == "ess_manager" and "price" in i.issue_id]
+    # jeroen.nl gone for days: the sensor takes over
+    answer(aioclient_mock, None)
+    freezer.move_to(dt_util.as_utc(now + timedelta(days=2)))
+    hass.states.async_set("sensor.price", "0.16", price_sensor(1.21, False))
+    await _later(hass, freezer, co, 1)
+    assert co.data["price_source"]["source"] == "sensor" and abs(co.data["all_price"][0] - 0.08) < 1e-3
+
+
+async def test_source_down_at_the_first_start(hass, freezer, aioclient_mock):
+    now, _, co = await _start_main(hass, freezer, aioclient_mock, table=False)
+    assert co.last_update_success and co.data["all_price"] == [] and co.data["system_status"] == "Standby"
+    answer(aioclient_mock, feed(now, 1, 0.05))
+    await _later(hass, freezer, co, 16)
+    assert len(co.data["all_price"]) == 96
+
+
+async def test_setup_and_configure_choose_the_source(hass, freezer, aioclient_mock):
+    from custom_components.ess_manager.config_flow import _default_price_source
+
+    assert [_default_price_source(c) for c in (None, "NL", "BE")] == ["jeroen_main", "jeroen_main", "none"]
+    base_states(hass, dt_util.now())
+    default = lambda form, key: next(k.default() for k in form["data_schema"].schema if str(k) == key)  # noqa: E731
+    hass.config.country = "NL"
+    form = await hass.config_entries.flow.async_init("ess_manager", context={"source": "user"})
+    assert default(form, "price_forecast") == "jeroen_main" and default(form, "price_entity") is None
+    page = {"name": "Huis", "battery_soc_entity": "sensor.soc", "price_forecast": "none", "price_incl_mode": "none",
+            "solar_forecast_entities": ["sensor.helios_forecast_power_now"], "usage_source": "consumption_sensor",
+            "enable_full_charge_plan": False}
+    form = await hass.config_entries.flow.async_configure(form["flow_id"], page)
+    assert form["errors"] == {"base": "price_entity_required"} and default(form, "price_forecast") == "none"
+    form = await hass.config_entries.flow.async_configure(form["flow_id"], {**page, "price_forecast": "jeroen_main"})
+    assert form["step_id"] == "usage_consumption"
+    # an installation from before keeps its price sensor as the source
+    entry, co = await _entry(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert default(form, "price_forecast") == "none" and default(form, "price_entity") == "sensor.price"
+    assert aioclient_mock.call_count == 0 and "main" not in co.data["price_source"]

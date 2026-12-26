@@ -221,7 +221,7 @@ detail in the code (`custom_components/ess_manager/plans.py`):
    recorder). The `price_reference` attribute shows the price, whether it
    applies (`reason`: `active`, `prices_late`, `empty_soon`,
    `fill_plan`, `too_few_days`) and the value per day. No setting.
-   **With the price forecast** (default off, see
+   **With the price forecast** (see
    [Price forecast](prices.md#price-forecast)) the reference is what buying
    after the known prices is expected to cost instead (`source` `forecast`
    instead of `week`): the 6 cheapest hours of the first 24 hours after

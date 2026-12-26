@@ -11,11 +11,16 @@ import asyncio
 import json
 from typing import Any
 
-SOURCE_NONE = "none"
-SOURCE_JEROEN = "jeroen"
+# Where the prices come from (Configure, page 1; the setting is still called
+# price_forecast, so installations from before 2026.12.20 keep their choice):
+SOURCE_NONE = "none"             # the price sensor only
+SOURCE_JEROEN = "jeroen"         # the price sensor; the forecast and a backup from here
+SOURCE_MAIN = "jeroen_main"      # from here; a price sensor is an optional backup
 NAME = "jeroen.nl"
 URL = "https://jeroen.nl/mcp"
 FETCH_SECONDS = 3600      # at most once an hour, also after a failure
+NO_PRICES_SECONDS = 900   # without any price for now to plan with
+FAILED_NOTICE_SECONDS = 12 * 3600   # without usable data that long: a notice
 TIMEOUT = 30
 KEYS = ("columns", "rows", "forecast_made_at_utc")
 HEADERS = {
