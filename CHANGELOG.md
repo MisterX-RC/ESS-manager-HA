@@ -12,6 +12,28 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.22] - 2026-12-28
+
+### Added
+- **A notice on the phone when the car charges too slowly to be done in time**
+  ("full by", Victron charger or zappi): when it takes clearly less than asked,
+  also at the full current, or takes nothing at all for 15 minutes. Once per
+  plan, with how far it gets and what to check. The card shows it as well.
+
+### Changed
+- **The car's plan counts with what the car really takes**, measured per 15
+  minutes: a slow car is given a higher current early in the night instead of
+  bit by bit, and the end time on the card is the real one. Until now the plan
+  kept counting with the full power of the current.
+- **Emergency reserve: a sale at a price spike or before negative prices leaves
+  what each hour asks for**, like the sale of a surplus already did. Until now
+  it left the highest reserve of the next 24 hours or more, so on the morning of
+  a sunny day the battery kept a whole night's reserve instead of making room.
+  In the evening and in winter nothing changes; the minimum SOC, the Spike
+  minimum SOC and the Safety buffer stay as they are.
+- The diagnostics have the car's charge: per 15 minutes what was asked and
+  taken, the charger's mode and status, and the time it had to be done.
+
 ## [2026.12.21] - 2026-12-26
 
 ### Changed

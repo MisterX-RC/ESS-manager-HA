@@ -877,6 +877,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "language": evn.lang(self.hass.config.language),
             "notify": bool(notify),
             "notify_services": notify,
+            "auto": self.ev_auto(),
             "prices": list(buy_price),
             "battery": battery,
             "price_start": int(units.local_midnight(now).timestamp()),
@@ -898,6 +899,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         notify = self._ev_notify_services(conf)
         mode_state = self.hass.states.get(ents.get("mode", ""))
         current_state = self.hass.states.get(ents.get("current", ""))
+        charge_state = self.hass.states.get(ents.get("charge", ""))
         return {
             "connected": connected,
             "status": status,
@@ -905,11 +907,14 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "status_since": int(status_state.last_changed.timestamp()) if status_state is not None else None,
             "mode": mode_state.state if mode_state and mode_state.state not in ("unknown", "unavailable") else None,
             "set_current": _float_state(current_state) if current_state is not None else None,
+            # start/stop on the charger (as of 2026.12.22): stopped there by hand is no slow car
+            "charge_on": {"on": True, "off": False}.get(charge_state.state) if charge_state is not None else None,
             "power_w": _state_in_unit(self.hass, ents.get("power"), ("kW",), 1000.0),
             "entry_id": self.entry.entry_id,
             "language": evn.lang(self.hass.config.language),
             "notify": bool(notify),
             "notify_services": notify,
+            "auto": self.ev_auto(),
             "prices": list(buy_price),
             # what the house battery can give a "full by" charge (as of 2026.11.4)
             "battery": battery,
@@ -4347,9 +4352,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reserve_plan = reserve.eased(
             reserve_floors, battery_now_kwh, self._reserve_refill, now, bool(conf.get(CONF_ENABLE_GRID_USE_PLAN)))
         self._reserve_peak_kwh = max(reserve_floors[:24], default=0.0)
-        # what a sale leaves at least: the highest the reserve asks for until
-        # the end of the known prices
-        reserve_sale_kwh = max(reserve_floors[: max(24, (len(all_price) - units.price_unit(now)) // 4 + 1)], default=0.0)
+        # what a sale leaves at least, per hour until the end of the known
+        # prices (as of 2026.12.22; up to then the highest of those hours for
+        # the spike and the negative price sale)
+        reserve_sale = reserve_floors[: max(24, (len(all_price) - units.price_unit(now)) // 4 + 1)]
         # the charge plan's own low threshold and hard floor: in a deficit the
         # reserve can be above the minimum SOC (a small battery)
         low_plan_kwh, low_floor_kwh = low_threshold_kwh, deficit_floor_kwh
@@ -4552,7 +4558,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     kw,
                     negative_price_charge_speed_kw,
                     # what's sold before it leaves the emergency reserve (as of 2026.12.14)
-                    max(low_threshold_kwh, reserve_sale_kwh),
+                    # per hour (as of 2026.12.22)
+                    low_threshold_kwh,
                     # the most it can charge to: max SOC, but never above 100% -
                     # the battery can't hold more (as of 2026.10.1; up to then a
                     # max SOC of 110% let it plan 10% that can't go in)
@@ -4564,6 +4571,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     charge_rates=negative_charge_rates,
                     max_discharge_kw=max_battery_discharge_speed_kw,
                     usage=usage_forecast,
+                    floor_by_hour=reserve_sale,
                 ), discharge_speed_kw, night_sell_kw, now=now)
             else:
                 self._negative_price_plan = {"active": False}
@@ -4603,10 +4611,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # far the usage forecast is off, not a reserve to keep
                     # (the emergency reserve, as of 2026.12.14, is a reserve of its
                     # own: the buffer doesn't come on top of it)
-                    spike_floor_kwh=round(max(
+                    spike_floor_kwh=round(
                         max((spike_min_soc_percent / 100) * capacity_kwh,
                             deficit_floor_kwh if deficit_floor_kwh is not None else low_threshold_kwh)
-                        + (0.0 if buffer_info.get("auto_active") else safety_buffer_kwh), reserve_sale_kwh), 2),
+                        + (0.0 if buffer_info.get("auto_active") else safety_buffer_kwh), 2),
+                    floor_by_hour=reserve_sale,
                     usage_margin_frac=(safety_buffer_percent / 100) if buffer_info.get("auto_active") else 0.0,
                     min_block_units=min_charge_units,
                 ), spike_discharge_speed_kw, night_sell_kw, now=now)

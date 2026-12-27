@@ -37,6 +37,15 @@ EDIT_FIELDS = ("start", "kwh", "mode", "current_a", "car", "start_soc", "target_
 # this share of what was needed (as of 2026.11.21): shown, a lower limit in the car?
 STOPPED_EARLY_KWH = 1.0
 STOPPED_EARLY_SHARE = 0.1
+# what the car really takes against the current asked for (as of 2026.12.22):
+# the mean over SPEED_BLOCK, from SPEED_SETTLE after a change on
+SPEED_BLOCK = 15 * 60
+SPEED_SETTLE = 2 * 60
+SPEED_MIN = 5             # cycles measured in it at least
+SPEED_GAP = 5 * 60        # nothing measured this long (a restart): a new block
+SPEED_FULL = 0.95         # from here on it's the current's own power
+SPEED_SLOW = 0.75         # under it the car clearly takes less than asked
+SPEED_LOG = 150           # blocks kept for the diagnostics
 
 
 def _floor_hour(epoch: int) -> int:
@@ -483,6 +492,7 @@ class _VictronMixin:
         assert flow is not None
         flow["choice"] = value
         flow["done"] = False
+        flow["slow_told"] = False      # a new plan is told about again (as of 2026.12.22)
         flow["stopped_early"] = None
         flow["external"] = False
         flow["current_a"] = None
@@ -759,6 +769,99 @@ class _VictronMixin:
             return max_a, max_a, False, min_a
         return min_a, max_a, True, min_a
 
+    # -- what the car really takes (as of 2026.12.22) -------------------------------------
+    def _share(self) -> float:
+        """The share of the asked current's power the car really takes, 1 as
+        long as it isn't measured."""
+        return min(max(float((self.flow or {}).get("share") or 1.0), 0.1), 1.0)
+
+    def _speed(self, now_epoch: int, phases: int, min_a: float, max_a: float) -> None:
+        """Measure it while ESS Manager has the charger on a current (Manual):
+        per quarter of an hour the mean power against what was asked. The plans
+        count with it (`_share`), so a slow car is given a higher current
+        early, and `_slow_notice` knows when that doesn't help either. A car
+        that takes nothing at all says nothing about its speed: `no_power`."""
+        flow = self.flow
+        assert flow is not None
+        target = evc.charger_target(flow, now_epoch, min_a, max_a) if self.ctx.get("auto", True) else None
+        power = self.ctx.get("power_w")
+        stopped = self.ctx.get("charge_on") is False and (flow.get("applied") or {}).get("charge") is True   # by hand
+        if (target is None or target["mode"] != evc.MODE_MANUAL or power is None or stopped or self.ctx.get("blocked")
+                or self.ctx.get("status") == evc.STATUS_CHARGED):
+            flow["speed"] = None
+            flow["idle_from"], flow["no_power"] = None, False
+            return
+        amps = int(target.get("current") or max_a)
+        block = flow.get("speed")
+        if not block or not 0 <= now_epoch - block["at"] <= SPEED_GAP:
+            flow["speed"] = {"a": amps, "from": now_epoch + SPEED_SETTLE, "settled": now_epoch + SPEED_SETTLE,
+                             "at": now_epoch, "sum": 0.0, "asked": 0.0, "n": 0, "idle": 0}
+            return
+        block["at"] = now_epoch
+        if block["a"] != amps:
+            # another current: the block goes on (a plan that lags behind raises it
+            # often), only the change itself isn't measured
+            block["a"], block["settled"] = amps, now_epoch + SPEED_SETTLE
+        taking = float(power) > evc.CHARGING_W
+        if taking:
+            flow["idle_from"], flow["no_power"] = None, False
+        elif now_epoch >= block["settled"]:
+            flow["idle_from"] = flow.get("idle_from") or now_epoch
+            flow["no_power"] = now_epoch - int(flow["idle_from"]) >= SPEED_BLOCK
+        if now_epoch >= block["settled"]:
+            # the speed only from when something goes in: a car that stopped isn't a slow one
+            if taking:
+                block["sum"] += float(power)
+                block["asked"] += ev.power_kw(amps, phases) * 1000.0
+                block["n"] += 1
+            else:
+                block["idle"] += 1
+        cycles = block["n"] + block["idle"]
+        if now_epoch - block["from"] < SPEED_BLOCK or cycles < SPEED_MIN:
+            return
+        if block["n"] >= SPEED_MIN and block["asked"] > 0:
+            share = block["sum"] / block["asked"]
+            flow["share"] = 1.0 if share >= SPEED_FULL else round(share, 4)
+        mean, asked = block["sum"] / cycles, ev.power_kw(amps, phases) * 1000.0
+        self.speed_log.append({
+            "at": now_epoch, "asked_a": amps, "asked_kw": round(asked / 1000.0, 2), "kw": round(mean / 1000.0, 2), "idle_cycles": block["idle"],
+            "why": target.get("why"), "mode": self.ctx.get("mode"), "status": self.ctx.get("status"),
+            "set_current": self.ctx.get("set_current"), "deadline": flow.get("deadline"), "left_kwh": self.need_left(),
+        })
+        self.speed_log = self.speed_log[-SPEED_LOG:]
+        flow["speed"] = {"a": amps, "from": now_epoch, "settled": now_epoch, "at": now_epoch, "sum": 0.0, "asked": 0.0, "n": 0, "idle": 0}
+
+    def _slow(self) -> Optional[dict[str, Any]]:
+        """The car takes clearly less than asked and isn't done in time because
+        of it: {kw, asked_kw, reach_kwh, need_kwh}; kw 0: it takes nothing."""
+        flow = self.flow or {}
+        plan, left = flow.get("plan"), self.need_left()
+        if (not plan or flow.get("done") or not flow.get("deadline") or left is None
+                or left < max(STOPPED_EARLY_KWH, STOPPED_EARLY_SHARE * float(flow.get("need_kwh") or 0.0))):
+            return None
+        amps, phases = float(plan.get("current_a") or self.ctx["max_a"]), int(self.ctx["phases"])
+        asked = ev.power_kw(amps, phases)
+        if flow.get("no_power"):
+            return {"kw": 0.0, "asked_kw": round(asked, 2), "reach_kwh": 0.0, "need_kwh": round(left, 1)}
+        if self._share() >= SPEED_SLOW or not plan.get("tight") or float(plan.get("short_kwh") or 0.0) < STOPPED_EARLY_KWH:
+            return None
+        return {"kw": round(ev.power_kw(amps, phases, self._share()), 2), "asked_kw": round(asked, 2),
+                "reach_kwh": round(float(plan["reach_kwh"]), 1), "need_kwh": round(left, 1)}
+
+    def _slow_notice(self, now_epoch: int) -> None:
+        """Tell it on the phone, once per plan."""
+        flow = self.flow
+        assert flow is not None
+        flow["slow"] = slow = self._slow()
+        if slow is None or flow.get("slow_told"):
+            return
+        flow["slow_told"] = True
+        tz, lg = self.ctx["tz"], self.ctx["language"]
+        self._send(self._t(
+            "slow" if slow["kw"] > 0 else "slow_none", kw=evn.number(slow["kw"], lg), asked=evn.number(slow["asked_kw"], lg),
+            deadline=evn.clock(flow["deadline"], tz, now_epoch, lg), reach=evn.number(slow["reach_kwh"], lg),
+            kwh=evn.number(slow["need_kwh"], lg), end=evn.clock(flow["plan"].get("end"), tz, now_epoch, lg)))
+
     # -- each cycle: the plan, done, the announcement ------------------------------------
     def _victron_plan(self, now_epoch: int, hour0: int, house_net: list[float], phases: int, min_a: float, max_a: float) -> None:
         flow = self.flow
@@ -767,7 +870,7 @@ class _VictronMixin:
         left = self.need_left()
         if left is not None and left <= 0.05 and flow.get("choice") is not None:
             flow["done"] = True
-        p_max, p_min = ev.power_kw(max_a, phases), ev.power_kw(min_a, phases)
+        self._speed(now_epoch, phases, min_a, max_a)
         tz = self.ctx["tz"]
         lg = self.ctx["language"]
         plan = None
@@ -797,6 +900,7 @@ class _VictronMixin:
                 keep, ((flow.get("plan") or {}).get("current_a") if running else None), margin,
                 battery=self._battery(now_epoch, hour0, house_net, deadline), keep_battery=keep_batt, sun=sun,
                 sun_min_a=sun_lo, price_ref=self.ctx.get("price_ref"), price_later=self.ctx.get("price_later"),
+                rate=self._share(),
             )
             flow["windows"] = plan["windows"]
             flow["quarters"] = plan["quarters"]
@@ -807,13 +911,14 @@ class _VictronMixin:
             flow["battery_windows"] = []
         flow["plan"] = plan
         if not flow.get("announce"):
+            self._slow_notice(now_epoch)
             return
         flow["announce"] = False
         need = flow.get("need_kwh") or 0.0
         choice = flow.get("choice")
         if choice in (evc.CHOICE_ASAP, evc.CHOICE_CALM):
             amps = flow.get("current_a") or (max_a if choice == evc.CHOICE_ASAP else min_a)
-            kw = ev.power_kw(amps, phases)
+            kw = round(ev.power_kw(amps, phases, self._share()), 2)
             end = now_epoch + int((left or 0.0) / kw * 3600) if kw > 0 else None
             self._send(self._t("plan_" + choice, kw=f"{kw:g}", kwh=f"{need:g}", end=evn.clock(end, tz, now_epoch, lg)))
         elif choice == evc.CHOICE_SOLAR:
@@ -950,6 +1055,8 @@ class EvRuntime(_VictronMixin):
         self.soc_samples: list[dict[str, Any]] = []
         # finished sessions shown as "completed" (as of 2026.10.37): {id: {at, kwh}}
         self.finished: dict[str, dict[str, Any]] = {}
+        # what the car took per quarter of an hour (as of 2026.12.22), for the diagnostics
+        self.speed_log: list[dict[str, Any]] = []
 
     # -- store ---------------------------------------------------------------
     def restore(self, data: Optional[dict[str, Any]]) -> None:
@@ -966,6 +1073,7 @@ class EvRuntime(_VictronMixin):
         self.rest_charger = bool(data.get("rest_charger"))
         self.soc_samples = list(data.get("soc_samples") or [])
         self.finished = dict(data.get("finished") or {})
+        self.speed_log = list(data.get("speed_log") or [])
 
     def as_store(self) -> dict[str, Any]:
         return {
@@ -973,6 +1081,7 @@ class EvRuntime(_VictronMixin):
             "flow": self.flow, "morning_day": self.morning_day, "morning": self.morning,
             "log": self.log, "log_since": self.log_since, "rest_charger": self.rest_charger,
             "soc_samples": self.soc_samples, "finished": self.finished,
+            "speed_log": self.speed_log,
         }
 
     # -- card edits ----------------------------------------------------------
@@ -1266,7 +1375,8 @@ class EvRuntime(_VictronMixin):
                 )
                 info = [{**s, "end": pinfo["end"], "charged_kwh": pinfo["kwh"], "warning": pinfo["warning"], "full_by": pinfo["plan"]}]
             else:
-                part, info = ev.ev_forecast([s], now_epoch, hour0, hours, net_left, phases, min_a, max_a, tz, delivered)
+                part, info = ev.ev_forecast([s], now_epoch, hour0, hours, net_left, phases, min_a, max_a, tz, delivered,
+                                          self._share() if flow and s["id"] == flow["sid"] else 1.0)
             if waits:
                 # shown at its own start, with when it counts from
                 info = [{**i, "start": original["start"], "waits_until": flow_end, "waits": True} for i in info]
@@ -1419,6 +1529,18 @@ class EvRuntime(_VictronMixin):
         }
         return part, grid, [info]
 
+    def as_diag(self) -> dict[str, Any]:
+        """The charge for the diagnostics (as of 2026.12.22): what is asked, what
+        the car takes, and the last connections with the time they had to be done."""
+        flow = self.flow
+        keys = ("sid", "since", "charging_seen", "choice", "day", "deadline", "soc", "target_soc", "need_kwh", "done",
+                "applied", "share", "no_power", "slow", "slow_told", "adopted", "external")
+        return {
+            "charger": {k: self.ctx.get(k) for k in ("status", "status_since", "mode", "set_current", "charge_on", "power_w", "auto")},
+            "session": {k: flow.get(k) for k in keys} if flow else None,
+            "per_quarter": self.speed_log, "connections": self.log[-10:],
+        }
+
     def _charger_attribute(self, victron: dict[str, Any], now_epoch: int, tz: tzinfo) -> dict[str, Any]:
         flow = self.flow
         def iso(epoch: Optional[int]) -> Optional[str]:
@@ -1474,6 +1596,8 @@ class EvRuntime(_VictronMixin):
                 "ready_by": iso(plan.get("ready_by")),
                 "tight": bool(plan.get("tight")),
                 "reach_kwh": plan.get("reach_kwh"),
+                # (as of 2026.12.22) the car takes clearly less than asked and isn't done in time
+                "slow": flow.get("slow"),
                 # (as of 2026.11.57) what waits for the next day's prices
                 "price_ref": plan.get("price_ref"),
                 "wait_kwh": plan.get("wait_kwh"),

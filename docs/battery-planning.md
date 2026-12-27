@@ -435,7 +435,9 @@ of the two minimum SOCs: whichever is higher counts. E.g. a base load of
   what's missing is bought before the battery gets there, in the cheapest
   quarters, or the house comes from the grid for a while.
 - **Selling**: spike, normal and negative price sales leave the reserve in
-  the battery. For a sale the floor is the highest of minimum + Safety buffer
+  the battery, per hour what that hour asks for: on the morning of a sunny day
+  the battery can be sold down to the minimum, in the evening the full reserve
+  stays. For a sale the floor is the highest of minimum + Safety buffer
   and the reserve; the buffer doesn't come on top of the reserve.
   A car charging from the house battery leaves it too.
 - **Already below it** (just switched on, after a power cut, more used than

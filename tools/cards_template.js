@@ -173,7 +173,7 @@ const I18N = {
     ev_legend_grid: (a) => `Grid, ${a} A`, ev_legend_sun: "Sun", ev_none_short: "none", ev_legend_batt: (a) => `House battery, ${a} A`,
     ev_tl_from: (t) => `plugged in ${t}`, ev_tl_to: (a, b) => (a ? `done ${a} · full by ${b}` : `full by ${b}`),
     ev_soc_line: (p, k, n) => `now ± ${p}% · ${k} of ${n} charged`, ev_kwh_line: (k, n) => `${k} of ${n} charged`,
-    ev_tight_full: "Full at about",
+    ev_tight_full: "Full at about", ev_slow: (kw, asked) => `The car takes ${kw} instead of ${asked}. Check the charge current set in the car, or unplug it and plug it in again.`, ev_slow_none: "The car takes no power. At its own charge limit there's nothing to do; otherwise check the car, or unplug it and plug it in again.",
     ed_ev_color: "Car",
     // heat pump card
     hp_title: "Heat pump", hp_off: "The heat pump model is switched off - switch it on in the integration's Configure (price plans page).",
@@ -430,7 +430,7 @@ const I18N = {
     ev_legend_grid: (a) => `Net, ${a} A`, ev_legend_sun: "Zon", ev_none_short: "geen", ev_legend_batt: (a) => `Thuisaccu, ${a} A`,
     ev_tl_from: (t) => `aangesloten ${t}`, ev_tl_to: (a, b) => (a ? `klaar ${a} · vol om ${b}` : `vol om ${b}`),
     ev_soc_line: (p, k, n) => `nu ± ${p}% · ${k} van ${n} geladen`, ev_kwh_line: (k, n) => `${k} van ${n} geladen`,
-    ev_tight_full: "Vol rond",
+    ev_tight_full: "Vol rond", ev_slow: (kw, asked) => `De auto neemt ${kw} in plaats van ${asked}. Controleer de laadstroom in de auto, of haal de stekker eruit en sluit hem opnieuw aan.`, ev_slow_none: "De auto neemt geen stroom. Zit hij aan zijn eigen laadlimiet, dan hoef je niets te doen; controleer anders de auto, of haal de stekker eruit en sluit hem opnieuw aan.",
     ed_ev_color: "Auto",
     hp_title: "Warmtepomp", hp_off: "Het warmtepompmodel staat uit - zet het aan bij Configureren van de integratie (pagina prijsplannen).",
     hp_sub_active: (n) => `model actief · ${n} stookdagen`, hp_sub_learning: "model leert nog", hp_sub_summer: "zomer · niet stoken",
@@ -3784,9 +3784,14 @@ class EssManagerEvCard extends EssChartCard {
       <div><i style="background:${EV_GRID}"></i><span>${esc(this._t("ev_legend_grid")(amps))}</span><span>${esc(this._windowsText(wins) || this._t("ev_none_short"))}</span></div>
       ${bwins.length ? `<div><i style="background:${EV_BATT}"></i><span>${esc(this._t("ev_legend_batt")(amps))}</span><span>${esc(this._windowsText(bwins))}</span></div>` : ""}
       <div><i style="background:var(--evsun)"></i><span>${esc(this._t("ev_legend_sun"))}</span><span>${esc(cs.solar_kwh > 0.05 ? this._kwh(cs.solar_kwh) : this._t("ev_none_short"))}</span></div></div>`;
+    // (as of 2026.12.22) the car takes clearly less than asked - or nothing, then there's no end to tell
+    const idle = !!cs.slow && !(cs.slow.kw > 0);
+    if (cs.slow) {
+      out += `<div class="result warn">${ICON_CLOCK(EV_WARN)}<div>${esc(cs.slow.kw > 0 ? this._t("ev_slow")(this._kw(cs.slow.kw), this._kw(cs.slow.asked_kw)) : this._t("ev_slow_none"))}</div></div>`;
+    }
     if (cs.tight) {
-      out += `<div class="result bad">${EV_ICON.warn("#ff7b72")}<div style="display:flex;flex-direction:column;gap:4px"><b style="color:#ffb4ad">${esc(this._t("ev_r_tight_t")(this._when(deadline)))}</b><span>${esc(this._t("ev_tight_full"))} ${esc(this._when(cs.end ? Date.parse(cs.end) : null))}</span></div></div>`;
-    } else {
+      out += `<div class="result bad">${EV_ICON.warn("#ff7b72")}<div style="display:flex;flex-direction:column;gap:4px"><b style="color:#ffb4ad">${esc(this._t("ev_r_tight_t")(this._when(deadline)))}</b>${idle ? "" : `<span>${esc(this._t("ev_tight_full"))} ${esc(this._when(cs.end ? Date.parse(cs.end) : null))}</span>`}</div></div>`;
+    } else if (!idle) {
       out += `<div class="result">${EV_ICON.check("var(--ev)")}<div>${esc(this._t("ev_r_end"))} <b>${esc(this._when(cs.end ? Date.parse(cs.end) : null))}</b></div></div>`;
     }
     return out;

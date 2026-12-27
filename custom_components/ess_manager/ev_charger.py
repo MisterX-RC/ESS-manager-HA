@@ -465,6 +465,7 @@ def plan_full_by(
     sun: bool = True,
     sun_min_a: Optional[float] = None,
     max_price: Optional[float] = None,
+    rate: float = 1.0,
 ) -> dict[str, Any]:
     """"Full by" with its own speed (as of 2026.10.29): planned to be done
     `margin` before the deadline (sun first, the rest in the cheapest
@@ -477,19 +478,21 @@ def plan_full_by(
     `tight`: charge at the max right away (the end is then later than the
     deadline, `reach_kwh` = what's in by the deadline). Adds `current_a`,
     `grid_kw`, `deadline`, `ready_by`, `tight`, `reach_kwh` to plan_deadline's
-    dict."""
+    dict. `rate` (as of 2026.12.22): the share of a current's power the car
+    really takes, measured (_VictronMixin._speed).
+    """
     ready_by = max(deadline_epoch - margin, now_epoch)
     # the sun from this much surplus on (as of 2026.11.21 `sun_min_a`: a zappi's
     # windows run at its max, its Eco+ takes the sun from the min current on)
     p_min = power_kw(sun_min_a if sun_min_a is not None else min_a, phases)
-    p_max = power_kw(max_a, phases)
+    p_max = power_kw(max_a, phases, rate)
     lo, hi = int(round(min_a)), int(round(max_a))
     if keep and keep_a:
         lo = max(lo, min(int(keep_a), hi))
     plan = None
     fits: list[dict[str, Any]] = []
     for amps in range(lo, hi + 1):
-        kw = power_kw(amps, phases)
+        kw = power_kw(amps, phases, rate)
         trial = plan_deadline(now_epoch, ready_by, need_kwh, net, hour0_epoch, prices, price_start_epoch, p_min, p_max, keep, kw,
                               battery, keep_battery, sun, max_price)
         if trial["short_kwh"] <= 0.05:
@@ -538,6 +541,7 @@ def plan_full_by_ref(
     sun_min_a: Optional[float] = None,
     price_ref: Optional[float] = None,
     price_later: Optional[list[float]] = None,
+    rate: float = 1.0,
 ) -> dict[str, Any]:
     """plan_full_by with the reference price of the last week (as of
     2026.11.57). When the car has to be done (`margin` before the deadline)
@@ -559,19 +563,19 @@ def plan_full_by_ref(
 
     def plain() -> dict[str, Any]:
         plan = plan_full_by(now_epoch, deadline_epoch, need_kwh, *args, min_a, max_a, keep, keep_a, margin,
-                            battery, keep_battery, sun, sun_min_a)
+                            battery, keep_battery, sun, sun_min_a, rate=rate)
         return {**plan, "price_ref": price_ref, "wait_kwh": 0.0, "wait_from": None}
 
     if price_later and prices_end < ready:
         # a price forecast (as of 2026.12.16): what is expected between the
         # known prices and the time it has to be done, instead of last week's
-        count = max(math.ceil(need_kwh / (power_kw(max_a, phases) / 4) - 1e-9), 1)
+        count = max(math.ceil(need_kwh / (power_kw(max_a, phases, rate) / 4) - 1e-9), 1)
         window = price_later[:int((ready - prices_end) // UNIT)]
         if len(window) == int((ready - prices_end) // UNIT) and len(window) >= count:
             price_ref = round(sum(sorted(window)[:count]) / count + WAIT_MARGIN, 5)
     if price_ref is None or need_kwh <= 0.05 or ready <= prices_end or first >= prices_end:
         return plain()
-    p_max = power_kw(max_a, phases)
+    p_max = power_kw(max_a, phases, rate)
     p_min = power_kw(sun_min_a if sun_min_a is not None else min_a, phases)
     # what the quarters at or below the reference bring in (at the max power)
     probe = plan_deadline(now_epoch, ready, need_kwh, net, hour0_epoch, prices, price_start_epoch, p_min, p_max,
@@ -579,7 +583,7 @@ def plan_full_by_ref(
     wait = float(probe["short_kwh"])
     if wait <= 0.05:
         plan = plan_full_by(now_epoch, deadline_epoch, need_kwh, *args, min_a, max_a, keep, keep_a, margin,
-                            battery, keep_battery, sun, sun_min_a, price_ref)
+                            battery, keep_battery, sun, sun_min_a, price_ref, rate=rate)
         if not plan.get("tight"):
             return {**plan, "price_ref": price_ref, "wait_kwh": 0.0, "wait_from": None}
         return plain()
@@ -591,11 +595,11 @@ def plan_full_by_ref(
 
     now_kwh = need_kwh - wait
     plan = plan_full_by(now_epoch, deadline_epoch, now_kwh, *args, min_a, max_a, keep, keep_a, margin,
-                        battery, keep_battery, sun, sun_min_a, price_ref)
+                        battery, keep_battery, sun, sun_min_a, price_ref, rate=rate)
     if plan.get("tight") or not fits(float(plan["grid_kw"])):
         # one current for all windows: the max, when the plan's own doesn't fit the rest in
         plan = plan_full_by(now_epoch, deadline_epoch, now_kwh, *args, max_a, max_a, keep, keep_a, margin,
-                            battery, keep_battery, sun, sun_min_a, price_ref)
+                            battery, keep_battery, sun, sun_min_a, price_ref, rate=rate)
     n = fits(float(plan["grid_kw"]))
     if plan.get("tight") or not n:
         return plain()

@@ -121,6 +121,14 @@ possible**, **Slowly now** or **Full by a time**.
   is bought when and at what current, and when it's full. The plan is worked out again every cycle (new prices, a
   different solar forecast, what's charged so far); a grid window that's
   running finishes.
+- **A car that charges slower than asked**: per 15 minutes
+  ESS Manager compares what the car takes with what it asked for, and plans
+  with that: the current goes up early and the end time is the real one. When
+  a "full by" isn't done in time even at the maximum current, or the car takes
+  nothing for 15 minutes while it should charge, you get **one notification**
+  (and a line on the card). Check the charge current set in the car, or unplug
+  it and plug it in again; ESS Manager doesn't stop and start the charge by
+  itself.
 - **Full by a time after the known prices**: when the
   car has to be done (an hour before the time given) later than the prices
   known so far - say full by Friday 07:00 while only Thursday's are in -

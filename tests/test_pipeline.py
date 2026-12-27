@@ -5303,6 +5303,76 @@ check("soc correction: three samples at 1.1 -> SOC 40 needs 26.4 kWh (the sample
       and _aF["cars"][0]["kwh_factor"] == 1.1 and _aF["cars"][0]["kwh_factor_sessions"] == 3
       and _vrtF.as_store()["soc_samples"] == _vrtF.soc_samples)
 
+# (2026.12.22) a car that takes less than asked: planned with what it takes, told when it isn't done in time
+_sln = datetime(2026, 11, 9, 22, 35, tzinfo=_ams2)
+_slconf = {"phases": 1, "min_current": 6, "max_current": 16, "predict": False,
+           "cars": [{"id": "c1", "name": "Auto", "capacity_kwh": 20.0, "target_soc": 80.0, "efficiency": 100.0}]}
+
+
+def _sl_night(takes, soc=10, minutes=630, language="nl", stop=None, choice="deadline", target_soc=80):
+    """A night "full by 08:45", a cycle a minute. `takes(kW asked)`: what the car takes then.
+    [(minute, message)], the current asked for per hour, the runtime, kWh in and the last attribute."""
+    rt, kwh, said, amps, attr = ev_runtime.EvRuntime(), 0.0, [], [], None
+    rt.morning_day = "2026-11-10"
+    rt.log_since = int(_sln.timestamp())
+    asked = 0.0
+    for m in range(minutes):
+        now = _sln + timedelta(minutes=m)
+        kw = takes(asked) if stop is None or m < stop else 0.0
+        kwh += kw / 60
+        _, attr = rt.update(_slconf, now, _ams2, 6, [-0.5] * 121, kw * 1000, 500.0 + kwh, victron={
+            "connected": True, "status": "charging" if kw else "connected", "entry_id": "e1", "language": language, "notify": True,
+            "notify_services": ["x"], "prices": [0.2] * 192, "price_start": int(_sln.replace(hour=0, minute=0).timestamp()),
+            "power_w": kw * 1000, "mode": "manual", "set_current": 16, "auto": True})
+        said += [(m, o["payload"]["message"]) for o in rt.outbox]
+        if m == 0:
+            rt.set_plan({"choice": choice, "soc": soc, "target_soc": target_soc, **({"day": "tomorrow", "hour": "08:45"} if choice == "deadline" else {})},
+                        int(now.timestamp()))
+        target = evc.charger_target(rt.flow, int(now.timestamp()), 6, 16)
+        asked = target["current"] * 0.23 if target and target["mode"] == "manual" else 0.0
+        if m % 60 == 30:
+            amps.append(target["current"] if asked else 0)
+    return said, amps, rt, kwh, attr
+
+
+_sl_tick = []
+_sl_about = lambda said: [(m, t) for m, t in said if "in plaats van" in t or "geen stroom" in t]  # noqa: E731
+_sl_said, _sl_amps, _sl_rt, _sl_kwh, _sl_at = _sl_night(lambda kw: min(kw, 1.15), minutes=120)
+_sl_msg = _sl_about(_sl_said)
+print("  ", _sl_msg)
+check("slow car: stuck at 1.15 kW - the current goes up at once, and it's told once when the full one doesn't help",
+      _sl_amps[1] >= 12 and len(_sl_msg) == 1 and _sl_msg[0][0] <= 65 and "1,2 kW" in _sl_msg[0][1]
+      and "3,7 kW" in _sl_msg[0][1] and "08:45" in _sl_msg[0][1])
+_sl_ses = _sl_at["charger"]["session"]
+_sl_said2, _sl_amps2, _, _, _ = _sl_night(lambda kw: min(kw, 1.15), soc=0, target_soc=92, minutes=90)
+print("  ", [m for m, _ in _sl_about(_sl_said2)], _sl_amps2)
+check("slow car: with more to go (18.4 kWh) it's told within the hour", len(_sl_about(_sl_said2)) == 1 and _sl_about(_sl_said2)[0][0] <= 60)
+check("slow car: the end on the card is the real one, with why",
+      _sl_ses["slow"]["kw"] < 1.3 and _sl_ses["tight"]
+      and abs((datetime.fromisoformat(_sl_ses["end"]) - _sln).total_seconds() / 3600 - 14 / 1.15) < 0.6)
+_sl_said, _sl_amps, _sl_rt, _sl_kwh, _ = _sl_night(lambda kw: kw * 0.6)
+check("slow car: one that takes 60 % of every current is done in time at a higher one, nothing is told",
+      _sl_kwh >= 13.9 and not _sl_about(_sl_said) and _sl_rt.flow["done"])
+_sl_said, _sl_amps, _sl_rt, _sl_kwh, _ = _sl_night(lambda kw: kw)
+check("slow car: one that takes what's asked - nothing changes", _sl_kwh >= 13.9 and not _sl_about(_sl_said) and _sl_rt.flow["share"] == 1.0)
+_sl_diag = _sl_rt.as_diag()
+check("slow car: the diagnostics have what was asked and taken per quarter, and until when",
+      len(_sl_diag["per_quarter"]) > 5 and _sl_diag["per_quarter"][0]["asked_kw"] == _sl_diag["per_quarter"][0]["kw"]
+      and _sl_diag["per_quarter"][0]["deadline"] == int((_sln + timedelta(hours=10, minutes=10)).timestamp()))
+_sl_said, _, _sl_rt, _, _sl_at = _sl_night(lambda kw: kw, minutes=120, stop=60)
+check("slow car: nothing goes in any more halfway: told after a quarter of an hour, once",
+      [60 + 14 <= m <= 60 + 17 for m, t in _sl_about(_sl_said) if "geen stroom" in t] == [True])
+check("slow car: one that stopped isn't a slow one - its speed stays what it was", _sl_rt.flow["share"] == 1.0
+      and _sl_at["charger"]["session"]["slow"]["kw"] == 0 and len(_sl_about(_sl_said)) == 1)
+_sl_said, _, _sl_rt, _, _ = _sl_night(lambda kw: kw if kw and not 40 <= (_sl_tick.append(1) or len(_sl_tick)) < 48 else 0.0, minutes=100)
+check("slow car: a pause of 8 minutes is no reason for a notice", not _sl_about(_sl_said) and _sl_rt.flow["share"] == 1.0 and not _sl_rt.flow["no_power"])
+_sl_said, _, _, _, _sl_at = _sl_night(lambda kw: min(kw, 1.15), minutes=90, choice="asap")
+check("slow car: as fast as possible has no time to miss - nothing told, but the real end on the card",
+      not _sl_about(_sl_said) and abs((datetime.fromisoformat(_sl_at["sessions"][0]["end"]) - _sln).total_seconds() / 3600 - 14 / 1.15) < 0.6)
+_sl_r2 = ev_runtime.EvRuntime()
+_sl_r2.restore(_sl_rt.as_store())
+check("slow car: kept over a restart", _sl_r2.speed_log == _sl_rt.speed_log and _sl_r2.flow["share"] == 1.0)
+
 # 2026.10.36: a session added while a car is plugged in, starting before it's
 # done, waits for it - it stays on the card and counts only from its end on
 _wn = datetime(2026, 10, 27, 10, 5, tzinfo=_ams2)
@@ -7882,6 +7952,27 @@ check("reserve: a sale stops at the reserve instead of minimum + buffer",
       _rs_s0["block_kwh"] == 5.0 and _rs_s1["block_kwh"] == 2.0)
 check("reserve: lower than minimum + buffer it changes nothing for a sale",
       plans.compute_high_discharge_plan(None, 0, _rs_sf, floor_by_hour=[2.5] * 48, **_rs_hd) == _rs_s0)
+
+# (2026.12.22) the spike and the negative price sale leave the reserve per hour too, not the day's highest
+_rh_now = datetime(2027, 4, 20, 5, 0)
+_rh_fc = [6.0, 5.5, 5.0, 6.0, 8.0, 11.0, 14.0] + [15.0] * 8 + [14.0, 13.0, 12.0, 11.0, 10.0, 9.0, 8.5] + [8.0] * 8
+_rh_fl = [1.0, 0.5, 0.0] + [0.0] * 8 + [3.0] * 12 + [1.0] * 7       # little left to keep before the sun, all of it at night
+_rh_nkw = dict(cur_unit=20, now=_rh_now, all_price=[0.2] * 44 + [-0.1] * 16 + [0.2] * 36, threshold=0.0, battery_forecast=_rh_fc,
+               discharge_speed_kw=4.0, negative_price_charge_speed_kw=4.0, high_threshold_kwh=15.0)
+_rh_n = [plans.compute_negative_price_plan(None, low_threshold_kwh=_l, floor_by_hour=_f, **_rh_nkw)["discharge_needed_kwh"]
+         for _l, _f in ((3.0, None), (1.0, _rh_fl), (1.0, None), (1.0, [3.0] * 30))]
+check("reserve per hour: before negative prices on a sunny day the sale goes on to the minimum", _rh_n == [2.0, 4.0, 4.0, 2.0])
+check("reserve per hour: an hour before the charge that still needs it holds the sale back",
+      plans.compute_negative_price_plan(None, low_threshold_kwh=1.0, floor_by_hour=[1.0, 3.5] + [0.0] * 20, **_rh_nkw)["discharge_needed_kwh"] == 2.0)
+_rh_skw = dict(cur_unit=20, all_price=[0.05] * 24 + [0.10] * 4 + [0.50] * 4 + [0.10] * 64, battery_forecast=_rh_fc, usage=[0.5] * 30,
+               low_threshold_kwh=1.0, upper_limit_kwh=15.0, high_threshold_kwh=15.0, spike_margin=0.05, charge_speed_kw=0.4,
+               spike_discharge_speed_kw=12.0, neg_plan=None, minimum_charge_target_kwh=20.0, spike_floor_kwh=1.0)
+_rh_s = [plans.compute_spike_plan(None, floor_by_hour=_f, **_rh_skw) for _f in (None, [0.0] * 30, _rh_fl, [3.0] * 30)]
+check("reserve per hour: a spike in the morning before the sun is sold down to the minimum",
+      _rh_s[0]["discharge_target_kwh"] == 4.0 and _rh_s[2]["discharge_target_kwh"] == 4.0 and _rh_s[2]["floor_kwh"] == 1.0)
+check("reserve per hour: an hour that needs all of it holds the spike sale back",
+      _rh_s[3]["discharge_target_kwh"] == 2.0 and _rh_s[3]["floor_kwh"] == 3.0)
+check("reserve per hour: with the reserve off the spike plan is the same", _rh_s[0] == _rh_s[1])
 
 # (2026.12.21) when the prices and the forecast are fetched
 _ps_tz = ZoneInfo("Europe/Amsterdam")

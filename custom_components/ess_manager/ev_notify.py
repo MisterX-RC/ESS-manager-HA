@@ -10,6 +10,7 @@ conversation's, so a tap on an old notification does nothing.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime, tzinfo
 from typing import Any, Optional
 
@@ -47,6 +48,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "plan_calm": "Charging slowly ({kw} kW): {kwh} kWh, full at about {end}.",
         "plan_deadline": "Full by {deadline}: {kwh} kWh - {solar} kWh expected from the sun, {grid} kWh bought in the cheapest hours at {amps} A{windows}. Full at about {end} (an hour to spare).",
         "plan_tight": "Full by {deadline} doesn't fit, not even at full power: {kwh} kWh needed, {reach} kWh in by then{pct}. Charging at full power, full at about {end}.",
+        # (as of 2026.12.22) the car takes clearly less than asked, also at a higher current
+        "slow": "The car charges at {kw} kW instead of {asked} kW. Full by {deadline} doesn't fit like this: {reach} of the {kwh} kWh still needed is in by then, full at about {end}. Check the charge current set in the car, or unplug it and plug it in again.",
+        "slow_none": "The car has taken no power for 15 minutes, while {kwh} kWh still has to go in for full by {deadline}. If it's at its own charge limit there's nothing to do; otherwise check the car, or unplug it and plug it in again.",
         "plan_solar": "Charging on the solar surplus only: {kwh} kWh as far as the sun allows.",
         "plan_short": "Full by {deadline} doesn't fit: {kwh} kWh needed, {short} kWh short. Charging as much as possible{windows}.",
         "plan_any": "Charging on the sun first, the rest in the cheapest hours known: {kwh} kWh{windows}, full at about {end}.",
@@ -101,6 +105,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "plan_calm": "Rustig laden ({kw} kW): {kwh} kWh, vol rond {end}.",
         "plan_deadline": "Vol om {deadline}: {kwh} kWh - {solar} kWh verwacht van de zon, {grid} kWh ingekocht in de goedkoopste uren op {amps} A{windows}. Vol rond {end} (een uur speling).",
         "plan_tight": "Vol om {deadline} lukt niet, ook niet op vol vermogen: {kwh} kWh nodig, {reach} kWh op tijd{pct}. Laden op vol vermogen, vol rond {end}.",
+        "slow": "De auto laadt met {kw} kW in plaats van {asked} kW. Vol om {deadline} lukt zo niet: van de {kwh} kWh die er nog in moet is er dan {reach} in, vol rond {end}. Controleer de laadstroom in de auto, of haal de stekker eruit en sluit hem opnieuw aan.",
+        "slow_none": "De auto neemt al 15 minuten geen stroom, terwijl er nog {kwh} kWh in moet voor vol om {deadline}. Zit hij aan zijn eigen laadlimiet, dan hoef je niets te doen. Controleer anders de auto, of haal de stekker eruit en sluit hem opnieuw aan.",
         "plan_solar": "Laden op zon-overschot: {kwh} kWh zover de zon het toelaat.",
         "plan_short": "Vol om {deadline} past niet: {kwh} kWh nodig, {short} kWh tekort. Laden zoveel als kan{windows}.",
         "plan_any": "Eerst op de zon, de rest in de goedkoopste bekende uren: {kwh} kWh{windows}, vol rond {end}.",
@@ -175,6 +181,12 @@ def clock(epoch: Optional[int], tz: tzinfo, now_epoch: Optional[int] = None, lan
         days = {"en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "nl": ["ma", "di", "wo", "do", "vr", "za", "zo"]}
         return f"{days[language][when.weekday()]} {when:%H:%M}"
     return f"{when:%H:%M}"
+
+
+def number(value: float, language: str) -> str:
+    """One decimal, a half rounded up like the card does."""
+    text = f"{math.floor(value * 10 + 0.5 + 1e-9) / 10:g}"
+    return text.replace(".", ",") if language == "nl" else text
 
 
 def price_text(value: Optional[float], language: str) -> str:

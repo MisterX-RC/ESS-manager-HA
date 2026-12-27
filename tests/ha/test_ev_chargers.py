@@ -232,6 +232,15 @@ async def test_victron_grid_window_keeps_the_battery_out(hass, freezer):
     hass.states.async_set(ids["ev_v_power"], "3000", {"unit_of_measurement": "W"})
     await coordinator.async_refresh()
     assert coordinator._ev_offset_w == 3000.0
+    # (2026.12.22) the car takes 0.6 kW: measured, on the card and in the diagnostics
+    hass.states.async_set(ids["ev_v_power"], "600", {"unit_of_measurement": "W"})
+    hass.states.async_set(ids["ev_status"], "charging")
+    for _ in range(36):
+        freezer.tick(timedelta(minutes=1))
+        await coordinator.async_refresh()
+    diag = (await async_get_config_entry_diagnostics(hass, entry))["ev_charging"]
+    assert diag["session"]["share"] < 0.75 and diag["per_quarter"][-1]["kw"] == 0.6 and diag["charger"]["auto"] is True
+    assert diag["charger"]["charge_on"] is True and diag["per_quarter"][-1]["mode"] == "manual"
 
 
 async def test_victron_full_by_after_the_known_prices_waits(hass, freezer):

@@ -35,6 +35,7 @@ from homeassistant.util import dt as dt_util
 
 from . import forecasting, house_data, price_source
 from .const import (
+    CONF_EV_ENABLED,
     CONF_FLOOR_DEMAND_ENTITY,
     CONF_FLOOR_ENABLED,
     CONF_FLOOR_HELPER_ENTITY,
@@ -219,6 +220,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     hp5 = await _async_heat_pump_5min(hass, coordinator, conf)
     if hp5 is not None:
         result["heat_pump_5min"] = hp5
+    # (2026.12.22) the car's charge: asked, taken, and until when
+    if conf.get(CONF_EV_ENABLED):
+        result["ev_charging"] = _jsonable(coordinator.ev.as_diag())
     # a zappi's mode commands (as of 2026.11.21): when, what, how long the meter took to follow
     cmds = getattr(coordinator, "_ev_cmds", None)
     if cmds:

@@ -145,9 +145,10 @@ WARNING_NO_SURPLUS = "no_surplus"
 WARNING_SHORT = "short"
 
 
-def power_kw(current_a: float, phases: int) -> float:
-    """kW at `current_a` per phase on `phases` phases (230 V per phase)."""
-    return round(max(float(current_a), 0.0) * VOLTAGE * max(int(phases), 1) / 1000.0, 3)
+def power_kw(current_a: float, phases: int, rate: float = 1.0) -> float:
+    """kW at `current_a` per phase on `phases` phases (230 V per phase). `rate`
+    (as of 2026.12.22): the share of it the car really takes, measured."""
+    return round(max(float(current_a), 0.0) * VOLTAGE * max(int(phases), 1) * rate / 1000.0, 3)
 
 
 def current_for_power(kw: float, phases: int, min_a: float, max_a: float) -> int:
@@ -527,6 +528,7 @@ def session_profile(
     max_a: float,
     day_end_epoch: int,
     delivered_kwh: float = 0.0,
+    share: float = 1.0,
 ) -> tuple[list[float], dict[str, Any]]:
     """What the session takes per forecast hour (hour 0 = the current hour,
     as a full-hour value like the rest of the forecast: the battery
@@ -538,13 +540,14 @@ def session_profile(
     Fixed: the session's current (between min and max) from its start until
     the energy is in. Solar: per hour whatever the surplus (`net`: solar
     minus the house) has left, at most the max current and only when it's
-    at least the min current, until the end of the day."""
+    at least the min current, until the end of the day. `share` (as of
+    2026.12.22): of a current's power the car really takes, measured."""
     out = [0.0] * hours
     need = max(float(session.get("kwh") or 0.0) - max(delivered_kwh, 0.0), 0.0)
     solar = session.get("mode") == MODE_SOLAR
-    p_max = power_kw(max_a, phases)
+    p_max = power_kw(max_a, phases, share)
     p_min = power_kw(min_a, phases)
-    rate_fixed = power_kw(min(max(float(session.get("current_a") or max_a), min_a), max_a), phases)
+    rate_fixed = power_kw(min(max(float(session.get("current_a") or max_a), min_a), max_a), phases, share)
     begin = max(int(session["start"]), now_epoch)
     left = need
     got = 0.0
@@ -597,6 +600,7 @@ def ev_forecast(
     max_a: float,
     tz: tzinfo,
     delivered: Optional[dict[str, float]] = None,
+    share: float = 1.0,
 ) -> tuple[list[float], list[dict[str, Any]]]:
     """The car's energy per forecast hour from every enabled session (summed),
     plus each session with its `end`, `charged_kwh` and `warning`."""
@@ -607,7 +611,7 @@ def ev_forecast(
         start_day = datetime.fromtimestamp(int(s["start"]), tz).date()
         day_end = int(datetime.combine(start_day + timedelta(days=1), time(0), tzinfo=tz).timestamp())
         profile, info = session_profile(
-            s, now_epoch, hour0_epoch, hours, net, phases, min_a, max_a, day_end, delivered.get(s["id"], 0.0)
+            s, now_epoch, hour0_epoch, hours, net, phases, min_a, max_a, day_end, delivered.get(s["id"], 0.0), share
         )
         if s.get("enabled", True):
             total = [round(a + b, 4) for a, b in zip(total, profile)]

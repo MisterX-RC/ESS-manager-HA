@@ -952,6 +952,7 @@ def compute_negative_price_plan(
     charge_rates: Optional[list[float]] = None,
     max_discharge_kw: Optional[float] = None,
     usage: Optional[list[float]] = None,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> dict:
     """`all_price` is the sell price, `buy_price` what buying costs (price
     + transport, as of v0.4.0; defaults to all_price). Charging is a buy:
@@ -969,7 +970,11 @@ def compute_negative_price_plan(
     battery level, so a different SOC than forecast (more usage, less
     solar) resizes or moves what's still ahead. Up to v0.5.11 the whole
     plan was fixed from the moment it was found until its charge ended.
-    `replan` (a setting changed): not even a running window is kept."""
+    `replan` (a setting changed): not even a running window is kept.
+
+    `floor_by_hour` (as of 2026.12.22): the emergency reserve per forecast
+    hour. The sale beforehand leaves in every hour until the charge what
+    that hour asks for - with the sun about to take over that's little."""
     prev = prev or {"active": False}
     if not replan and prev.get("active") and (
         prev.get("discharge_start_unit", -1) <= cur_unit < prev.get("discharge_end_unit", -1)
@@ -1016,9 +1021,9 @@ def compute_negative_price_plan(
         hs = hour0_start_unit + (h * 4)
         he = hs + 4
         if he > cur_unit and hs < charge_start:
-            pre_vals.append(forecast[h])
-    forecast_min_pre = min(pre_vals) if pre_vals else level_at_start
-    max_safe_discharge_kwh = max(forecast_min_pre - low_threshold_kwh, 0)
+            pre_vals.append(forecast[h] - _floor_at(low_threshold_kwh, floor_by_hour, h))
+    room = min(pre_vals) if pre_vals else level_at_start - _floor_at(low_threshold_kwh, floor_by_hour, hour_index_start)
+    max_safe_discharge_kwh = max(room, 0)
 
     # The discharge speed is a grid setpoint (as of 2026.10.27): the battery
     # delivers the sale plus the house (the forecast already takes the
@@ -1151,6 +1156,7 @@ def compute_spike_plan(
     spike_floor_kwh: Optional[float] = None,
     usage_margin_frac: float = 0.0,
     min_block_units: int = 1,
+    floor_by_hour: Optional[list[float]] = None,
 ) -> dict:
     """`all_price` is the sell price, `buy_price` what buying costs (price
     + transport, as of v0.4.0; defaults to all_price). The spread is the
@@ -1192,6 +1198,11 @@ def compute_spike_plan(
     target - minus that floor and, when a cheaper recharge follows, minus
     the house's use until it. Nothing worth selling = no sale; up to
     2026.12.0 one quarter was always sold.
+
+    `floor_by_hour` (as of 2026.12.22): the emergency reserve per forecast
+    hour. The sale leaves in every hour from its start until buying back pays
+    (or to the end of the forecast) what that hour asks for - so little of it
+    with the sun about to take over, and all of it in the evening.
 
     The charge window never starts or ends in a quarter whose buy price is
     above the peak price x losses (as of 2026.12.6): those edges are left
@@ -1475,6 +1486,8 @@ def compute_spike_plan(
     floor_kwh = low_threshold_kwh if spike_floor_kwh is None else spike_floor_kwh
     forecast_min = min(forecast) if forecast else floor_kwh
     max_safe_surplus = max(forecast_min - floor_kwh, 0)
+    if floor_by_hour and forecast:
+        max_safe_surplus = max(min(v - _floor_at(floor_kwh, floor_by_hour, h) for h, v in enumerate(forecast)), 0)
     # What the battery is expected to hold at the peak (as of 2026.12.1):
     # the forecast with this plan's charge, which stops at the target - the
     # house uses the battery between the charge and the peak. Once the
@@ -1487,6 +1500,7 @@ def compute_spike_plan(
         )
         level_at_peak = min(levels[hour_index_high], charge_target_level)
     else:
+        levels = []
         level_at_peak = charge_target_level
     aggressive_target_kwh = max(level_at_peak - floor_kwh, 0)
     recharge_from_unit = None
@@ -1516,7 +1530,32 @@ def compute_spike_plan(
     else:
         raw_desired_discharge_kwh = aggressive_target_kwh
         desired_discharge_kwh = min(raw_desired_discharge_kwh, max_safe_surplus)
+    # what the emergency reserve leaves to sell, per forecast hour (as of
+    # 2026.12.22): the level there minus what that hour asks for. Up to then
+    # the highest hour of the day counted for every sale, so before a sunny
+    # day it kept a whole night's reserve.
+    reserve_room: dict[int, float] = {}
+    if floor_by_hour and forecast:
+        for h in range(min(hour_index_recharge if recharge_qualifies else len(forecast) - 1, len(floor_by_hour) - 1) + 1):
+            # before the peak the minimum itself too: a sale that's done before
+            # it can't count on the sun until the peak
+            level, keep = levels[h], _floor_at(floor_kwh, floor_by_hour, h)
+            if h >= hour_index_high:
+                keep = floor_by_hour[h]
+                change = float(forecast[h]) - solar_only_level
+                if change < 0:
+                    change *= 1.0 + max(usage_margin_frac, 0.0)
+                level = min(level_at_peak + change, max(charge_target_level, level_at_peak))
+            reserve_room[h] = max(level - keep, 0.0)
+        desired_discharge_kwh = min([desired_discharge_kwh] + [v for h, v in reserve_room.items() if h >= hour_index_high])
     capped_by_energy_limit = desired_discharge_kwh < raw_desired_discharge_kwh
+
+    def reserve_kept(first: int, units: int) -> bool:
+        """A sale in these quarters leaves every hour its reserve."""
+        h0 = cur_unit - cur_unit % 4
+        return all(
+            min(min(max(h0 + (h + 1) * 4 - first, 0), units) * effective_discharge_per_unit, desired_discharge_kwh) <= room + 1e-6
+            for h, room in reserve_room.items() if h0 + (h + 1) * 4 > first)
 
     desired_units = max(math.ceil(desired_discharge_kwh / effective_discharge_per_unit), 1)
 
@@ -1535,6 +1574,7 @@ def compute_spike_plan(
     hi = min(day_end, len(prices))
     discharge_units_needed = 0
     discharge_start = high_abs
+    cut_by_reserve = False
     for length in range(desired_units, min_units - 1, -1):
         best_start = None
         best_sum = None
@@ -1546,12 +1586,15 @@ def compute_spike_plan(
             if total / length < discharge_price_floor:
                 continue
             if best_sum is None or total > best_sum:
+                if not reserve_kept(s0, length):
+                    cut_by_reserve = True
+                    continue
                 best_sum, best_start = total, s0
         if best_start is not None:
             discharge_units_needed, discharge_start = length, best_start
             break
     # sold less than it could because of the prices (no block, or a shorter one)
-    discharge_capped_by_price = (
+    discharge_capped_by_price = not cut_by_reserve and (
         0 < discharge_units_needed < desired_units
         or (discharge_units_needed == 0 and desired_discharge_kwh >= MIN_SPIKE_SALE_KWH and desired_units >= min_units)
     )
@@ -1603,7 +1646,8 @@ def compute_spike_plan(
         "charge_end_unit": charge_end,
         "discharge_target_kwh": discharge_target_kwh,
         "discharge_desired_kwh": round(desired_discharge_kwh, 2),
-        "floor_kwh": round(floor_kwh, 2),
+        # with the emergency reserve at the peak, where that's higher
+        "floor_kwh": round(_floor_at(floor_kwh, floor_by_hour, hour_index_high), 2),
         "sale_reason": sale_reason,
         "capped_by_energy_limit": capped_by_energy_limit,
         "discharge_price_floor": round(discharge_price_floor, 3),
