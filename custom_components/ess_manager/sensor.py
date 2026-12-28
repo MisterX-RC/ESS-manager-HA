@@ -18,7 +18,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_BATTERY_SOC_ENTITY, DOMAIN, plan_for_entity_key
+from .const import CONF_BATTERY_SOC_ENTITY, DOMAIN, FLOOR_PLAN, HP_STEERING_PLAN, NUMBER_DEFINITIONS, plan_for_entity_key
 from .coordinator import EssManagerCoordinator
 from .visibility import async_sync_visibility
 
@@ -116,6 +116,11 @@ CARD_ENTITY_KEYS = (
     # what the battery saves (as of 2026.11.0) - the savings card
     "savings",
 )
+
+# The tunables on the status card's settings screen (as of 2026.12.24), as
+# `card_entities.settings` ({key: entity_id}) - without those of a plan that's
+# switched off in Configure. The heat pump's are on its own card.
+CARD_SETTING_KEYS = tuple(d[0] for d in NUMBER_DEFINITIONS if plan_for_entity_key(d[0]) not in (HP_STEERING_PLAN, FLOOR_PLAN))
 
 
 async def async_setup_entry(
@@ -235,7 +240,7 @@ class EssManagerStatusSensor(CoordinatorEntity[EssManagerCoordinator], SensorEnt
         attributes["card_entities"] = self._card_entities()
         return attributes
 
-    def _card_entities(self) -> dict[str, str]:
+    def _card_entities(self) -> dict[str, Any]:
         """{key: entity_id} of the entities the dashboard cards read."""
         if self.hass is None:
             return {}
@@ -253,6 +258,21 @@ class EssManagerStatusSensor(CoordinatorEntity[EssManagerCoordinator], SensorEnt
         soc_entity = {**self._entry.data, **self._entry.options}.get(CONF_BATTERY_SOC_ENTITY)
         if soc_entity:
             found["battery_soc"] = soc_entity
+        found["settings"] = self._card_settings(registry)
+        return found
+
+    def _card_settings(self, registry: er.EntityRegistry) -> dict[str, str]:
+        found = {}
+        for key in CARD_SETTING_KEYS:
+            plan = plan_for_entity_key(key)
+            if plan is not None and not self.coordinator.plan_enabled(plan):
+                continue
+            entity_id = registry.async_get_entity_id("number", DOMAIN, f"{self._entry_id}_{key}")
+            if entity_id:
+                found[key] = entity_id
+        switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{self._entry_id}_automatic_safety_buffer")
+        if switch_id:
+            found["automatic_safety_buffer"] = switch_id
         return found
 
 

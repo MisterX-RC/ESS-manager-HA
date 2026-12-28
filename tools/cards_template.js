@@ -42,6 +42,26 @@ const I18N = {
     sp_note: "ESS Manager sends nothing while the switch is off; the setpoint stays until you change it or switch Automatic control back on.",
     sp_pending: "sending…",
     h: "h", min: "min", ago: (h) => `-${h} h`, now: "now", settings: "Settings",
+    // the settings screen (as of 2026.12.24): st_<key> the name, st_<key>_d the line under it
+    st_integration: "Integration", st_back: "Back", st_saved: "Saved", st_off: "off", st_days: "days", st_change: (n) => `Change ${n}`,
+    st_none: "These settings aren't available yet.",
+    st_tab_battery: "Battery", st_tab_power: "Power", st_tab_prices: "Prices", st_tab_care: "Upkeep",
+    st_g_trade: "Buying and selling", st_g_reserve: "Reserve", st_g_battery: "Battery", st_g_speed: "Speed", st_g_smallest: "Smallest block",
+    st_g_spike: "Spike sale", st_g_negative: "Negative price", st_g_planning: "Planning", st_g_full: "Full charge and balancing",
+    st_min_soc_percent: "Buy below", st_min_soc_percent_d: "With a shortage of solar power",
+    st_max_soc_percent: "Sell above", st_max_soc_percent_d: "When more sun is coming than fits in the battery",
+    st_reserve_hours: "Emergency reserve", st_reserve_hours_d: "How long your house runs in a power cut",
+    st_min_soc_surplus_percent: "Always keep", st_min_soc_surplus_percent_d: "Also with a surplus of solar power",
+    st_automatic_safety_buffer: "Automatic margin", st_automatic_safety_buffer_d: "Adapts to how well the forecast does",
+    st_safety_buffer_percent: "Safety margin", st_buffer_auto: "Now set automatically", st_buffer_learning: "Applies until enough has been measured",
+    st_battery_capacity_kwh: "Capacity",
+    st_charge_speed_kw: "Charging", st_discharge_speed_kw: "Discharging",
+    st_negative_price_charge_speed_kw: "Charging at a negative price", st_spike_discharge_speed_kw: "Discharging in a spike",
+    st_minimum_charge_target_kwh: "Amount", st_minimum_charge_target_kwh_d: "For charging",
+    st_minimum_charge_minutes: "Duration", st_minimum_charge_minutes_d: "For charging and selling",
+    st_spike_margin: "Price difference from", st_spike_min_soc_percent: "Battery may go down to", st_negative_price_threshold: "Charge below",
+    st_transport_tariff: "Transport tariff", st_planning_horizon_hours: "Plan ahead",
+    st_full_charge_interval_days: "Every", st_full_charge_target_voltage: "Target voltage", st_full_charge_max_hold_minutes: "Hold at most",
     // battery card
     battery_title: "Battery forecast", today: "today",
     offgrid_empty: (w) => `without grid: empty ${w}`, offgrid_full: (w) => `without grid: full ${w}`,
@@ -305,6 +325,25 @@ const I18N = {
     sp_note: "ESS Manager stuurt niets zolang de schakelaar uit staat; het setpoint blijft staan tot je het verandert of Automatic control weer aanzet.",
     sp_pending: "versturen…",
     h: "u", min: "min", ago: (h) => `-${h} u`, now: "nu", settings: "Instellingen",
+    st_integration: "Integratie", st_back: "Terug", st_saved: "Opgeslagen", st_off: "uit", st_days: "dagen", st_change: (n) => `${n} aanpassen`,
+    st_none: "Deze instellingen zijn nog niet beschikbaar.",
+    st_tab_battery: "Accu", st_tab_power: "Vermogen", st_tab_prices: "Prijzen", st_tab_care: "Onderhoud",
+    st_g_trade: "Inkopen en verkopen", st_g_reserve: "Reserve", st_g_battery: "Accu", st_g_speed: "Snelheid", st_g_smallest: "Kleinste blok",
+    st_g_spike: "Piekverkoop", st_g_negative: "Negatieve prijs", st_g_planning: "Planning", st_g_full: "Vol laden en balanceren",
+    st_min_soc_percent: "Inkopen onder", st_min_soc_percent_d: "Bij een tekort aan zonnestroom",
+    st_max_soc_percent: "Verkopen boven", st_max_soc_percent_d: "Als er meer zon komt dan in de accu past",
+    st_reserve_hours: "Noodreserve", st_reserve_hours_d: "Zo lang draait je huis bij stroomuitval",
+    st_min_soc_surplus_percent: "Altijd overhouden", st_min_soc_surplus_percent_d: "Ook bij een overschot aan zonnestroom",
+    st_automatic_safety_buffer: "Automatische marge", st_automatic_safety_buffer_d: "Past zich aan de verwachting aan",
+    st_safety_buffer_percent: "Veiligheidsmarge", st_buffer_auto: "Wordt nu automatisch bepaald", st_buffer_learning: "Geldt tot er genoeg gemeten is",
+    st_battery_capacity_kwh: "Capaciteit",
+    st_charge_speed_kw: "Laden", st_discharge_speed_kw: "Ontladen",
+    st_negative_price_charge_speed_kw: "Laden bij negatieve prijs", st_spike_discharge_speed_kw: "Ontladen bij een piek",
+    st_minimum_charge_target_kwh: "Hoeveelheid", st_minimum_charge_target_kwh_d: "Bij laden",
+    st_minimum_charge_minutes: "Duur", st_minimum_charge_minutes_d: "Bij laden en verkopen",
+    st_spike_margin: "Prijsverschil vanaf", st_spike_min_soc_percent: "Accu mag zakken tot", st_negative_price_threshold: "Laden onder",
+    st_transport_tariff: "Transporttarief", st_planning_horizon_hours: "Vooruit plannen",
+    st_full_charge_interval_days: "Elke", st_full_charge_target_voltage: "Doelspanning", st_full_charge_max_hold_minutes: "Hoogstens vasthouden",
     battery_title: "Batterijprognose", today: "vandaag",
     offgrid_empty: (w) => `zonder stroomnet leeg ${w}`, offgrid_full: (w) => `zonder stroomnet vol ${w}`,
     offgrid_days: "zonder stroomnet 5+ dagen", measured: "gemeten", expected: "verwacht",
@@ -692,6 +731,8 @@ const ICONS = {
   check: '<path d="M5 12l5 5 9-10"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   home: '<path d="M3 11l9-7 9 7v9H3z"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  out: '<path d="M8 16 18 6M10 6h8v8"/>',
   alert: '<path d="M12 3 2 21h20zM12 10v5M12 18h.01"/>',
   plugoff: '<path d="M9 2v4M15 2v4M7 6h10v4a5 5 0 0 1-10 0zM12 15v7M3 3l18 18"/>',
   cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -2186,6 +2227,61 @@ function timelineColors(opt) {
   };
 }
 
+// The settings screen (as of 2026.12.24): the tabs, their groups and the
+// settings in them - keys of the Status sensor's card_entities.settings. What
+// isn't there (a plan that's off) is left out, an empty group too.
+const SETTINGS_TABS = [
+  ["battery", [
+    ["trade", ["min_soc_percent", "max_soc_percent"]],
+    ["reserve", ["reserve_hours", "min_soc_surplus_percent", "automatic_safety_buffer", "safety_buffer_percent"]],
+    ["battery", ["battery_capacity_kwh"]],
+  ]],
+  ["power", [
+    ["speed", ["charge_speed_kw", "discharge_speed_kw", "negative_price_charge_speed_kw", "spike_discharge_speed_kw"]],
+    ["smallest", ["minimum_charge_target_kwh", "minimum_charge_minutes"]],
+  ]],
+  ["prices", [
+    ["spike", ["spike_margin", "spike_min_soc_percent"]],
+    ["negative", ["negative_price_threshold"]],
+    ["planning", ["transport_tariff", "planning_horizon_hours"]],
+  ]],
+  ["care", [
+    ["full", ["full_charge_interval_days", "full_charge_target_voltage", "full_charge_max_hold_minutes"]],
+  ]],
+];
+const SETTINGS_SEND_MS = 700; // after the last - or +, so a few taps are one change
+const SETTINGS_SAVED_MS = 2500;
+const SETTINGS_CSS = `
+  .top { align-items: center; }
+  .top .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  .st-back { width: 34px; height: 34px; border: none; border-radius: 999px; padding: 0; background: rgba(127,127,127,.15); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .st-link { border: none; border-radius: 999px; padding: 8px 12px; background: rgba(127,127,127,.15); color: var(--secondary-text-color, #a0a0a0); font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .st-tabs { display: flex; border-radius: 11px; padding: 3px; background: rgba(127,127,127,.12); }
+  .st-tabs button { flex: 1 1 auto; min-width: 0; border: none; background: none; border-radius: 9px; padding: 8px 4px; font-size: 13px; color: var(--secondary-text-color, #a0a0a0); }
+  .st-tabs button[aria-selected="true"] { background: var(--st-c); color: #ffffff; font-weight: 600; }
+  .st-g { display: flex; flex-direction: column; gap: 6px; }
+  .st-gt { font-size: 12px; color: var(--secondary-text-color, #a0a0a0); padding-left: 3px; }
+  .st-box { border-radius: 10px; padding: 0 12px; background: rgba(127,127,127,.12); }
+  .st-row { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 7px 0; box-sizing: border-box; border-top: 1px solid rgba(127,127,127,.2); }
+  .st-row:first-child { border-top: none; }
+  .st-row.st-dim > * { opacity: .5; }
+  .st-n { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+  .st-n small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
+  .st-n small.ok { color: #6fcf97; }
+  .st-n small.err { color: #ff8a65; }
+  .st-pm { width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(127,127,127,.45); background: none; padding: 0; font-size: 18px; line-height: 1; flex-shrink: 0; }
+  .st-pm:disabled, .st-v:disabled { cursor: default; }
+  .st-v { width: 78px; flex-shrink: 0; border: none; background: none; padding: 6px 0; font-size: 14px; text-align: center; white-space: nowrap; }
+  .st-v b { font-weight: 600; }
+  .st-v span { font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
+  input.st-v { box-sizing: border-box; border: 1px solid var(--st-c); border-radius: 8px; font: inherit; font-size: 16px; color: inherit; outline: none; }
+  .st-sw { width: 44px; height: 26px; border-radius: 999px; border: none; position: relative; padding: 0; background: #4a4a4a; flex-shrink: 0; }
+  .st-sw span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: #ffffff; transition: left .15s; }
+  .st-sw[aria-checked="true"] { background: var(--st-c); }
+  .st-sw[aria-checked="true"] span { left: 21px; }
+`;
+
 class EssManagerStatusCard extends HTMLElement {
   static get info() {
     return {
@@ -2242,6 +2338,9 @@ class EssManagerStatusCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._timer);
     if (this._resize) this._resize.disconnect();
+    // a change made just before leaving the page still counts
+    this._setCommit();
+    this._setFlush();
   }
 
   _t(key) {
@@ -2536,6 +2635,10 @@ class EssManagerStatusCard extends HTMLElement {
     }
     const attrs = stateObj.attributes;
     const siblings = attrs.card_entities || {};
+    if (this._setOpen && this._isAdmin()) {
+      this._renderSettings(attrs, opt);
+      return;
+    }
     const actionId = siblings.battery_action;
     const actionObj = actionId ? this._hass.states[actionId] : null;
     const toggleId = this._toggleEntity(attrs);
@@ -2571,10 +2674,10 @@ class EssManagerStatusCard extends HTMLElement {
       toggle = `<button type="button" class="switch ${on ? "on" : ""}" title="${esc(label)}" aria-pressed="${on}" aria-label="${esc(label)}" style="background:${on ? opt.buy_color : "#4a4a4a"}"><span></span></button>`;
     }
 
-    // Settings (as of v0.5.10): to the ESS Manager device page with all its
-    // numbers, switches and sensors - only for admins, who can open it.
+    // Settings: the card itself turns into the settings screen (as of
+    // 2026.12.24; before that a link to the device page) - admins only.
     let settings = "";
-    if (!this._hass.user || this._hass.user.is_admin) {
+    if (this._isAdmin()) {
       const label = this._t("settings");
       settings = `<button type="button" class="setbtn" title="${esc(label)}" aria-label="${esc(label)}">${icon("cog", "currentColor", 15)}<span class="lbl">${esc(label)}</span></button>`;
     }
@@ -2724,7 +2827,7 @@ class EssManagerStatusCard extends HTMLElement {
       button.addEventListener("click", () => this._hass.callService("homeassistant", "toggle", { entity_id: toggleId }));
     }
     const setbtn = changed ? this.shadowRoot.querySelector(".setbtn") : null;
-    if (setbtn) setbtn.addEventListener("click", () => this._openSettings());
+    if (setbtn) setbtn.addEventListener("click", () => this._showSettings(true));
     // the planning panel (as of 2026.11.19): a planned block or its "+n" opens it
     if (changed) {
       for (const el of this.shadowRoot.querySelectorAll(".blocks > .block:not(.none)")) {
@@ -2844,6 +2947,243 @@ class EssManagerStatusCard extends HTMLElement {
     }));
   }
 
+  // -- the settings screen (as of 2026.12.24) -----------------------------------------
+  _isAdmin() {
+    return !!(this._hass && this._hass.user && this._hass.user.is_admin);
+  }
+
+  _showSettings(open) {
+    this._setCommit();
+    this._setFlush();
+    this._setOpen = open;
+    this._setSaved = {};
+    this._setErr = {};
+    this._panelOpen = false;
+    const sheet = this.shadowRoot.querySelector(".pp-overlay");
+    if (sheet) sheet.remove();
+    this._renderKey = null;
+    this._essInner = null;
+    this._render();
+    const el = this.shadowRoot.querySelector(open ? ".st-back" : ".setbtn");
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  // {id, value, min, max, step, digits, unit} of a number, its value null
+  // while Home Assistant has none
+  _setInfo(key, ids) {
+    const id = ids[key];
+    const st = id && this._hass.states[id];
+    if (!st) return null;
+    const a = st.attributes;
+    const step = Number(a.step) || 1;
+    const value = st.state === "" || !isFinite(Number(st.state)) ? null : Number(st.state);
+    const digits = (String(step).split(".")[1] || "").length;
+    const raw = a.unit_of_measurement || "";
+    const words = { h: this._t("hp_hour"), d: this._t("st_days") };
+    return { id, value, step, digits, min: Number(a.min), max: Number(a.max), unit: words[raw] || raw.replace("EUR", "€") };
+  }
+
+  // on the number's own steps, within its range
+  _setRound(info, v) {
+    const stepped = Math.round((v - info.min) / info.step) * info.step + info.min;
+    return Number(clamp(stepped, info.min, info.max).toFixed(info.digits));
+  }
+
+  _setText(info, v) {
+    // a price step of 0.001 only shows its third decimal when it's used
+    const digits = info.digits === 3 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? 2 : info.digits;
+    return this._num(v, digits);
+  }
+
+  // the same without a thousands separator, to type in
+  _setPlain(info, v) {
+    const comma = this._num(1.5, 1).includes(",");
+    const text = info.digits ? v.toFixed(info.digits).replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1") : String(v);
+    return comma ? text.replace(".", ",") : text;
+  }
+
+  _setChange(key, v) {
+    const ids = this._setIds || {};
+    const info = this._setInfo(key, ids);
+    if (!info || !isFinite(v)) return;
+    const pend = (this._setPend = this._setPend || {});
+    if (pend[key]) clearTimeout(pend[key].timer);
+    delete (this._setSaved || {})[key];
+    delete (this._setErr || {})[key];
+    pend[key] = { id: info.id, v: this._setRound(info, v), timer: setTimeout(() => this._setSend(key), SETTINGS_SEND_MS) };
+    this._render();
+  }
+
+  // what's being typed counts before anything else is done
+  _setCommit() {
+    if (this._setClose) this._setClose(true);
+  }
+
+  _setFlush() {
+    for (const key of Object.keys(this._setPend || {})) if (!this._setPend[key].sent) this._setSend(key);
+  }
+
+  async _setSend(key) {
+    const p = this._setPend[key];
+    if (!p || p.sent) return;
+    clearTimeout(p.timer);
+    p.sent = true;
+    let error = null;
+    try {
+      await this._hass.callService("number", "set_value", { entity_id: p.id, value: p.v });
+    } catch (err) {
+      error = (err && err.message) || String(err);
+    }
+    if (this._setPend[key] !== p) return; // changed again meanwhile
+    delete this._setPend[key];
+    this._setDone(key, error);
+  }
+
+  _setDone(key, error) {
+    this._setSaved = this._setSaved || {};
+    this._setErr = this._setErr || {};
+    if (error) this._setErr[key] = error;
+    else {
+      const mark = (this._setSaved[key] = {});
+      setTimeout(() => {
+        if (this._setSaved[key] !== mark) return;
+        delete this._setSaved[key];
+        if (this._setOpen) this._render();
+      }, SETTINGS_SAVED_MS);
+    }
+    if (this._setOpen) this._render();
+  }
+
+  _setNote(key, text) {
+    if ((this._setErr || {})[key]) return `<small class="err">${esc(this._setErr[key])}</small>`;
+    if ((this._setSaved || {})[key]) return `<small class="ok">✓ ${esc(this._t("st_saved"))}</small>`;
+    return text ? `<small>${esc(text)}</small>` : "";
+  }
+
+  _setRow(key, ids, buffer) {
+    const name = this._t("st_" + key);
+    const about = I18N.en[`st_${key}_d`] ? this._t(`st_${key}_d`) : "";
+    if (key === "automatic_safety_buffer") {
+      const st = this._hass.states[ids[key]];
+      if (!st) return "";
+      return `<div class="st-row"><div class="st-n">${esc(name)}${this._setNote(key, about)}</div><button type="button" class="st-sw" role="switch" aria-checked="${st.state === "on"}" aria-label="${esc(name)}" data-stsw="${key}"><span></span></button></div>`;
+    }
+    const info = this._setInfo(key, ids);
+    if (!info) return "";
+    const pend = (this._setPend || {})[key];
+    let value = pend ? pend.v : info.value;
+    let note = about;
+    let locked = value === null;
+    if (key === "safety_buffer_percent" && buffer.on) {
+      note = this._t(buffer.active ? "st_buffer_auto" : "st_buffer_learning");
+      if (buffer.active) {
+        locked = true;
+        if (buffer.effective != null) value = buffer.effective;
+      }
+    }
+    const off = key === "reserve_hours" && value === 0;
+    const shown = value === null ? "<b>–</b>" : off ? `<b>${esc(this._t("st_off"))}</b>` : `<b>${esc(this._setText(info, value))}</b> <span>${esc(info.unit)}</span>`;
+    const dis = locked ? " disabled" : "";
+    const field = this._setEdit === key && !locked
+      ? `<input class="st-v" type="text" inputmode="decimal" autocomplete="off" data-stin="${key}" aria-label="${esc(name)}" value="${esc(this._setPlain(info, value))}">`
+      : `<button type="button" class="st-v" data-sted="${key}" title="${esc(this._t("st_change")(name))}"${dis}>${shown}</button>`;
+    const pm = (d, sign, end) => `<button type="button" class="st-pm" data-stkey="${key}" data-std="${d}" aria-label="${esc(name)} ${sign}"${locked || value === end ? " disabled" : ""}>${sign}</button>`;
+    return `<div class="st-row${locked ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, note)}</div>${pm(-1, "−", info.min)}${field}${pm(1, "+", info.max)}</div>`;
+  }
+
+  _renderSettings(attrs, opt) {
+    const root = this.shadowRoot;
+    // never replace the field that's being typed in
+    if (this._setEdit && root.querySelector(`[data-stin="${this._setEdit}"]`)) return;
+    const ids = (this._setIds = (attrs.card_entities || {}).settings || {});
+    const info = (attrs.forecast_check || {}).buffer || {};
+    const sw = this._hass.states[ids.automatic_safety_buffer];
+    const buffer = { on: !!sw && sw.state === "on", active: !!info.auto_active, effective: info.effective };
+    const tabs = SETTINGS_TABS.map(([tab, groups]) => [tab, groups.map(([group, keys]) => {
+      const rows = keys.map((key) => this._setRow(key, ids, buffer)).join("");
+      return rows ? `<div class="st-g"><div class="st-gt">${esc(this._t("st_g_" + group))}</div><div class="st-box">${rows}</div></div>` : "";
+    }).join("")]).filter(([, html]) => html);
+    const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
+    const active = root.activeElement;
+    const focus = active && ["data-sttab", "data-stsw", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
+      ? `[${n}="${active.getAttribute(n)}"]${n === "data-std" ? `[data-stkey="${active.getAttribute("data-stkey")}"]` : ""}` : "").find(Boolean);
+    const changed = setCardContent(this, BASE_CSS + SETTINGS_CSS, `
+      <div class="top"><button type="button" class="st-back" aria-label="${esc(this._t("st_back"))}" title="${esc(this._t("st_back"))}">${icon("back", "currentColor", 18)}</button><span class="title">${esc(this._t("settings"))}</span>
+        <button type="button" class="st-link">${esc(this._t("st_integration"))} ${icon("out", "currentColor", 13)}</button></div>
+      ${current ? `<div class="st-tabs" role="tablist" style="--st-c:${opt.buy_color}">${tabs.map(([tab]) =>
+        `<button type="button" role="tab" data-sttab="${tab}" aria-selected="${tab === current[0]}">${esc(this._t("st_tab_" + tab))}</button>`).join("")}</div>
+      <div role="tabpanel" style="--st-c:${opt.buy_color};display:flex;flex-direction:column;gap:14px">${current[1]}</div>` : `<div class="dim">${esc(this._t("st_none"))}</div>`}
+    `);
+    if (!changed) return;
+    root.querySelector(".st-back").addEventListener("click", () => this._showSettings(false));
+    root.querySelector(".st-link").addEventListener("click", () => { this._setCommit(); this._setFlush(); this._openSettings(); });
+    root.querySelectorAll("[data-sttab]").forEach((el) => el.addEventListener("click", () => {
+      this._setCommit();
+      this._setTab = el.getAttribute("data-sttab");
+      this._render();
+    }));
+    root.querySelectorAll("[data-std]").forEach((el) => el.addEventListener("click", () => {
+      this._setCommit();
+      const key = el.getAttribute("data-stkey");
+      const it = this._setInfo(key, ids);
+      const pend = (this._setPend || {})[key];
+      if (it) this._setChange(key, (pend ? pend.v : it.value) + Number(el.getAttribute("data-std")) * it.step);
+    }));
+    root.querySelectorAll("[data-stsw]").forEach((el) => el.addEventListener("click", async () => {
+      this._setCommit();
+      const key = el.getAttribute("data-stsw");
+      let error = null;
+      try {
+        await this._hass.callService("switch", el.getAttribute("aria-checked") === "true" ? "turn_off" : "turn_on", { entity_id: ids[key] });
+      } catch (err) {
+        error = (err && err.message) || String(err);
+      }
+      this._setDone(key, error);
+    }));
+    root.querySelectorAll("[data-sted]").forEach((el) => el.addEventListener("click", () => {
+      this._setCommit();
+      this._setEdit = el.getAttribute("data-sted");
+      this._render();
+    }));
+    const input = root.querySelector("[data-stin]");
+    if (input) this._setTyping(input);
+    else if (focus) {
+      const el = root.querySelector(focus);
+      if (el) el.focus({ preventScroll: true });
+    }
+  }
+
+  // typing a value: Enter or leaving the field saves it, Escape doesn't
+  _setTyping(input) {
+    const key = input.getAttribute("data-stin");
+    const before = input.value;
+    const close = (save) => {
+      if (this._setEdit !== key) return;
+      this._setEdit = null;
+      this._setClose = null;
+      const text = input.value.trim().replace("−", "-").replace(",", ".");
+      let v = text === "" ? NaN : Number(text);
+      const info = this._setInfo(key, this._setIds || {});
+      input.remove(); // free to draw again
+      // a phone's number pad has no minus: a price that can't be above 0 is below it
+      if (info && info.max <= 0 && v > 0) v = -v;
+      if (save && input.value !== before && isFinite(v)) this._setChange(key, v);
+      this._essInner = null;
+      this._render();
+    };
+    input.addEventListener("keydown", (ev) => {
+      ev.stopPropagation(); // not Home Assistant's own keyboard shortcuts
+      if (ev.key === "Enter") close(true);
+      else if (ev.key === "Escape") close(false);
+    });
+    // a moment later, so the button that was tapped still gets its click
+    input.addEventListener("blur", () => setTimeout(() => close(true), 200));
+    this._setClose = close;
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
+  // the ESS Manager device page with all its numbers, switches and sensors
   _openSettings() {
     const entry = this._hass.entities && this._hass.entities[this._config.entity];
     const path = entry && entry.device_id ? `/config/devices/device/${entry.device_id}` : `/config/integrations/integration/${ESS_DOMAIN}`;

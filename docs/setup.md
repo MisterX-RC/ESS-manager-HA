@@ -186,7 +186,9 @@ it stays visible, also after a restart.
 ### Tunable `number` entities
 
 Created automatically once you finish setup - find them under the ESS
-Manager device in Settings -> Devices & Services -> Entities:
+Manager device in Settings -> Devices & Services -> Entities, or change them on
+the status card ([the settings screen](cards.md#the-settings-screen), with
+shorter names):
 
 | Entity | What it controls |
 |---|---|

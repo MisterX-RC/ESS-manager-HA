@@ -8145,6 +8145,24 @@ _rs_f.line = {"a": 1.21, "b": 0.01}
 check("reserve: only with the line to the price sensor, and never an expected price",
       _rs_a is None and _rs_f.real_day(0, 96, timezone.utc) == [0.131] * 96 and _rs_f.real_day(900 * 96, 96, timezone.utc) is None)
 
+# --- 2026.12.24: the settings screen on the status card ---
+import re as _st_re
+_st_tabs = _tpl[_tpl.index("const SETTINGS_TABS = ["):]
+_st_tabs = _st_tabs[:_st_tabs.index("];")]
+_st_keys = _st_re.findall(r'"([a-z_]+_[a-z_]+)"', _st_tabs)
+const = sys.modules["ess_manager_pure.const"]
+_st_want = {d[0] for d in const.NUMBER_DEFINITIONS
+            if const.plan_for_entity_key(d[0]) not in (const.HP_STEERING_PLAN, const.FLOOR_PLAN)} | {"automatic_safety_buffer"}
+check("settings screen: every tunable is on it exactly once, the heat pump's aren't",
+      len(_st_keys) == len(set(_st_keys)) and set(_st_keys) == _st_want)
+_st_names = _st_keys + ["tab_" + t for t in ("battery", "power", "prices", "care")] + [
+    "g_" + g for g in _st_re.findall(r'\["([a-z]+)", \["', _st_tabs)]
+check("settings screen: every name is there in English and Dutch",
+      all(_tpl.count(f"st_{k}: ") == 2 for k in _st_names))
+check("settings screen: the button and the screen itself are for admins only",
+      "if (this._setOpen && this._isAdmin()) {" in _tpl and "    if (this._isAdmin()) {\n      const label = this._t(\"settings\");" in _tpl
+      and "return !!(this._hass && this._hass.user && this._hass.user.is_admin);" in _tpl)
+
 if FAILURES:
     print(f"{len(FAILURES)} check(s) FAILED:")
     for f in FAILURES:

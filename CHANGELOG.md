@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24] - 2026-12-28
+
+### Added
+- **The settings on the status card.** The **Settings** button now turns the
+  card into a settings screen with four tabs - Battery, Power, Prices and
+  Upkeep - instead of opening the long list on the device page. Change a value
+  with - and +, or tap the number to type it; it's saved right away. Settings
+  of a plan that's switched off are left out. **Integration** at the top still
+  opens the device page. Only admins see the button and the settings screen;
+  the card itself is there for everyone.
+
+### Changed
+- On that screen the settings have names that say what they do, e.g. **Buy
+  below** (Minimum SOC, solar deficit), **Sell above** (Maximum SOC) and
+  **Always keep** (Minimum SOC, solar surplus). The entities keep their names,
+  so automations and dashboards aren't affected - see the
+  [list](docs/cards.md#the-settings-screen).
+
 ## [2026.12.23] - 2026-12-28
 
 ### Changed

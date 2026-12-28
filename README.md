@@ -68,7 +68,8 @@ take its colours.)*
 **Status** - the planned charge and sale (and the house from the grid)
 side by side with their progress; a block that's running gets an outline.
 Below: the spike and negative price plans and a timeline of the last 24
-hours. Top right: the control toggle and a Settings button.
+hours. Top right: the control toggle and, for admins, a Settings button that
+turns the card into a settings screen.
 
 ![Status card](https://raw.githubusercontent.com/MisterX-RC/ESS-manager-HA/main/docs/images/status-card.jpg)
 
@@ -152,7 +153,7 @@ setpoint itself or only gives a **Status** sensor for your own automation.
 The electric car and the heat pump are switched on on the price plans page.
 Everything can be changed later in **Configure**. Day-to-day values
 (minimum SOC, Safety buffer, charge speed, ...) are `number` entities on the
-device page - the status card's **Settings** button opens it.
+device page; the status card's **Settings** button has them on the card.
 
 Then add the cards: edit a dashboard -> **Add card** -> search for
 **ESS Manager**. Each card only needs the installation's Status sensor.

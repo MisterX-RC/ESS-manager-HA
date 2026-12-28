@@ -179,8 +179,8 @@ to the grid. From the Status sensor's `solar_surplus` attribute.
 **Status card.** At the top the title, the Status and a toggle for the
 control (the integration's **Automatic control** switch when it controls
 the battery itself, otherwise the automation you choose in the card's
-options; hover it for its name) and next to it **Settings**, which opens
-the ESS Manager device page with all its numbers, switches and sensors
+options; hover it for its name) and next to it **Settings**, which turns the
+card into [the settings screen](#the-settings-screen)
 (written out when there's room, just the cog on a narrow card; only shown
 to admins). Below, two blocks side by side: **Sell**
 on the left, **Buy** on the right - with the house from
@@ -401,3 +401,37 @@ and the old status card (`entities_card.yaml`), for when you'd rather
 build your own: each file's header comment explains which placeholder
 entity_ids to replace with your own. The built-in cards no longer use
 them.
+
+### The settings screen
+
+The status card's **Settings** button (admins only) shows the tunable
+numbers on the card itself, in four tabs. - and + change a value by one
+step, a tap on the number lets you type it; it's saved right away. The
+arrow goes back to the plans, **Integration** opens the device page with
+everything. Settings of a plan that's switched off in **Configure** are left
+out; the heat pump's are on its own card, and the sensors and the control of
+the battery stay in **Configure**.
+
+The names are shorter than those of the entities:
+
+| Tab | On the card | Entity |
+|---|---|---|
+| Battery | Buy below | Minimum SOC (solar deficit) |
+| | Sell above | Maximum SOC |
+| | Emergency reserve | Emergency reserve |
+| | Always keep | Minimum SOC (solar surplus) |
+| | Automatic margin | Automatic safety buffer |
+| | Safety margin | Safety buffer - with the automatic margin at work the value in use, greyed out |
+| | Capacity | Battery capacity |
+| Power | Charging / Discharging | Charge speed / Discharge speed |
+| | Charging at a negative price | Negative price charge speed |
+| | Discharging in a spike | Spike discharge speed |
+| | Smallest block: Amount / Duration | Minimum charge target / Minimum charge/sale duration |
+| Prices | Price difference from | Spike margin |
+| | Battery may go down to | Spike minimum SOC |
+| | Charge below | Negative price threshold |
+| | Transport tariff | Transport tariff |
+| | Plan ahead | Planning horizon |
+| Upkeep | Every | Full charge interval |
+| | Target voltage | Full charge target voltage |
+| | Hold at most | Full charge max hold |
