@@ -43,7 +43,7 @@ const I18N = {
     sp_pending: "sending\u2026",
     h: "h", min: "min", ago: (h) => `-${h} h`, now: "now", settings: "Settings",
     // battery card
-    battery_title: "Battery forecast", today: "today", horizon: "planning horizon",
+    battery_title: "Battery forecast", today: "today",
     offgrid_empty: (w) => `without grid: empty ${w}`, offgrid_full: (w) => `without grid: full ${w}`,
     offgrid_days: "without grid: 5+ days", measured: "measured", expected: "expected",
     soc: "SOC", without_plans: "Without plans", solar: "Solar", usage: "Usage", price: "Price",
@@ -305,11 +305,11 @@ const I18N = {
     sp_note: "ESS Manager stuurt niets zolang de schakelaar uit staat; het setpoint blijft staan tot je het verandert of Automatic control weer aanzet.",
     sp_pending: "versturen\u2026",
     h: "u", min: "min", ago: (h) => `-${h} u`, now: "nu", settings: "Instellingen",
-    battery_title: "Batterijprognose", today: "vandaag", horizon: "planningshorizon",
+    battery_title: "Batterijprognose", today: "vandaag",
     offgrid_empty: (w) => `zonder stroomnet leeg ${w}`, offgrid_full: (w) => `zonder stroomnet vol ${w}`,
     offgrid_days: "zonder stroomnet 5+ dagen", measured: "gemeten", expected: "verwacht",
     soc: "SOC", without_plans: "Zonder plannen", solar: "Zon", usage: "Verbruik", price: "Prijs",
-    buy_limit_label: (p) => `inkoopgrens ${p} %`, tip_buy_limit: "Inkoopgrens", reserve_label: (h) => `reserve ${h} u`, tip_reserve: "Noodreserve",
+    buy_limit_label: (p) => `inkoopgrens ${p} %`, tip_buy_limit: "Inkoopgrens", reserve_label: (h) => `reserve ${h} uur`, tip_reserve: "Noodreserve",
     max_label: (p) => `max ${p} %`,
     plan_sell: "Verkoop", plan_buy: "Laden", plan_spike: "Piek", plan_negative: "Negatieve prijs", charge_only: "Alleen laden",
     no_sale_below_floor: (d) => `geen verkoop: onder ondergrens ${d}`, no_sale_too_small: "geen verkoop: minder dan 1 kWh",
@@ -782,8 +782,7 @@ const ACTION_KIND = {
 };
 
 // The house from the grid and the expected solar export (as of 2026.10.41):
-// [{side, kind, start, stop, kwh, expected}] - for the battery chart's line
-// and labels.
+// [{side, kind, start, stop, kwh, expected}] - for the battery chart's line.
 function extraWindows(attrs) {
   const out = [];
   for (const g of attrs.grid_use || []) {
@@ -845,7 +844,7 @@ function planWindows(attrs) {
       const start = Date.parse(p.start);
       const stop = Date.parse(p.stop);
       const source = prefill && p.kind === "spike_charge" ? "prefill" : m[2];
-      if (stop > start) out.push({ side: m[0], kind: m[1], source, start, stop });
+      if (stop > start) out.push({ side: m[0], kind: m[1], source, start, stop, kwh: num(p.kwh) });
     }
     return out;
   }
@@ -893,13 +892,6 @@ function pastWindows(actionHistory, endMs) {
   return out;
 }
 
-// The pill-shaped plan labels in the charts.
-function planPill(hass, w, colors) {
-  const color = colors[w.kind];
-  const ic = { sell: "up", spike: "spike", buy: "down", negative: "negative", grid: "home", export: "sun" }[w.kind];
-  return { color, html: `${icon(ic, color, 12, 2.4)}${esc(planLabel(hass, w))} ${esc(formats(hass).time(w.start))}` };
-}
-
 const BASE_CSS = `
   :host { display: block; }
   ha-card { padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; container-type: inline-size; }
@@ -911,9 +903,6 @@ const BASE_CSS = `
   .chart { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .chart svg { display: block; position: absolute; left: 0; top: 0; overflow: visible; }
   .chart text { fill: var(--secondary-text-color, #a0a0a0); font-size: 10px; font-family: inherit; }
-  .pill { position: absolute; display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; pointer-events: none; }
-  .plabel { position: absolute; display: flex; align-items: center; gap: 3px; font-size: 10px; line-height: 12px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
-  .chart .plabel svg { position: static; display: block; }
   .tip { position: absolute; display: none; flex-direction: column; gap: 4px; font-size: 12px; min-width: 132px; padding: 8px 10px; border-radius: 8px;
          background: var(--ha-card-background, var(--card-background-color, #2c2c2c)); border: 1px solid rgba(127,127,127,.35); box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; z-index: 2; }
   .tip .row { display: flex; align-items: center; gap: 6px; }
@@ -1375,19 +1364,6 @@ class EssManagerBatteryCard extends EssChartCard {
       const look = r.draft ? `stroke-opacity="0.75" stroke-dasharray="5 4"` : `stroke-linecap="round"`;
       svg += `<path d="M${pts(r.points, (v) => ys(clamp(v, -5, 105))).join(" L")}" fill="none" stroke="${colors[r.kind]}" stroke-width="${r.kind === "normal" ? 2.2 : 3.2}" stroke-linejoin="round" ${look}/>`;
     }
-    // the reserve's label: above its line when that's the higher one of the two, else below it
-    const bgHalo = "paint-order:stroke;stroke:var(--ha-card-background, var(--card-background-color, #1c1c1c));stroke-width:2.5px";
-    let reserveTop = null;
-    if (reserveOn) {
-      const text = this._t("reserve_label")(f.num(m.reserveHours, 0));
-      const tw = text.length * 5.6 + 8;
-      const best = m.reserve.filter(([t]) => x(t) + tw < xEnd).reduce((a, b) => (a && a[1] > b[1] ? a : b), null);
-      if (best && best[1] > 0.5) {
-        reserveTop = best[1];
-        const above = (buyLimit && m.low < best[1]) || bottom - ys(best[1]) < 14;
-        svg += `<text x="${r1(x(best[0]) + 4)}" y="${r1(ys(best[1]) + (above ? -4 : 11))}" style="fill:${RESERVE_COLOR};${bgHalo}">${esc(text)}</text>`;
-      }
-    }
     if (buyLimit && xEnd > x(m.now)) {
       // where the battery would go below it without plans
       const k = opt.show_raw === false ? -1 : m.raw.findIndex(([, v]) => v < m.low);
@@ -1398,6 +1374,7 @@ class EssManagerBatteryCard extends EssChartCard {
         if (at <= xEnd) svg += `<circle class="buy-ring" cx="${r1(at)}" cy="${r1(ys(m.low))}" r="3.5" style="fill:var(--ha-card-background, var(--card-background-color, #1c1c1c))" stroke="${opt.buy_color}" stroke-width="2"/>`;
       }
     }
+    const bgHalo = "paint-order:stroke;stroke:var(--ha-card-background, var(--card-background-color, #1c1c1c));stroke-width:2.5px";
     // the past slightly dimmed, past the planning horizon more
     const bg = "var(--ha-card-background, var(--card-background-color, #1c1c1c))";
     const xNow = x(m.now);
@@ -1423,87 +1400,25 @@ class EssManagerBatteryCard extends EssChartCard {
       svg += `<circle cx="${r1(ox)}" cy="${r1(y0)}" r="3.5" style="fill:${bg}" stroke="${c}" stroke-width="2"/>`;
     }
 
-    // plan pills, above the line (below it when there's no room or they'd overlap)
-    let pills = "";
-    // the "now" label counts as taken, so a plan label steps around it
-    const placed = [{ left: nowRight ? xNow : xNow - 4 - nowW, y: top, w: nowW + 4 }];
-    const socAt = (t) => this._interp(t < m.now ? m.hist : m.future, t);
-    // One label per group (as of 2026.10.42): blocks of the same kind less
-    // than three hours apart share the first one's label, with "+n" for the
-    // rest (the line keeps each block's colour); a label that would still
-    // overlap another one is left out rather than stacked.
-    const groups = [];
-    for (const w of [...m.windows].sort((a, b) => a.start - b.start)) {
-      if (w.start >= m.T1) continue;
-      // short stretches from the grid / export: the line's colour only
-      if ((w.kind === "grid" || w.kind === "export") && w.stop - w.start < 45 * 60000) continue;
-      const same = groups.slice().reverse().find((g) => g.w.kind === w.kind && !g.w.concept === !w.concept);
-      if (same && w.start - same.stop < 3 * HOUR_MS) {
-        same.n += 1;
-        same.stop = Math.max(same.stop, w.stop);
-        continue;
-      }
-      groups.push({ w, n: 0, stop: w.stop });
-    }
-    // the draft plan's labels last, its longest block first
-    const real = groups.filter((g) => !g.w.concept);
-    const drafts = groups.filter((g) => g.w.concept).sort((a, b) => b.w.stop - b.w.start - (a.w.stop - a.w.start));
-    for (const g of real.concat(drafts)) {
-      const w = g.w;
-      const p = planPill(this._hass, w, colors);
-      const more = g.n ? ` <span style="opacity:.7">+${g.n}</span>` : "";
-      const t = Math.max(w.start, m.T0);
-      const estW = 30 + (planLabel(this._hass, w).length + 6 + (g.n ? 3 : 0)) * 6.2;
-      let left = clamp(x(t) - 6, 0, Math.max(W - estW, 0));
-      const v = socAt(t);
-      const yLine = ys(clamp(v === null ? 50 : v, 0, 100));
-      const above = yLine - 28 < 0 ? yLine + 10 : yLine - 28;
-      const below = above < yLine ? yLine + 10 : yLine - 28;
-      const free = (y) => !placed.some((q) => left < q.left + q.w && q.left < left + estW && Math.abs(q.y - y) < 20);
-      let y = free(above) ? above : free(below) ? below : null;
-      if (y === null && w.concept) {
-        // beside its column, high or low in the chart
-        left = clamp(x(w.stop) + 3, 0, Math.max(W - estW, 0));
-        y = [top + 16, above, below, bottom - 24].find(free) ?? null;
-      }
-      if (y === null) continue;
-      placed.push({ left, y, w: estW });
-      pills += `<span class="pill" style="left:${r1(left)}px;top:${r1(clamp(y, 0, bottom - 18))}px;background:${tint(p.color, w.concept ? 0.08 : 0.2)};${w.concept ? `outline:1px dashed ${tint(p.color, 0.7)};outline-offset:-1px;` : ""}color:var(--primary-text-color, #e8e8e8)">${p.html}${more}</span>`;
-    }
-
-    // the buy limit's label at the end of its line: above it (below it under
-    // the reserve), on the other side or further left when a plan label is there
-    if (buyLimit && xEnd > x(m.now)) {
-      const text = this._t("buy_limit_label")(f.num(m.low, 0));
-      const tw = text.length * 5.6 + 4;
-      const right = tw + 8 < xEnd - x(m.now) ? xEnd - 4 : W;
-      const yl = ys(m.low);
-      const below = reserveTop !== null && m.low < reserveTop && bottom - yl >= 14;
-      const sides = below ? [yl + 11, yl - 4] : bottom - yl >= 14 ? [yl - 4, yl + 11] : [yl - 4];
-      const free = ([xr, y]) => !placed.some((q) => xr - tw < q.left + q.w && q.left < xr && y - 10 < q.y + 18 && q.y < y + 2);
-      const spots = [right, W, right - tw].flatMap((xr) => sides.map((y) => [xr, y]));
-      const [xr, y] = spots.find(free) || spots[0];
-      svg += `<text x="${r1(xr)}" y="${r1(y)}" text-anchor="end" style="fill:${opt.buy_color};${bgHalo}">${esc(text)}</text>`;
-    }
-
-    // "planning horizon": just under the max SOC line, unless the "without
-    // grid" ring or a plan label is there - then lower down
-    if (xHor < W && W - xHor > 70) {
-      const text = this._t("horizon");
-      const tw = text.length * 5.6 + 4;
-      const yHi = m.high !== null ? ys(Math.min(m.high, 100)) : top;
-      const yLo = m.low !== null ? ys(clamp(m.low, 0, 100)) : bottom;
-      const boxes = placed.map((q) => [q.left, q.y, q.left + q.w, q.y + 18]);
-      if (opt.show_outlook !== false && m.outlook && m.outlook.at < m.T1) {
-        const ox = x(m.outlook.at);
-        const y0 = ys(m.outlook.kind === "empty" ? 0 : 100);
-        boxes.push([ox - 8, y0 - 12, ox + 8, y0 + 12]);
-      }
-      const free = (y) => !boxes.some(([l, t2, r, b]) => xHor + 4 < r && l < xHor + 6 + tw && y - 10 < b && t2 < y + 2);
-      const candidates = [yHi + 13, yHi + 28, (yHi + yLo) / 2, yLo - 6].map((y) => clamp(y, top + 12, bottom - 4));
-      const yText = candidates.find(free) || candidates[0];
-      svg += `<text x="${r1(xHor + 6)}" y="${r1(yText)}">${esc(text)}</text>`;
-    }
+    // The names of the buy limit and the reserve, at the chart's right edge (as
+    // of 2026.12.23): the higher line's above it, the lower one's below it when
+    // there's room. No labels at the planned moments any more: the line's colours
+    // and the dashed columns show them, a tap the times.
+    const edge = [];
+    if (buyLimit && xEnd > x(m.now)) edge.push({ v: m.low, at: W, color: opt.buy_color, text: this._t("buy_limit_label")(f.num(m.low, 0)) });
+    // where the reserve still asks for something, seen from the right
+    const kept = reserveOn ? m.reserve.slice().reverse().find(([, v]) => v > 0.5) : null;
+    if (kept) edge.push({ v: kept[1], at: x(kept[0]), color: RESERVE_COLOR, text: this._t("reserve_label")(f.num(m.reserveHours, 0)) });
+    edge.sort((p, q) => p.v - q.v);
+    let under = null;
+    edge.forEach((l, k) => {
+      const yl = ys(clamp(l.v, 0, 100));
+      let y = k < edge.length - 1 && bottom - yl >= 14 ? yl + 11 : yl - 4;
+      if (under !== null && under - y < 11) y = under - 11;
+      under = y;
+      const xr = clamp(l.at, l.text.length * 5.6 + 4, W);
+      svg += `<text class="edge-label" x="${r1(xr)}" y="${r1(y)}" text-anchor="end" style="fill:${l.color};${bgHalo}">${esc(l.text)}</text>`;
+    });
 
     // day labels and tiles
     const dayW = (d) => x(m.starts[d + 1]) - x(m.starts[d]);
@@ -1579,7 +1494,6 @@ class EssManagerBatteryCard extends EssChartCard {
         <div class="chart" style="width:${W}px;height:${bottom + 4}px">
           <svg width="${W}" height="${bottom + 4}" viewBox="0 0 ${W} ${bottom + 4}">${svg}</svg>
           <svg class="cross" width="${W}" height="${bottom + 4}" viewBox="0 0 ${W} ${bottom + 4}"></svg>
-          ${pills}
           <div class="tip"></div>
           <div class="hit" style="position:absolute;left:0;top:${top}px;width:${W}px;height:${H}px"></div>
         </div>
@@ -1652,12 +1566,12 @@ class EssManagerBatteryCard extends EssChartCard {
     if (opt.show_usage !== false && use !== null) html += row(`<span class="dot" style="background:${opt.usage_color}"></span>`, this._t("usage"), kwh(use));
     const plabel = pview ? `${this._t("price")} \u00b7 ${this._t(pview === "sell" ? "excl_tax" : "incl_tax")}` : this._t("price");
     if (price !== null) html += `<div class="row sep"><span class="k">${esc(plabel)}</span><b>${esc(f.money(price))}</b></div>`;
-    // the house from the grid / solar export expected this hour (as of 2026.10.41)
-    for (const w of (m.windows || []).filter((win) => !win.concept && (win.kind === "grid" || win.kind === "export") && t + HOUR_MS > win.start && t < win.stop)) {
-      const c = w.kind === "grid" ? opt.grid_color : opt.export_color;
-      const extra = w.kind === "grid" && w.kwh ? ` \u00b7 ~${f.num(w.kwh, 1)} kWh` : "";
-      html += row(`<span class="dot" style="background:${c}"></span>`, this._t(w.kind === "grid" ? "tip_grid_use" : "tip_export"),
-        `${f.time(w.start)}\u2013${f.time(w.stop)}${extra}`);
+    // what's planned this hour: the house from the grid / solar export (as of
+    // 2026.10.41), a charge or a sale (as of 2026.12.23, instead of the labels)
+    for (const w of (m.windows || []).filter((win) => !win.concept && t + HOUR_MS > win.start && t < win.stop)) {
+      const extra = w.kwh ? ` \u00b7 ~${f.num(w.kwh, 1)} kWh` : "";
+      const name = w.kind === "grid" ? this._t("tip_grid_use") : w.kind === "export" ? this._t("tip_export") : planLabel(this._hass, w);
+      html += row(`<span class="dot" style="background:${this._colors[w.kind]}"></span>`, name, `${f.time(w.start)}\u2013${f.time(w.stop)}${extra}`);
     }
     if (m.conceptFrom !== null && t >= m.conceptFrom) {
       for (const w of m.windows.filter((win) => win.concept && t + HOUR_MS > win.start && t < win.stop)) {
@@ -1841,8 +1755,7 @@ class EssManagerPriceCard extends EssChartCard {
       .filter((e) => e.stop > e.start && e.stop > T0 && e.start < T1);
     const draft = conceptWindows(attrs).filter((d) => d.stop > now && d.start < T1).sort((a, b) => b.stop - b.start - (a.stop - a.start));
     const X0 = 34;
-    // room above the plot for the plan labels - only when there are plans
-    const top = windows.length || draft.length || surplus.length || gridUse.length || exportExp.length ? 18 : 8;
+    const top = 8;
     const H = Math.max(clamp(Number(opt.height) || 170, 100, 600) - 18, 60);
     const bottom = top + H;
     expected.length = Math.min(expected.length, slots - n);
@@ -1904,26 +1817,15 @@ class EssManagerPriceCard extends EssChartCard {
     const all = [...Array(n).keys()];
     let under = "";
     let streaks = "";
-    let labels = "";
-    let lastRight = -Infinity;
-    const placed = []; // label spans [left, right], so the surplus labels can avoid them
+    // no labels above the columns any more (as of 2026.12.23): a tap has the times
     for (const w of windows) {
       const x0 = x(Math.max(w.start, T0));
       const x1 = x(Math.min(w.stop, T1));
       const c = colors[w.kind];
       under += `<rect x="${r1(x0 - 1)}" y="${top - 4}" width="${r1(Math.max(x1 - x0 + 2, 2))}" height="${r1(H + 4)}" rx="3" fill="${c}" fill-opacity="0.07"/>`;
       streaks += `<rect x="${r1(x0 - 1)}" y="${r1(bottom + 3)}" width="${r1(Math.max(x1 - x0 + 2, 2))}" height="3" rx="1.5" fill="${c}"/>`;
-      const text = `${planLabel(this._hass, w)} ${f.time(w.start)}`;
-      const cx = (x0 + x1) / 2;
-      const half = text.length * 3;
-      if (clamp(cx, X0 + half, W - half) - half > lastRight + 4) {
-        const lx = clamp(cx, X0 + half, W - half);
-        labels += `<span class="plabel" style="left:${r1(lx)}px;top:0;color:${w.past ? "var(--secondary-text-color, #a0a0a0)" : tint(c, 1)}">${esc(text)}</span>`;
-        placed.push([lx - half, lx + half]);
-        lastRight = lx + half;
-      }
     }
-    // solar surplus blocks, below the plans in the label order
+    // solar surplus blocks
     let sunUnder = "";
     let sunStreaks = "";
     const sc = opt.surplus_color;
@@ -1933,22 +1835,8 @@ class EssManagerPriceCard extends EssChartCard {
       const wd = Math.max(x1 - x0, 2);
       sunUnder += `<rect x="${r1(x0)}" y="${top - 4}" width="${r1(wd)}" height="${r1(H + 4)}" rx="3" fill="${sc}" fill-opacity="0.09"/>`;
       sunStreaks += `<rect x="${r1(x0)}" y="${r1(bottom + 3)}" width="${r1(wd)}" height="3" rx="1.5" fill="${sc}" fill-opacity="0.8"/>`;
-      // a label where it doesn't overlap another one; otherwise just the
-      // sun at the top of the column (if even that fits)
-      const text = `${this._t("solar_surplus")} ${f.time(sp.start)}`;
-      const free = (cx, half) => !placed.some(([a, b]) => cx - half < b + 6 && cx + half > a - 6);
-      const half = text.length * 3 + 7;
-      const lx = clamp((x0 + x1) / 2, X0 + half, W - half);
-      const sx = clamp((x0 + x1) / 2, X0 + 6, W - 6);
-      if (free(lx, half)) {
-        labels += `<span class="plabel" style="left:${r1(lx)}px;top:0;color:${tint(sc, 1)}">${icon("sun", sc, 11, 2.2)}<span>${esc(text)}</span></span>`;
-        placed.push([lx - half, lx + half]);
-      } else if (free(sx, 6)) {
-        labels += `<span class="plabel" style="left:${r1(sx)}px;top:0" title="${esc(text)}">${icon("sun", sc, 11, 2.2)}</span>`;
-        placed.push([sx - 6, sx + 6]);
-      }
     }
-    // the house from the grid: its own colour, labelled where there's room
+    // the house from the grid: its own colour
     const gc = opt.grid_color;
     for (const g of gridUse) {
       const x0 = x(g.start);
@@ -1956,13 +1844,6 @@ class EssManagerPriceCard extends EssChartCard {
       const wd = Math.max(x1 - x0, 2);
       sunUnder += `<rect x="${r1(x0)}" y="${top - 4}" width="${r1(wd)}" height="${r1(H + 4)}" rx="3" fill="${gc}" fill-opacity="0.10"/>`;
       sunStreaks += `<rect x="${r1(x0)}" y="${r1(bottom + 3)}" width="${r1(wd)}" height="3" rx="1.5" fill="${gc}" fill-opacity="0.9"/>`;
-      const text = `${this._t("grid_use")} ${f.time(g.start)}`;
-      const half = text.length * 3;
-      const lx = clamp((x0 + x1) / 2, X0 + half, W - half);
-      if (!placed.some(([a, b]) => lx - half < b + 6 && lx + half > a - 6)) {
-        labels += `<span class="plabel" style="left:${r1(lx)}px;top:0;color:${tint(gc, 1)}">${esc(text)}</span>`;
-        placed.push([lx - half, lx + half]);
-      }
     }
     // solar export expected: its own colour, dashed at the bottom (a forecast)
     const ec = opt.export_color;
@@ -1972,15 +1853,8 @@ class EssManagerPriceCard extends EssChartCard {
       const wd = Math.max(x1 - x0, 2);
       sunUnder += `<rect x="${r1(x0)}" y="${top - 4}" width="${r1(wd)}" height="${r1(H + 4)}" rx="3" fill="${ec}" fill-opacity="0.10"/>`;
       sunStreaks += `<line x1="${r1(x0)}" y1="${r1(bottom + 4.5)}" x2="${r1(x0 + wd)}" y2="${r1(bottom + 4.5)}" stroke="${ec}" stroke-width="3" stroke-dasharray="4 3"/>`;
-      const text = `${this._t("export_expected")} ${f.time(e.start)}`;
-      const half = text.length * 3;
-      const lx = clamp((x0 + x1) / 2, X0 + half, W - half);
-      if (!placed.some(([a, b]) => lx - half < b + 6 && lx + half > a - 6)) {
-        labels += `<span class="plabel" style="left:${r1(lx)}px;top:0;color:${tint(ec, 1)}">${esc(text)}</span>`;
-        placed.push([lx - half, lx + half]);
-      }
     }
-    // the draft plan after the known prices: dashed, labelled where there's room
+    // the draft plan after the known prices: dashed
     for (const d of draft) {
       const x0 = x(d.start);
       const x1 = x(Math.min(d.stop, T1));
@@ -1988,15 +1862,6 @@ class EssManagerPriceCard extends EssChartCard {
       const c = d.kind === "grid" ? gc : opt.buy_color;
       sunUnder += `<rect class="concept" x="${r1(x0)}" y="${top - 3}" width="${r1(wd)}" height="${r1(H + 3)}" rx="3" fill="${c}" fill-opacity="0.09" stroke="${c}" stroke-opacity="0.55" stroke-dasharray="3 3"/>`;
       sunStreaks += `<line x1="${r1(x0)}" y1="${r1(bottom + 4.5)}" x2="${r1(x0 + wd)}" y2="${r1(bottom + 4.5)}" stroke="${c}" stroke-opacity="0.8" stroke-width="3" stroke-dasharray="4 3"/>`;
-      const text = `${planLabel(this._hass, d)} ${f.time(d.start)}`;
-      const half = text.length * 3;
-      // over the middle, or else from its start on
-      const lx = [(x0 + x1) / 2, x0 + half, x0 + half + 16].map((v) => clamp(v, X0 + half, W - half))
-        .find((v) => !placed.some(([a, b]) => v - half < b + 6 && v + half > a - 6));
-      if (lx !== undefined) {
-        labels += `<span class="plabel" style="left:${r1(lx)}px;top:0;color:${tint(c, 0.8)}">${esc(text)}</span>`;
-        placed.push([lx - half, lx + half]);
-      }
     }
     // y axis
     let axis = "";
@@ -2132,7 +1997,6 @@ class EssManagerPriceCard extends EssChartCard {
         <div class="chart" style="width:${W}px;height:${r1(bottom + 8)}px">
           <svg width="${W}" height="${r1(bottom + 8)}" viewBox="0 0 ${W} ${r1(bottom + 8)}">${svg}</svg>
           <svg class="cross" width="${W}" height="${r1(bottom + 8)}" viewBox="0 0 ${W} ${r1(bottom + 8)}"></svg>
-          ${labels}
           <div class="tip"></div>
           <div class="hit" style="position:absolute;left:${X0}px;top:${top}px;width:${r1(W - X0)}px;height:${r1(H)}px"></div>
         </div>
@@ -2143,6 +2007,7 @@ class EssManagerPriceCard extends EssChartCard {
     this._windows = windows;
     this._surplus = surplus;
     this._draft = draft;
+    this._flows = gridUse.map((g) => ({ ...g, kind: "grid" })).concat(exportExp.map((e) => ({ ...e, kind: "export", expected: true })));
     for (const el of this.shadowRoot.querySelectorAll(".swap")) {
       el.onclick = () => {
         PRICE_VIEWS[this._config.entity] = view === "sell" ? "buy" : "sell";
@@ -2193,6 +2058,9 @@ class EssManagerPriceCard extends EssChartCard {
     } else if (p !== null) html += `<div class="row"><span class="k">${esc(this._t("price"))}</span><b>${esc(f.money(p))}</b></div>`;
     if (!P.incl && b !== null && b !== p) html += `<div class="row"><span class="k">${esc(this._t("buy_price"))}</span><b>${esc(f.money(b))}</b></div>`;
     if (w) html += `<div class="row sep"><span class="k">${esc(planLabel(this._hass, w))}</span><b>${esc(f.time(w.start))}\u2013${esc(f.time(w.stop))}</b></div>`;
+    // the house from the grid / solar export expected (as of 2026.12.23, instead of the labels)
+    const fl = w ? null : (this._flows || []).find((win) => t + g.unitMs > win.start && t < win.stop);
+    if (fl) html += `<div class="row sep"><span class="k">${esc(planLabel(this._hass, fl))}</span><b>${esc(f.time(fl.start))}\u2013${esc(f.time(fl.stop))}${fl.kwh ? ` \u00b7 ~${esc(f.num(fl.kwh, 1))} kWh` : ""}</b></div>`;
     const dr = (this._draft || []).find((win) => t + g.unitMs > win.start && t < win.stop);
     if (dr) {
       html += `<div class="row sep"><span class="k">${esc(planLabel(this._hass, dr))}</span><b>${esc(f.time(dr.start))}\u2013${esc(f.time(dr.stop))}${dr.kwh ? ` \u00b7 ~${esc(f.num(dr.kwh, 0))} kWh` : ""}</b></div>`;

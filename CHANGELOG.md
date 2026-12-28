@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.23] - 2026-12-28
+
+### Changed
+- **Battery card: a calmer chart.** The labels at the planned moments and the
+  words "planning horizon" are gone: the line's colours, the dashed columns and
+  the brighter stretch already show them, and the status card lists the plans.
+  Tap the chart for the times; it now has the charges and sales as well. The
+  names of the buy limit and the emergency reserve are at the right edge.
+- **Price card: the labels above the columns are gone too.** The colours, the
+  lines under the bars and the legend stay; tap a quarter for what's planned in
+  it, now with the house from the grid and the expected solar export as well.
+
 ## [2026.12.22] - 2026-12-28
 
 ### Added

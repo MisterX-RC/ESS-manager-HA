@@ -60,7 +60,7 @@ expected:
 
 - the battery level with the plans in it (`battery_forecast_adjusted`):
   green, red during a sale, blue during a charge, intense red / blue for a
-  spike sale / negative price charge, with a label at each planned moment.
+  spike sale / negative price charge, purple while the house runs on the grid.
   It never goes above 100%: what solar would add on top
   goes to the grid, so after a full day the line drains from 100%;
 - a thin dotted line: the battery level without any plan
@@ -97,7 +97,9 @@ lighter): the solar and usage in kWh (today: measured + expected) and, as
 a slim vertical bar beside them, the lowest - highest battery level that
 day on a 0 - 100 % scale (hover a tile for the numbers). Tap the chart
 (or hover with a mouse) for the values at that hour: battery level, without
-plans, the buy limit, the emergency reserve, solar, usage and the price; tap the same spot again to close.
+plans, the buy limit, the emergency reserve, solar, usage, the price and what's
+planned that hour (charge, sale, house from the grid) with its times; tap the
+same spot again to close.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -129,15 +131,13 @@ a dashed top, and the band it's likely to be in as a grey area - and a real pric
 takes its place as soon as it's in. The cheapest and most expensive moment at
 the top only count real prices; the source is named under the chart, also
 when it stands in for the price sensor ("Tomorrow's prices from jeroen.nl"). Faint
-blocks with a dashed edge ("Expected charge 00:00", "Expected from the grid
-11:00") are the [expected plan](prices.md#expected-plan) in that part. Every planned buy
+blocks with a dashed edge are the [expected plan](prices.md#expected-plan) in that part. Every planned buy
 and sell block (the same list as the status card's planning panel - a
 spike charge and the low charge plan's later blocks alike) keeps its full
-colour, with a light column and a line under it in the plan's colour and
-a label ("Sell 19:15", "Negative price 13:00"); the other bars are dimmed.
+colour, with a light column and a line under it in the plan's colour; the
+other bars are dimmed.
 Everything before "now" sits under a darker layer; the plans that ran
-today (from the Battery action history - "Charged 03:00", "Sold 19:15")
-still show in it. The dotted line is the buy price (with transport - only
+today (from the Battery action history) still show in it. The dotted line is the buy price (with transport - only
 when a transport tariff is set, otherwise it equals the price).
 a dashed line across the whole chart - the part without
 prices yet included - marks the **reference price of the last week**
@@ -146,7 +146,8 @@ what buying after the known prices is expected to cost, "exp. € 0.16"): bold w
 use (the battery's plans, or a car's "full by" waiting for the next day's
 prices), faint otherwise; hover it for what it is. Top:
 the price now, the buy price, and the cheapest and most expensive moment
-still to come. Tap (or hover) for the price of a quarter.
+still to come. Tap (or hover) for the price of a quarter and what's
+planned in it, with its times.
 
 **With prices including taxes** (see above) the card shows one kind of
 price at a time: the **buy** prices with a solar deficit, the **sell**
@@ -157,8 +158,7 @@ always shows both, each labelled. The battery forecast's tooltip follows that ch
 its price is the buy price incl taxes or the sell
 price excl, labelled the same way.
 
-**Solar surplus** (yellow column and line, "Solar surplus 14:15" - or
-just a sun at the top where the label doesn't fit next to another one): the
+**Solar surplus** (yellow column and line): the
 hours the forecast expects solar to go to the grid, because the battery is
 full (at 100% - with a max SOC above 100% it isn't sold off first) or
 because there's more solar than the battery can charge (above your max
