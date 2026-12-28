@@ -9,12 +9,14 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
+from . import capacity_test
 from .const import (
     DOMAIN,
+    SERVICE_CAPACITY_TEST,
     SERVICE_EV_CHARGE_PLAN,
     SERVICE_EV_MANUAL,
     SERVICE_EV_SESSION_REMOVE,
@@ -78,6 +80,14 @@ SETPOINT_SCHEMA = vol.Schema(
         vol.Optional("entity_id"): cv.entity_id,
         vol.Optional("power_kw"): vol.All(vol.Coerce(float), vol.Range(min=-20, max=20)),
         vol.Optional("idle"): cv.boolean,
+    }
+)
+
+# (as of 2026.12.25) the capacity test's buttons
+CAPACITY_TEST_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("action"): vol.In(list(capacity_test.ACTIONS)),
     }
 )
 
@@ -173,6 +183,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, SERVICE_MANUAL_SETPOINT, _setpoint, schema=SETPOINT_SCHEMA)
 
+    async def _capacity_test(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call)
+        if call.context.user_id:
+            # the test and the capacity are settings: for administrators, like the settings screen
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is not None and not user.is_admin:
+                raise Unauthorized(context=call.context)
+        await coordinator.async_capacity_test_action(call.data["action"])
+
+    hass.services.async_register(DOMAIN, SERVICE_CAPACITY_TEST, _capacity_test, schema=CAPACITY_TEST_SCHEMA)
+
     async def _override(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call)
         await coordinator.async_hp_override(call.data["temperature"], call.data.get("until"))
@@ -187,5 +208,5 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
 def async_unload_services(hass: HomeAssistant) -> None:
     for service in (SERVICE_EV_SESSION_SAVE, SERVICE_EV_SESSION_REMOVE, SERVICE_EV_CHARGE_PLAN, SERVICE_EV_MANUAL,
-                    SERVICE_MANUAL_SETPOINT, SERVICE_HP_OVERRIDE, SERVICE_HP_OVERRIDE_END):
+                    SERVICE_MANUAL_SETPOINT, SERVICE_CAPACITY_TEST, SERVICE_HP_OVERRIDE, SERVICE_HP_OVERRIDE_END):
         hass.services.async_remove(DOMAIN, service)

@@ -70,6 +70,8 @@ STATUS_ATTRIBUTES = [
     "low_charge_plan",
     # the emergency reserve per forecast hour (as of 2026.12.14) - reserve.py
     "reserve",
+    # the yearly capacity test (as of 2026.12.25) - capacity_test.py
+    "capacity_test",
     # the reference price of the last week (as of 2026.11.50) - price_reference.py
     "price_reference",
     "high_discharge_plan",
@@ -273,6 +275,9 @@ class EssManagerStatusSensor(CoordinatorEntity[EssManagerCoordinator], SensorEnt
         switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{self._entry_id}_automatic_safety_buffer")
         if switch_id:
             found["automatic_safety_buffer"] = switch_id
+        switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{self._entry_id}_capacity_test")
+        if switch_id:
+            found["capacity_test"] = switch_id
         return found
 
 
@@ -454,7 +459,9 @@ class EssManagerBatteryActionSensor(CoordinatorEntity[EssManagerCoordinator], Se
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["idle", "charge", "discharge", "negative_price_charge", "spike_discharge", "balancing",
                      # as of 2026.10.41
-                     "grid_use", "solar_export"]
+                     "grid_use", "solar_export",
+                     # as of 2026.12.25
+                     "capacity_test"]
 
     def __init__(self, coordinator: EssManagerCoordinator, entry: ConfigEntry, device_info: DeviceInfo) -> None:
         super().__init__(coordinator)

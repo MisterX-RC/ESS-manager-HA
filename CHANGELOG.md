@@ -12,6 +12,31 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.25] - 2026-12-28
+
+### Added
+- **A yearly capacity test (off by default).** Batteries age, but a battery
+  monitor such as Victron's SmartShunt keeps counting with the capacity it was
+  set to: 0 % then no longer means empty. Once a calendar year ESS Manager can
+  sell the battery empty at a steady pace on a sunny day and measure at which
+  percentage it's really empty.
+  - It only happens on a day that suits: the sun fills the battery up again the
+    same day, no reserve is needed, the price is good enough and the battery was
+    full shortly before. It **always asks first**, on the card and on the phone,
+    and checks everything again right before it starts.
+  - It stops on the lowest cell voltage you set, well above where the battery
+    cuts off. It also stops when a sensor or the control drops out.
+  - Afterwards ESS Manager counts with the real capacity by itself. It never
+    writes anything to the battery monitor; if you change that yourself, a
+    button on the card tells ESS Manager.
+  - Switch it on in the settings screen, tab **Upkeep**. It needs a sensor for
+    the lowest cell voltage and one for the battery's power, and ESS Manager
+    has to send the setpoint itself. See
+    [Capacity test](docs/battery-planning.md#capacity-test).
+
+### Changed
+- The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+
 ## [2026.12.24] - 2026-12-28
 
 ### Added

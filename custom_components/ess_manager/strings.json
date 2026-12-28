@@ -40,7 +40,11 @@
           "battery_voltage_entity": "Battery pack voltage sensor (V, required) - a third confirmation leg alongside SOC and the cell voltage differential, checked against the target voltage below",
           "full_charge_tracking_source": "Days-since-full-charge tracking - track it internally (default), or read it from an external sensor that already tracks it",
           "days_since_full_charge_entity": "Days since full charge sensor (required if using the external-sensor tracking option above - resets to 0 when a full charge is performed)",
-          "full_charge_target_voltage": "Full charge target voltage (V) - your battery pack's own voltage setpoint when genuinely full; the balancing plan treats it as confirmed once the pack voltage reaches this minus 0.1V"
+          "full_charge_target_voltage": "Full charge target voltage (V) - your battery pack's own voltage setpoint when genuinely full; the balancing plan treats it as confirmed once the pack voltage reaches this minus 0.1V",
+          "capacity_test_notify_services": "Phones for the capacity test (Companion app notify services) - empty: the EV charger's, or a notification in Home Assistant"
+        },
+        "data_description": {
+          "capacity_test_notify_services": "The yearly capacity test is switched on in the settings on the status card. It needs the lowest cell voltage above."
         }
       },
       "system": {
@@ -304,7 +308,11 @@
           "high_cell_voltage_entity": "Highest individual cell voltage sensor (V, optional - the differential is calculated as (highest - lowest) x 1000 to get millivolts)",
           "battery_voltage_entity": "Battery pack voltage sensor (V, required) - a third confirmation leg alongside SOC and the cell voltage differential, checked against the target voltage below",
           "full_charge_tracking_source": "Days-since-full-charge tracking - track it internally (default), or read it from an external sensor that already tracks it",
-          "days_since_full_charge_entity": "Days since full charge sensor (required if using the external-sensor tracking option above - resets to 0 when a full charge is performed)"
+          "days_since_full_charge_entity": "Days since full charge sensor (required if using the external-sensor tracking option above - resets to 0 when a full charge is performed)",
+          "capacity_test_notify_services": "Phones for the capacity test (Companion app notify services) - empty: the EV charger's, or a notification in Home Assistant"
+        },
+        "data_description": {
+          "capacity_test_notify_services": "The yearly capacity test is switched on in the settings on the status card. It needs the lowest cell voltage above."
         }
       },
       "system": {
@@ -738,6 +746,20 @@
         "entity_id": {
           "name": "Status sensor",
           "description": "The installation's Status sensor (may be left out with a single installation)."
+        }
+      }
+    },
+    "capacity_test": {
+      "name": "Capacity test",
+      "description": "The buttons of the yearly capacity test on the battery card: allow or skip the day it asks about, stop a running test, or tell that the SmartShunt was changed (and undo that). For administrators.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The installation's Status sensor (may be left out with a single installation)."
+        },
+        "action": {
+          "name": "Button",
+          "description": "allow, skip, stop, adjusted (the SmartShunt has the new capacity: ESS Manager takes it over), undo (of adjusted) or hide / show (the outcome on the card)."
         }
       }
     }

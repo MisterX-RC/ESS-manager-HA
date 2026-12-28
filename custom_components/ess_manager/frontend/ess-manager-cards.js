@@ -44,6 +44,39 @@ const I18N = {
     h: "h", min: "min", ago: (h) => `-${h} h`, now: "now", settings: "Settings",
     // the settings screen (as of 2026.12.24): st_<key> the name, st_<key>_d the line under it
     st_integration: "Integration", st_back: "Back", st_saved: "Saved", st_off: "off", st_days: "days", st_change: (n) => `Change ${n}`,
+    // the yearly capacity test (as of 2026.12.25)
+    st_g_test: "Capacity test",
+    st_capacity_test: "Yearly capacity test", st_capacity_test_d: "Measures where the battery is really empty. Always asks first",
+    st_capacity_test_cutoff_voltage: "Battery cuts off at", st_capacity_test_cutoff_voltage_d: "Lowest cell",
+    st_capacity_test_stop_voltage: "Test stops at", st_capacity_test_stop_voltage_d: "Stay well above the cut-off",
+    st_capacity_test_power_kw: "Discharge power",
+    st_test_cell: "Needs a sensor for the lowest cell voltage. Choose it in the integration",
+    st_test_power: "Needs a sensor for the battery's power. Choose it in the integration",
+    st_test_control: "Only when ESS Manager sends the setpoint itself",
+    st_test_last: "Last test", st_test_show: "Show the outcome", st_test_empty: (p) => `empty at ${p} %`,
+    ct_title: "Capacity test", ct_maybe: "Capacity test may be possible", ct_possible: "Capacity test possible", ct_allowed: "Capacity test planned",
+    ct_running: "Capacity test running", ct_refill: "Capacity test done",
+    ct_refill_text: "The sun fills the battery first now. Until then your house takes power from the grid.",
+    ct_never: "No test has been done yet.", ct_ago: (n) => (n < 1 ? "The last test was less than a month ago." : n === 1 ? "The last test was a month ago." : `The last test was ${n} months ago.`),
+    ct_day_before: "You'll hear the day before whether it goes ahead.",
+    ct_what: "ESS Manager sells the battery empty at a steady pace and measures where it's really empty. The sun then fills it again.",
+    ct_sun: (p) => `Sun fills the battery to ${p} %`, ct_sun_maybe: "Enough sun expected", ct_reserve: "Reserve needed: 0 kWh",
+    ct_price: "The price is good enough", ct_price_unknown: "Prices not known yet", ct_full: "Battery was full shortly before", ct_full_not: "Battery still has to get full",
+    ct_gain: "Expected proceeds", ct_allow: "Allow", ct_skip: "Skip", ct_cancel: "Don't do it after all", ct_stop: "Stop the test",
+    ct_battery: "Battery", ct_cell: "Lowest cell", ct_stops_at: (v, s) => `${v} V \u00b7 stops at ${s} V`,
+    ct_result: (p) => `Your battery is empty at ${p} %`, ct_result_ok: "Your battery is still as good as new", ct_real: "Real capacity", ct_was: (c, w) => `${c} kWh (was ${w})`,
+    ct_uses: "ESS Manager counts with this from now on. There's nothing you have to do.", ct_nothing: "The full capacity still fits in it. Nothing changes.",
+    ct_shunt: (p, c) => `Would you like the SOC itself to be right again? Set the battery capacity in the SmartShunt ${p} % lower, best while the battery is full. Then press the button: ESS Manager's own capacity becomes ${c} kWh.`,
+    ct_adjusted: "SmartShunt changed", ct_sure: (c) => `Did you change the SmartShunt? ESS Manager's capacity becomes ${c} kWh.`, ct_yes: "Yes, changed", ct_no: "Not yet",
+    ct_done: "The SmartShunt was changed", ct_done_text: (c) => `ESS Manager now counts with ${c} kWh. In the coming days it checks whether that's right.`, ct_undo: "Undo",
+    ct_mismatch: "Check the SmartShunt", ct_mismatch_text: "The SmartShunt doesn't seem to count with the new capacity yet. Check its battery capacity setting, or undo the change.",
+    ct_odd: (p) => `Unexpected outcome: empty at ${p} %`, ct_odd_text: "That's far from what was expected. ESS Manager doesn't use it yet and asks for a second test on the next day that suits.",
+    ct_not_started: "Capacity test not started", ct_stopped: "Capacity test stopped early", ct_again: "ESS Manager asks again on the next day that suits.", ct_ok: "Got it",
+    ct_why_sun: "There's too little sun to fill the battery again.", ct_why_reserve: "The battery is needed for the house then.", ct_why_free: "A charge from the grid or a price spike sale is planned.",
+    ct_why_charged: "The battery wasn't full shortly before.", ct_why_price: "The price isn't good enough.", ct_why_late: "The planned moment has passed.",
+    ct_why_no_control: "Automatic control was off.", ct_why_control_off: "Automatic control was switched off.", ct_why_sensor: "A sensor of the battery gave no value.",
+    ct_why_no_power: "The inverter gave (almost) no power any more. It may have a cut-off voltage of its own.", ct_why_too_long: "It took much longer than expected.",
+    ct_why_gap: "Home Assistant was away for too long.", ct_why_update_failed: "ESS Manager couldn't work out its plan.", ct_why_user: "You stopped it.",
     st_none: "These settings aren't available yet.",
     st_tab_battery: "Battery", st_tab_power: "Power", st_tab_prices: "Prices", st_tab_care: "Upkeep",
     st_g_trade: "Buying and selling", st_g_reserve: "Reserve", st_g_battery: "Battery", st_g_speed: "Speed", st_g_smallest: "Smallest block",
@@ -326,6 +359,39 @@ const I18N = {
     sp_pending: "versturen\u2026",
     h: "u", min: "min", ago: (h) => `-${h} u`, now: "nu", settings: "Instellingen",
     st_integration: "Integratie", st_back: "Terug", st_saved: "Opgeslagen", st_off: "uit", st_days: "dagen", st_change: (n) => `${n} aanpassen`,
+    // de jaarlijkse capaciteitstest (vanaf 2026.12.25)
+    st_g_test: "Capaciteitstest",
+    st_capacity_test: "Jaarlijkse capaciteitstest", st_capacity_test_d: "Meet waar de accu echt leeg is. Vraagt altijd eerst toestemming",
+    st_capacity_test_cutoff_voltage: "Accu schakelt uit bij", st_capacity_test_cutoff_voltage_d: "Laagste cel",
+    st_capacity_test_stop_voltage: "Test stopt bij", st_capacity_test_stop_voltage_d: "Blijf ruim boven het uitschakelen",
+    st_capacity_test_power_kw: "Ontlaadvermogen",
+    st_test_cell: "Hiervoor is een sensor voor de laagste celspanning nodig. Kies die in de integratie",
+    st_test_power: "Hiervoor is een sensor voor het accuvermogen nodig. Kies die in de integratie",
+    st_test_control: "Kan alleen als ESS Manager zelf het setpoint stuurt",
+    st_test_last: "Laatste test", st_test_show: "Uitslag tonen", st_test_empty: (p) => `leeg bij ${p} %`,
+    ct_title: "Capaciteitstest", ct_maybe: "Capaciteitstest misschien mogelijk", ct_possible: "Capaciteitstest mogelijk", ct_allowed: "Capaciteitstest gepland",
+    ct_running: "Capaciteitstest bezig", ct_refill: "Capaciteitstest klaar",
+    ct_refill_text: "De zon vult nu eerst de accu. Tot die tijd gebruikt je huis stroom uit het net.",
+    ct_never: "Er is nog geen test gedaan.", ct_ago: (n) => (n < 1 ? "De laatste test is minder dan een maand geleden." : n === 1 ? "De laatste test is een maand geleden." : `De laatste test is ${n} maanden geleden.`),
+    ct_day_before: "De dag ervoor hoor je of het doorgaat.",
+    ct_what: "ESS Manager verkoopt de accu rustig leeg en meet waar hij echt leeg is. Daarna vult de zon hem weer.",
+    ct_sun: (p) => `Zon vult de accu tot ${p} %`, ct_sun_maybe: "Genoeg zon verwacht", ct_reserve: "Benodigde reserve: 0 kWh",
+    ct_price: "Prijs is goed genoeg", ct_price_unknown: "Prijzen nog niet bekend", ct_full: "Accu is kort ervoor vol geweest", ct_full_not: "Accu moet eerst nog vol worden",
+    ct_gain: "Verwachte opbrengst", ct_allow: "Toestaan", ct_skip: "Overslaan", ct_cancel: "Toch niet doen", ct_stop: "Test stoppen",
+    ct_battery: "Accu", ct_cell: "Laagste cel", ct_stops_at: (v, s) => `${v} V \u00b7 stopt bij ${s} V`,
+    ct_result: (p) => `Je accu is leeg bij ${p} %`, ct_result_ok: "Je accu is nog zo goed als nieuw", ct_real: "Echte capaciteit", ct_was: (c, w) => `${c} kWh (was ${w})`,
+    ct_uses: "ESS Manager rekent hier nu mee. Je hoeft niets te doen.", ct_nothing: "De volle capaciteit past er nog in. Er verandert niets.",
+    ct_shunt: (p, c) => `Wil je de SOC zelf weer kloppend hebben? Verlaag de accucapaciteit in de SmartShunt met ${p} %, het liefst als de accu vol is. Druk daarna op de knop: ESS Manager zet zijn eigen capaciteit dan op ${c} kWh.`,
+    ct_adjusted: "SmartShunt is aangepast", ct_sure: (c) => `Heb je de SmartShunt aangepast? De capaciteit in ESS Manager wordt ${c} kWh.`, ct_yes: "Ja, aangepast", ct_no: "Nog niet",
+    ct_done: "De SmartShunt is aangepast", ct_done_text: (c) => `ESS Manager rekent nu met ${c} kWh. De komende dagen controleert hij of dat klopt.`, ct_undo: "Ongedaan maken",
+    ct_mismatch: "Controleer de SmartShunt", ct_mismatch_text: "De SmartShunt lijkt nog niet met de nieuwe capaciteit te rekenen. Controleer daar de accucapaciteit, of maak de wijziging ongedaan.",
+    ct_odd: (p) => `Vreemde uitslag: leeg bij ${p} %`, ct_odd_text: "Dat wijkt ver af van wat verwacht werd. ESS Manager gebruikt het nog niet en vraagt op de volgende geschikte dag om een tweede test.",
+    ct_not_started: "Capaciteitstest niet gestart", ct_stopped: "Capaciteitstest eerder gestopt", ct_again: "ESS Manager vraagt het opnieuw op de volgende geschikte dag.", ct_ok: "Begrepen",
+    ct_why_sun: "Er komt te weinig zon om de accu weer te vullen.", ct_why_reserve: "De accu is dan nodig voor het huis.", ct_why_free: "Er staat laden uit het net of een piekverkoop gepland.",
+    ct_why_charged: "De accu is kort ervoor niet vol geweest.", ct_why_price: "De prijs is niet goed genoeg.", ct_why_late: "Het geplande moment is voorbij.",
+    ct_why_no_control: "Automatic control stond uit.", ct_why_control_off: "Automatic control is uitgezet.", ct_why_sensor: "Een sensor van de accu gaf geen waarde.",
+    ct_why_no_power: "De omvormer leverde (bijna) geen vermogen meer. Mogelijk schakelt hij zelf uit op spanning.", ct_why_too_long: "Het duurde veel langer dan verwacht.",
+    ct_why_gap: "Home Assistant was te lang weg.", ct_why_update_failed: "ESS Manager kon zijn planning niet maken.", ct_why_user: "Je hebt hem zelf gestopt.",
     st_none: "Deze instellingen zijn nog niet beschikbaar.",
     st_tab_battery: "Accu", st_tab_power: "Vermogen", st_tab_prices: "Prijzen", st_tab_care: "Onderhoud",
     st_g_trade: "Inkopen en verkopen", st_g_reserve: "Reserve", st_g_battery: "Accu", st_g_speed: "Snelheid", st_g_smallest: "Kleinste blok",
@@ -598,7 +664,7 @@ const STATUS_NL = {
   "House from grid": "Huis uit het net", "Solar export": "Teruglevering",
   "Start negative price charge": "Start laden (negatieve prijs)", "Negative price charge": "Laden (negatieve prijs)",
   "Start spike discharge": "Start piekverkoop", "Spike discharge": "Piekverkoop",
-  "Full charge scheduled": "Vol laden gepland", "Awaiting solar (full charge)": "Wacht op zon (vol laden)",
+  "Full charge scheduled": "Vol laden gepland", "Capacity test": "Capaciteitstest", "Awaiting solar (full charge)": "Wacht op zon (vol laden)",
 };
 
 function statusText(hass, state) {
@@ -820,7 +886,10 @@ const ACTION_KIND = {
   charge: "buy", balancing: "buy", negative_price_charge: "negative", discharge: "sell", spike_discharge: "spike",
   // as of 2026.10.41
   grid_use: "grid", solar_export: "export",
+  // as of 2026.12.25
+  capacity_test: "test",
 };
+const TEST_COLOR = "#2dd4bf"; // the yearly capacity test
 
 // The house from the grid and the expected solar export (as of 2026.10.41):
 // [{side, kind, start, stop, kwh, expected}] - for the battery chart's line.
@@ -912,6 +981,7 @@ function planWindows(attrs) {
 function planLabel(hass, w) {
   if (w.concept) return tr(hass, w.kind === "grid" ? "concept_grid" : "concept_buy");
   if (w.kind === "grid") return tr(hass, "grid_use");
+  if (w.kind === "test") return tr(hass, "ct_title");
   if (w.kind === "export") return tr(hass, w.past ? "plan_exported" : w.expected ? "export_expected" : "plan_export");
   if (w.past) return tr(hass, w.side === "sell" ? "plan_sold" : "plan_charged");
   if (w.side === "sell") return tr(hass, w.source === "spike" ? "plan_spike" : "plan_sell");
@@ -1101,6 +1171,31 @@ const RESERVE_COLOR = "#ff8a65";
 // filled where the planned level comes this close to it (% of the battery)
 const RESERVE_NEAR_PCT = 5;
 
+const TEST_CSS = `
+  .ct { border: 1.5px solid ${TEST_COLOR}66; background: ${TEST_COLOR}14; border-radius: 14px; padding: 13px 15px; font-size: 13.5px; line-height: 1.45; display: flex; flex-direction: column; gap: 9px; }
+  .ct-h { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px; font-size: 14.5px; }
+  .ct-h b { font-weight: 600; }
+  .ct-h i { width: 10px; height: 10px; border-radius: 3px; background: ${TEST_COLOR}; flex-shrink: 0; box-sizing: border-box; }
+  .ct-h i.d { background: none; border: 1.5px dashed ${TEST_COLOR}; }
+  .ct-h span { margin-left: auto; font-size: 12.5px; color: var(--secondary-text-color, #a0a0a0); }
+  .ct-r { display: flex; justify-content: space-between; gap: 10px; }
+  .ct-r span { color: var(--secondary-text-color, #a0a0a0); }
+  .ct-r b { font-weight: 600; text-align: right; }
+  .ct-c { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+  .ct-c span { padding-left: 20px; position: relative; }
+  .ct-c span::before { content: "\u2713"; color: #6fcf97; font-weight: 700; position: absolute; left: 0; }
+  .ct-c span.w::before { content: "?"; color: #ffb74d; }
+  .ct-s { background: rgba(127,127,127,.12); border-radius: 10px; padding: 9px 12px; }
+  .ct-e { color: #ff8a65; }
+  .ct-b { display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-end; margin-top: 2px; }
+  .ct-b button { font: inherit; font-weight: 600; border-radius: 999px; padding: 8px 18px; border: 1px solid rgba(127,127,127,.5); background: none; color: inherit; cursor: pointer; touch-action: manipulation; }
+  .ct-b button.m { background: ${TEST_COLOR}; color: #06201c; border-color: ${TEST_COLOR}; }
+  .ct-b button:disabled { opacity: .5; cursor: default; }
+  .ct-bar { height: 8px; border-radius: 9px; background: rgba(127,127,127,.25); overflow: hidden; }
+  .ct-bar div { height: 100%; background: ${TEST_COLOR}; }
+  @container (max-width: 400px) { .ct-c { grid-template-columns: 1fr; } }
+`;
+
 class EssManagerBatteryCard extends EssChartCard {
   static get info() {
     return {
@@ -1189,7 +1284,12 @@ class EssManagerBatteryCard extends EssChartCard {
       : series(attrs.battery_forecast_adjusted).filter(([t]) => t <= conceptFrom)
         .concat(series(plan.battery_forecast).filter(([t]) => t > conceptFrom));
     const raw = series(attrs.battery_forecast);
-    const hist = ((this._hist && this._hist.soc) || []).filter(([t]) => t >= T0 && t < now);
+    // (as of 2026.12.25) the sensor's own SOC, counted from where the capacity
+    // test found the battery empty - like the level now and the forecast
+    const test = attrs.capacity_test || {};
+    const bottom = num(test.empty_percent) || num(test.settling_percent) || 0;
+    const real = (v) => (bottom ? Math.max(((v - bottom) / (100 - bottom)) * 100, 0) : v);
+    const hist = ((this._hist && this._hist.soc) || []).filter(([t]) => t >= T0 && t < now).map(([t, v]) => [t, real(v)]);
     const action = (this._hist && this._hist.action) || [];
 
     // Solar / usage per hour: [hourStart, kWh] - measured today (the
@@ -1245,7 +1345,12 @@ class EssManagerBatteryCard extends EssChartCard {
       });
     }
 
+    // the capacity test: when it is, or may be
+    const testAt = ["maybe", "possible", "allowed", "running"].includes(test.state) && test.start && test.end
+      ? { start: test.start * 1000, stop: test.end * 1000, maybe: test.state === "maybe" } : null;
+
     return {
+      testAt,
       reserve, reserveHours: num(res.hours), conceptFrom,
       now, cap, days, starts, T0, T1, baseHour, socNow, eNow, future, raw, hist, action, flows, outlook,
       low: cap > 0 ? pct(num(attrs.low_threshold_kwh) || 0) : null,
@@ -1278,7 +1383,7 @@ class EssManagerBatteryCard extends EssChartCard {
     this._opt = opt;
 
     const colors = { normal: opt.soc_color, buy: opt.buy_color, negative: "#2f8cff", sell: opt.sell_color, spike: "#ff4545",
-                     grid: opt.grid_color, export: opt.export_color };
+                     grid: opt.grid_color, export: opt.export_color, test: TEST_COLOR };
     this._colors = colors;
     const W = width;
     const top = 18;
@@ -1334,6 +1439,12 @@ class EssManagerBatteryCard extends EssChartCard {
     if (buyLimit && xEnd > x(m.now)) {
       svg += `<line class="buy-limit" x1="${r1(x(m.now))}" y1="${r1(ys(m.low))}" x2="${r1(xEnd)}" y2="${r1(ys(m.low))}" stroke="${opt.buy_color}" stroke-width="1.2"/>`;
     }
+    // the capacity test: a column of its own colour, dashed while it's only possible
+    if (m.testAt && m.testAt.stop > m.T0 && m.testAt.start < m.T1) {
+      const wx = x(Math.max(m.testAt.start, m.T0));
+      const maybe = m.testAt.maybe;
+      svg += `<rect class="test" x="${r1(wx)}" y="${top + 1}" width="${r1(Math.max(x(Math.min(m.testAt.stop, m.T1)) - wx, 2))}" height="${r1(H - 2)}" rx="3" fill="${TEST_COLOR}" fill-opacity="${maybe ? 0.06 : 0.2}" stroke="${TEST_COLOR}" stroke-opacity="0.8"${maybe ? ` stroke-dasharray="3 3"` : ""}/>`;
+    }
     // the draft plan's hours: a faint dashed column
     for (const w of m.windows) {
       if (!w.concept || w.start >= m.T1) continue;
@@ -1366,6 +1477,7 @@ class EssManagerBatteryCard extends EssChartCard {
       return ACTION_KIND[state] || "normal";
     };
     const futureKind = (t) => {
+      if (m.testAt && ["allowed", "running"].includes((attrs.capacity_test || {}).state) && t >= m.testAt.start && t < m.testAt.stop) return "test";
       const w = m.windows.find((win) => t >= win.start && t < win.stop);
       return w ? w.kind : "normal";
     };
@@ -1374,6 +1486,7 @@ class EssManagerBatteryCard extends EssChartCard {
     // points on the plan windows' edges (on the line itself) to colour it.
     const edges = [];
     for (const w of m.windows) edges.push(w.start, w.stop);
+    if (m.testAt) edges.push(m.testAt.start, m.testAt.stop);
     if (m.conceptFrom !== null) edges.push(m.conceptFrom);
     const future = [];
     m.future.forEach((p, i) => {
@@ -1527,6 +1640,7 @@ class EssManagerBatteryCard extends EssChartCard {
         .dval svg { width: 11px; height: 11px; }
         .vbar { width: 4px; }
       }
+      ${TEST_CSS}
     `;
     const changed = setCardContent(this, css, `
       <div class="top"><span class="title">${esc(opt.title || this._t("battery_title"))}</span>
@@ -1541,8 +1655,97 @@ class EssManagerBatteryCard extends EssChartCard {
         <div class="axisrow" style="width:${W}px;margin-top:4px">${labels}</div>
         ${tiles}
       </div>
+      ${this._testBlock(attrs, f)}
     `);
-    if (changed) this._wireTooltip((px) => this._showTip(px));
+    if (changed) {
+      this._wireTooltip((px) => this._showTip(px));
+      for (const el of this.shadowRoot.querySelectorAll("[data-ct]")) el.addEventListener("click", () => this._testPress(el.getAttribute("data-ct")));
+    }
+  }
+
+  // -- the yearly capacity test (as of 2026.12.25): one block at a time, only when there's something to tell --
+  _testBlock(attrs, f) {
+    const c = attrs.capacity_test;
+    if (!c) return "";
+    const admin = !!(this._hass.user && this._hass.user.is_admin);
+    const t = (key) => this._t("ct_" + key);
+    const n = (v, d = 0) => f.num(Number(v) || 0, d);
+    const pc = (v) => n(v, Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1);
+    const row = (label, value) => `<div class="ct-r"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+    const checks = (list) => `<div class="ct-c">${list.map(([ok, text]) => `<span class="${ok ? "" : "w"}">${esc(text)}</span>`).join("")}</div>`;
+    const button = (what, text, main) => `<button type="button" data-ct="${what}"${main ? ` class="m"` : ""}${this._ctBusy ? " disabled" : ""}>${esc(text)}</button>`;
+    const buttons = (...list) => (admin ? `<div class="ct-b">${list.join("")}</div>` : "");
+    const box = (title, at, body, dashed) => `<div class="ct"><div class="ct-h"><i${dashed ? ` class="d"` : ""}></i><b>${esc(title)}</b><span>${esc(at || "")}</span></div>${body}${
+      this._ctError ? `<div class="ct-e">${esc(this._ctError)}</div>` : ""}</div>`;
+    const text = (v) => `<div class="dim">${esc(v)}</div>`;
+    const span = c.start && c.end ? `${f.time(c.start * 1000)}\u2013${f.time(c.end * 1000)}` : "";
+    const today = localMidnight(this._hass, Date.now());
+    const day = !c.start ? "" : c.end * 1000 < nextMidnight(this._hass, today) ? this._t("today") : f.dayLabel(c.end * 1000);
+    const setTo = (e) => n((c.set_capacity_kwh * (100 - e)) / 100, 1);
+
+    if (c.state === "running") {
+      const pct = clamp((num(c.progress) || 0) * 100, 0, 100);
+      return box(t("running"), span, `<div class="ct-bar"><div style="width:${pct.toFixed(0)}%"></div></div>
+        ${num(c.soc) === null ? "" : row(t("battery"), `${n(c.soc)} %`)}${num(c.cell_v) === null ? "" : row(t("cell"), t("stops_at")(n(c.cell_v, 2), n(c.stop_v, 2)))}
+        ${buttons(button("stop", t("stop")))}`);
+    }
+    if (this._ctAsk === "adjusted" && c.show === "result" && num(c.empty_percent)) {
+      return box(t("adjusted"), "", `<div>${esc(t("sure")(setTo(c.empty_percent)))}</div>${buttons(button("no", t("no")), button("adjusted", t("yes"), true))}`);
+    }
+    if (c.show === "result" && num(c.odd_percent) !== null && c.odd_percent !== undefined) {
+      return box(t("odd")(pc(c.odd_percent)), "", text(t("odd_text")) + buttons(button("hide", t("ok"))));
+    }
+    if (c.show === "result" && num(c.empty_percent)) {
+      const e = num(c.empty_percent);
+      return box(t("result")(pc(e)), "", `${row(t("real"), t("was")(setTo(e), n(c.set_capacity_kwh, 1)))}${text(t("uses"))}
+        ${c.state === "refill" ? text(t("refill_text")) : ""}
+        ${admin ? `<div class="ct-s">${esc(t("shunt")(pc(e), setTo(e)))}</div>` : ""}${buttons(button("hide", t("ok")), button("ask", t("adjusted"), true))}`);
+    }
+    if (c.show === "result") return box(t("result_ok"), "", text(t("nothing")) + buttons(button("hide", t("ok"))));
+    if (c.show === "mismatch") {
+      return box(t("mismatch"), "", text(t("mismatch_text")) + buttons(...(c.undo_until ? [button("undo", t("undo"))] : []), button("hide", t("ok"), true)));
+    }
+    if (c.show === "adjusted") {
+      return box(t("done"), "", text(t("done_text")(n(c.set_capacity_kwh, 1))) + buttons(...(c.undo_until ? [button("undo", t("undo"))] : []), button("hide", t("ok"), true)));
+    }
+    if (c.message) {
+      const why = `ct_why_${c.message.reason}`;
+      return box(t(c.message.kind === "stopped" ? "stopped" : "not_started"), "",
+        text(`${why in I18N.en ? this._t(why) + " " : ""}${t("again")}`) + buttons(button("hide", t("ok"))));
+    }
+    if (c.state === "maybe") {
+      const months = c.last ? Math.floor((Date.now() / 1000 - c.last.at) / (30.44 * 86400)) : null;
+      return box(t("maybe"), day, text(`${months === null ? t("never") : t("ago")(months)} ${t("day_before")}`)
+        + checks([[true, t("sun_maybe")], c.price ? [true, t("price")] : [false, t("price_unknown")], ...(c.price ? [[!!c.charged, t(c.charged ? "full" : "full_not")]] : [])]), true);
+    }
+    if (c.state === "possible" || c.state === "allowed") {
+      const asked = c.state === "possible";
+      return box(t(c.state), `${day} ${span}`, `<div>${esc(t("what"))}</div>${checks([
+        [true, t("sun")(n(((num(attrs.high_threshold_kwh) || 0) / (num(attrs.capacity_kwh) || 1)) * 100))], [true, t("reserve")], [!!c.price, t("price")], [!!c.charged, t(c.charged ? "full" : "full_not")]])}
+        ${num(c.gain) === null ? "" : row(t("gain"), f.money(c.gain))}${
+        asked ? buttons(button("skip", t("skip")), button("allow", t("allow"), true)) : buttons(button("skip", t("cancel")))}`);
+    }
+    return "";
+  }
+
+  async _testPress(what) {
+    const draw = () => { this._renderKey = null; this._render(); };
+    this._ctError = null;
+    if (what === "ask" || what === "no") {
+      this._ctAsk = what === "ask" ? "adjusted" : null;
+      return draw();
+    }
+    if (this._ctBusy) return undefined;
+    this._ctBusy = true;
+    draw();
+    try {
+      await this._hass.callService(ESS_DOMAIN, "capacity_test", { entity_id: this._config.entity, action: what });
+      this._ctAsk = null;
+    } catch (err) {
+      this._ctError = (err && err.message) || String(err);
+    }
+    this._ctBusy = false;
+    return draw();
   }
 
   _interp(list, t) {
@@ -1613,6 +1816,9 @@ class EssManagerBatteryCard extends EssChartCard {
       const extra = w.kwh ? ` \u00b7 ~${f.num(w.kwh, 1)} kWh` : "";
       const name = w.kind === "grid" ? this._t("tip_grid_use") : w.kind === "export" ? this._t("tip_export") : planLabel(this._hass, w);
       html += row(`<span class="dot" style="background:${this._colors[w.kind]}"></span>`, name, `${f.time(w.start)}\u2013${f.time(w.stop)}${extra}`);
+    }
+    if (m.testAt && t + HOUR_MS > m.testAt.start && t < m.testAt.stop) {
+      html += row(`<span class="dot" style="background:${TEST_COLOR}"></span>`, this._t("ct_title"), `${f.time(m.testAt.start)}\u2013${f.time(m.testAt.stop)}`);
     }
     if (m.conceptFrom !== null && t >= m.conceptFrom) {
       for (const w of m.windows.filter((win) => win.concept && t + HOUR_MS > win.start && t < win.stop)) {
@@ -1776,7 +1982,7 @@ class EssManagerPriceCard extends EssChartCard {
     const cur = clamp(Math.floor((now - T0) / unitMs), 0, n - 1);
     const W = width;
     const colors = { buy: opt.buy_color, negative: opt.buy_color, sell: opt.sell_color, spike: opt.sell_color,
-                     grid: opt.grid_color, export: opt.export_color };
+                     grid: opt.grid_color, export: opt.export_color, test: TEST_COLOR };
     const upcoming = planWindows(attrs).filter((w) => w.stop > T0 && w.start < T1);
     const ran = pastWindows(this._hist && this._hist.action, now)
       .filter((w) => w.stop > T0 && !upcoming.some((u) => u.side === w.side && u.start < w.stop && w.start < u.stop));
@@ -2224,6 +2430,7 @@ function timelineColors(opt) {
     // colours as on the price and battery charts
     grid_use: opt.grid_color,
     solar_export: opt.export_color,
+    capacity_test: TEST_COLOR,
   };
 }
 
@@ -2247,6 +2454,7 @@ const SETTINGS_TABS = [
   ]],
   ["care", [
     ["full", ["full_charge_interval_days", "full_charge_target_voltage", "full_charge_max_hold_minutes"]],
+    ["test", ["capacity_test", "capacity_test_cutoff_voltage", "capacity_test_stop_voltage", "capacity_test_power_kw"]],
   ]],
 ];
 const SETTINGS_SEND_MS = 700; // after the last - or +, so a few taps are one change
@@ -3063,10 +3271,13 @@ class EssManagerStatusCard extends HTMLElement {
   _setRow(key, ids, buffer) {
     const name = this._t("st_" + key);
     const about = I18N.en[`st_${key}_d`] ? this._t(`st_${key}_d`) : "";
-    if (key === "automatic_safety_buffer") {
+    if (key === "automatic_safety_buffer" || key === "capacity_test") {
       const st = this._hass.states[ids[key]];
       if (!st) return "";
-      return `<div class="st-row"><div class="st-n">${esc(name)}${this._setNote(key, about)}</div><button type="button" class="st-sw" role="switch" aria-checked="${st.state === "on"}" aria-label="${esc(name)}" data-stsw="${key}"><span></span></button></div>`;
+      const on = st.state === "on";
+      // (as of 2026.12.25) the capacity test needs its sensors; on, it can always be switched off
+      const need = key === "capacity_test" && !on && this._setTest.missing;
+      return `<div class="st-row${need ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, need ? this._t(`st_test_${need}`) : about)}</div><button type="button" class="st-sw" role="switch" aria-checked="${on}" aria-label="${esc(name)}" data-stsw="${key}"${need ? " disabled" : ""}><span></span></button></div>`;
     }
     const info = this._setInfo(key, ids);
     if (!info) return "";
@@ -3097,10 +3308,15 @@ class EssManagerStatusCard extends HTMLElement {
     if (this._setEdit && root.querySelector(`[data-stin="${this._setEdit}"]`)) return;
     const ids = (this._setIds = (attrs.card_entities || {}).settings || {});
     const info = (attrs.forecast_check || {}).buffer || {};
+    const test = (this._setTest = attrs.capacity_test || {});
     const sw = this._hass.states[ids.automatic_safety_buffer];
     const buffer = { on: !!sw && sw.state === "on", active: !!info.auto_active, effective: info.effective };
     const tabs = SETTINGS_TABS.map(([tab, groups]) => [tab, groups.map(([group, keys]) => {
-      const rows = keys.map((key) => this._setRow(key, ids, buffer)).join("");
+      let rows = keys.map((key) => this._setRow(key, ids, buffer)).join("");
+      if (group === "test" && rows && test.last) {
+        const at = new Intl.DateTimeFormat(hassLang(this._hass), { day: "numeric", month: "short", year: "numeric", timeZone: hassTimeZone(this._hass) }).format(test.last.at * 1000);
+        rows += `<div class="st-row"><div class="st-n">${esc(this._t("st_test_last"))}${this._setNote("test_last", `${at} \u00b7 ${this._t("st_test_empty")(this._num(test.last.empty, 0))}`)}</div><button type="button" class="st-link" data-sttest>${esc(this._t("st_test_show"))}</button></div>`;
+      }
       return rows ? `<div class="st-g"><div class="st-gt">${esc(this._t("st_g_" + group))}</div><div class="st-box">${rows}</div></div>` : "";
     }).join("")]).filter(([, html]) => html);
     const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
@@ -3117,6 +3333,20 @@ class EssManagerStatusCard extends HTMLElement {
     if (!changed) return;
     root.querySelector(".st-back").addEventListener("click", () => this._showSettings(false));
     root.querySelector(".st-link").addEventListener("click", () => { this._setCommit(); this._setFlush(); this._openSettings(); });
+    // the outcome back on the battery card, with its SmartShunt button
+    const again = root.querySelector("[data-sttest]");
+    if (again) {
+      again.addEventListener("click", async () => {
+        this._setCommit();
+        let error = null;
+        try {
+          await this._hass.callService(ESS_DOMAIN, "capacity_test", { entity_id: this._config.entity, action: "show" });
+        } catch (err) {
+          error = (err && err.message) || String(err);
+        }
+        this._setDone("test_last", error);
+      });
+    }
     root.querySelectorAll("[data-sttab]").forEach((el) => el.addEventListener("click", () => {
       this._setCommit();
       this._setTab = el.getAttribute("data-sttab");

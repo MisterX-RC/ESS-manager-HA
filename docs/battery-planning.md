@@ -1,6 +1,6 @@
 # Battery planning
 
-How ESS Manager decides when to charge, sell, hold or take the house from the grid: the planning engines, the forecasts they work on, the household usage forecast, the forecast check and full-charge balancing.
+How ESS Manager decides when to charge, sell, hold or take the house from the grid: the planning engines, the forecasts they work on, the household usage forecast, the forecast check, full-charge balancing and the yearly capacity test.
 
 [← Back to the README](../README.md)
 
@@ -692,3 +692,69 @@ wait starts. The Buy block on the card says until when it balances at
 the latest, and the forecast holds the battery at 100 % over it. A session is worked out afresh when the capacity or max
 SOC it was sized against changes, and a stored session ends at its own end
 time.
+
+## Capacity test
+
+Off by default; the switch **Yearly capacity test** is on the status card's
+settings screen, tab Upkeep, and on the device page.
+
+A battery loses capacity over the years, but a battery monitor such as
+Victron's SmartShunt keeps counting with the capacity it was set to. After a
+few years the battery may be empty while it still says 8 %. The test measures
+that percentage, once per calendar year: from 1 January it's open again and
+waits for the first day that suits, usually in spring. Without such a day, or
+when you skip it, it stays open.
+
+**What it needs**: a sensor for the lowest cell voltage, a sensor for the
+battery's power, and ESS Manager sending the setpoint itself
+([direct control](control.md#direct-control)). Without them the switch can't be
+turned on.
+
+**Set the voltages first.** *Battery cuts off at* is where the battery's own
+protection switches it off, *Test stops at* is where the test ends. The test
+never goes to the cut-off itself. Many inverters also have a cut-off of their
+own on the total voltage: 16 cells at 2.8 V are about 45 V. If the inverter
+stops earlier, the test ends without an outcome.
+
+**A day suits when**
+
+- the sun fills the battery to the maximum SOC again that same day, also when
+  the forecast turns out on the low side;
+- the reserve needed is 0 kWh by the time the battery is empty: the sun has
+  taken over the house;
+- selling pays at least what the solar power that refills the battery is worth,
+  losses included;
+- the battery was full shortly before, so that its SOC is right;
+- no charge from the grid or price spike sale is planned at that time.
+
+**How it goes**
+
+1. Days ahead the battery card shows a dashed turquoise column when a day may
+   suit. Once the prices are known it asks permission, on the card and on the
+   phone (the phones are chosen in **Configure**, with the full charge).
+   Permission is for that day only.
+2. Right before the start everything is checked again. If it no longer suits,
+   nothing happens and you hear why.
+3. The battery is sold empty at a steady power until the lowest cell reaches
+   the stop voltage. Near the end the power goes down, so the voltage isn't
+   pulled down by the load. The other plans wait. **Stop the test**, switching
+   Automatic control off, a missing sensor or a long restart ends it, without
+   an outcome.
+4. Then the house takes its power from the grid until the sun has put a little
+   charge back into the battery.
+
+**The outcome.** From then on ESS Manager converts by itself: with "empty at
+8 %" a reading of 8 % counts as 0 %, 100 % stays 100 %, and a capacity of
+30 kWh counts as 27.6 kWh. There's nothing you have to do. An outcome that's far
+from what's expected isn't used until a second test confirms it.
+
+If you want the battery monitor itself to be right again, lower its capacity by
+the percentage on the card - best while the battery is full - and press
+**SmartShunt changed**. ESS Manager then sets its own Battery capacity to the
+measured value and stops converting. You can undo that for a week, and in the
+following days it checks whether the monitor really counts with the new
+capacity. ESS Manager never writes to the battery monitor.
+
+Switching the test off doesn't change an earlier outcome. The buttons are also
+there as the service `ess_manager.capacity_test` (`action`: allow / skip / stop
+/ adjusted / undo / hide / show). The buttons and the service are for admins.

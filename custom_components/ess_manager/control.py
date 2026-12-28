@@ -31,6 +31,11 @@ ACTION_GRID_USE = "grid_use"
 # buying for it (coordinator)
 ACTION_SOLAR_EXPORT = "solar_export"
 
+# the yearly capacity test (as of 2026.12.25): the grid setpoint keeps the
+# battery discharging at a set power - worked out from the battery's measured
+# power, like the house from the grid (coordinator)
+ACTION_CAPACITY_TEST = "capacity_test"
+
 ACTIONS = (
     ACTION_IDLE,
     ACTION_CHARGE,
@@ -39,6 +44,7 @@ ACTIONS = (
     ACTION_SPIKE_DISCHARGE,
     ACTION_GRID_USE,
     ACTION_SOLAR_EXPORT,
+    ACTION_CAPACITY_TEST,
 )
 
 UNIT_W = "W"

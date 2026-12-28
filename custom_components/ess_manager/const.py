@@ -53,6 +53,8 @@ DEFAULT_GRID_SETPOINT_SIGN = "charge_positive"
 #    they take priority over CONF_VOLTAGE_DIFF_ENTITY.
 CONF_VOLTAGE_DIFF_ENTITY = "voltage_diff_entity"
 CONF_LOW_CELL_VOLTAGE_ENTITY = "low_cell_voltage_entity"
+# (as of 2026.12.25) the phones for the capacity test's messages; none: the EV charger's
+CONF_CAPACITY_TEST_NOTIFY = "capacity_test_notify_services"
 CONF_HIGH_CELL_VOLTAGE_ENTITY = "high_cell_voltage_entity"
 
 # A third, independent confirmation leg for the full-charge balancing plan,
@@ -290,6 +292,8 @@ SERVICE_EV_CHARGE_PLAN = "ev_charge_plan"
 SERVICE_EV_MANUAL = "ev_manual"
 # (as of 2026.11.53) the status card's slider while Automatic control is off
 SERVICE_MANUAL_SETPOINT = "manual_setpoint"
+# the capacity test's buttons (as of 2026.12.25)
+SERVICE_CAPACITY_TEST = "capacity_test"
 SERVICE_HP_OVERRIDE = "heat_pump_override"
 SERVICE_HP_OVERRIDE_END = "heat_pump_override_end"
 
@@ -409,6 +413,12 @@ NUM_PLANNING_HORIZON_HOURS = "planning_horizon_hours"
 NUM_FULL_CHARGE_INTERVAL_DAYS = "full_charge_interval_days"
 NUM_FULL_CHARGE_MAX_HOLD_MINUTES = "full_charge_max_hold_minutes"
 NUM_FULL_CHARGE_TARGET_VOLTAGE = "full_charge_target_voltage"
+# the yearly capacity test (as of 2026.12.25) - capacity_test.py; the plan
+# name stands for its switch (coordinator.plan_enabled), not a Configure key
+CAPACITY_TEST_PLAN = "capacity_test"
+NUM_TEST_CUTOFF_V = "capacity_test_cutoff_voltage"
+NUM_TEST_STOP_V = "capacity_test_stop_voltage"
+NUM_TEST_POWER_KW = "capacity_test_power_kw"
 # heat pump steering (as of 2026.10.17)
 NUM_HP_DAY_TEMP = "hp_day_temperature"
 NUM_HP_NIGHT_TEMP = "hp_night_temperature"
@@ -476,7 +486,8 @@ NUMBER_DEFINITIONS = [
         "mdi:battery",
         0.5,
         400,
-        0.5,
+        # (as of 2026.12.25; 0.5 before) the capacity test's outcome fits
+        0.1,
         "kWh",
         lambda data: data.get(CONF_BATTERY_CAPACITY_KWH, DEFAULT_BATTERY_CAPACITY_KWH),
     ),
@@ -644,6 +655,10 @@ NUMBER_DEFINITIONS = [
         "V",
         lambda data: data.get(CONF_FULL_CHARGE_TARGET_VOLTAGE, DEFAULT_FULL_CHARGE_TARGET_VOLTAGE),
     ),
+    # the yearly capacity test (as of 2026.12.25)
+    (NUM_TEST_CUTOFF_V, "Capacity test cell cut-off voltage", "mdi:battery-off-outline", 1.5, 3.5, 0.05, "V", lambda data: 2.5),
+    (NUM_TEST_STOP_V, "Capacity test stop voltage", "mdi:battery-alert-variant-outline", 1.6, 4.0, 0.05, "V", lambda data: 2.8),
+    (NUM_TEST_POWER_KW, "Capacity test discharge power", "mdi:battery-arrow-down", 0.5, 25, 0.1, "kW", lambda data: 4.0),
     # heat pump steering (as of 2026.10.17) - on the heat pump card
     (NUM_HP_DAY_TEMP, "Heat pump day temperature", "mdi:white-balance-sunny", 10, 28, 0.5, "\u00b0C", lambda data: 20.5),
     (NUM_HP_NIGHT_TEMP, "Heat pump night temperature", "mdi:weather-night", 10, 28, 0.5, "\u00b0C", lambda data: 19.0),
@@ -684,6 +699,8 @@ PLAN_ENTITY_KEYS = {
     # steering's settings and switch (as of 2026.10.17)
     HP_STEERING_PLAN: (NUM_HP_DAY_TEMP, NUM_HP_NIGHT_TEMP, NUM_HP_BUFFER_DELTA, NUM_HP_DAY_FROM, NUM_HP_NIGHT_FROM, "heat_pump_steering"),
     FLOOR_PLAN: (NUM_FLOOR_MAX_RETURN, NUM_FLOOR_MIN_TEMP),
+    # only while its switch is on (as of 2026.12.25)
+    CAPACITY_TEST_PLAN: (NUM_TEST_CUTOFF_V, NUM_TEST_STOP_V, NUM_TEST_POWER_KW),
     CONF_ENABLE_FULL_CHARGE_PLAN: (
         NUM_FULL_CHARGE_INTERVAL_DAYS,
         NUM_FULL_CHARGE_MAX_HOLD_MINUTES,
@@ -699,6 +716,7 @@ PLAN_ENABLED_DEFAULTS = {
     CONF_HP_ENABLED: DEFAULT_HP_ENABLED,
     HP_STEERING_PLAN: False,
     FLOOR_PLAN: False,
+    CAPACITY_TEST_PLAN: False,
 }
 
 

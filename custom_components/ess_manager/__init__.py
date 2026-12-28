@@ -318,6 +318,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         action = event.data.get("action")
         if isinstance(action, str) and action.startswith("ESSEV:"):
             await coordinator.async_ev_action(action, event.data.get("reply_text"))
+        elif isinstance(action, str) and action.startswith("ESSCT:"):
+            await coordinator.async_capacity_test_reply(action)
 
     entry.async_on_unload(hass.bus.async_listen("mobile_app_notification_action", _async_ev_action))
 

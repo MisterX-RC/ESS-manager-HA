@@ -68,6 +68,8 @@ integration producing the same shape works):
   distinction accurate; nothing is ever written to it.
 - **Cell voltage differential** *(optional)*: only needed if you enable the
   full-charge balancing plan.
+- The lowest cell voltage sensor and a battery power sensor are also what the
+  [capacity test](battery-planning.md#capacity-test) needs.
 - **Battery pack voltage** *(required if you enable the full-charge balancing
   plan)*: a sensor reporting the battery pack's own overall voltage. This is
   a third, independent confirmation leg on top of SOC and the cell voltage
@@ -176,6 +178,7 @@ and are listed on the device page under "hidden entities"):
 | Negative price plan | Negative price status, Negative price threshold, Negative price charge speed |
 | Spike arbitrage plan | Spike status, Spike margin, Spike discharge speed, Spike minimum SOC |
 | Full-charge balancing | Next full charge in, Full charge interval, Full charge max hold, Full charge target voltage |
+| Yearly capacity test (its switch) | Capacity test cell cut-off voltage, stop voltage and discharge power |
 | Direct control ("Status sensor only") | Automatic control |
 | Electric car off, or without a charger of its own (Victron / zappi) | EV charger control |
 
@@ -211,6 +214,9 @@ shorter names):
 | Full charge interval | Days between full-charge/balance cycles |
 | Full charge max hold | Safety timeout (minutes) for the 100%-hold/balance phase |
 | Full charge target voltage | Battery pack voltage (V) that counts as "genuinely full" - checked minus 0.1V (see [Full-charge balancing](battery-planning.md#full-charge-balancing)) |
+| Capacity test cell cut-off voltage | The lowest cell voltage at which the battery's own protection switches it off (default 2.50 V) - look it up in your battery's manual. See [Capacity test](battery-planning.md#capacity-test) |
+| Capacity test stop voltage | The lowest cell voltage at which the test stops (default 2.80 V; follows the cut-off + 0.3 V, and can't be set too close to it) |
+| Capacity test discharge power | The battery power (kW, default 4) during the test |
 
 Max battery charge speed and max battery discharge speed are set during
 setup and re-editable later from **Configure** (see above) rather than

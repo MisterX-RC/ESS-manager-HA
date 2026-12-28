@@ -27,7 +27,7 @@ def solar_points_from_attributes(attributes, field: str = "watts") -> list[dict]
       average, not a partial sum).
     Anything else gives no points.
 
-    `field` (as of 2026.11.46): "p90" gives the high side of the forecast
+    `field` (as of 2026.11.46; "p10" its low side, 2026.12.25): "p90" gives the high side of the forecast
     instead - Helios' p90 per quarter (null until it has learned enough),
     Solcast's pv_estimate90 - in the same shape; points without it are left
     out.
@@ -37,7 +37,7 @@ def solar_points_from_attributes(attributes, field: str = "watts") -> list[dict]
     if hourly:
         if field == "watts":
             return list(hourly)
-        key = "pv_estimate90" if field == "p90" else field
+        key = {"p90": "pv_estimate90", "p10": "pv_estimate10"}.get(field, field)
         return [{"period_start": p.get("period_start"), "pv_estimate": p.get(key)}
                 for p in hourly if isinstance(p, dict) and p.get(key) is not None]
     quarters = attrs.get("forecast")
@@ -633,6 +633,22 @@ def solar_p90_forecast(entities_attributes: list, now: datetime, hours: int = FO
             out.append(None)
         else:
             out.append(round(sum(hi for _, hi in covered), 4))
+    return out
+
+
+def solar_p10_forecast(entities_attributes: list, now: datetime, hours: int = FORECAST_HOURS) -> Optional[list]:
+    """The low side of the solar forecast per hour (as of 2026.12.25, for the
+    capacity test) - Helios' p10, Solcast's pv_estimate10. None for an hour
+    one of the entities that cover it has no p10 for, None as a whole when
+    none has any."""
+    rows = [(build_solar_forecast(solar_points_from_attributes(a), now, hours),
+             build_solar_forecast(solar_points_from_attributes(a, "p10"), now, hours)) for a in entities_attributes]
+    if not any(v is not None for _, low in rows for v in low):
+        return None
+    out: list[Optional[float]] = []
+    for h in range(hours):
+        covered = [(mid[h], low[h]) for mid, low in rows if mid[h] is not None or low[h] is not None]
+        out.append(None if not covered or any(lo is None for _, lo in covered) else round(sum(lo for _, lo in covered), 4))
     return out
 
 

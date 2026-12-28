@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 import aiohttp
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -47,6 +48,8 @@ from . import sensor_watch as sw
 from . import price_incl as pi
 from . import price_reference
 from . import reserve
+from . import capacity_test as ct
+from . import capacity_test_texts as ctt
 from .price_reload import PriceReloader
 from . import price_cache as pc
 from . import concept
@@ -135,6 +138,11 @@ from .const import (
     DEFAULT_GRID_SETPOINT_SIGN,
     CONF_HIGH_CELL_VOLTAGE_ENTITY,
     CONF_LOW_CELL_VOLTAGE_ENTITY,
+    CONF_CAPACITY_TEST_NOTIFY,
+    CAPACITY_TEST_PLAN,
+    NUM_TEST_CUTOFF_V,
+    NUM_TEST_POWER_KW,
+    NUM_TEST_STOP_V,
     CONF_MAX_BATTERY_CHARGE_SPEED_KW,
     CONF_MAX_BATTERY_DISCHARGE_SPEED_KW,
     CONF_CHARGE_EFFICIENCY_PERCENT,
@@ -593,6 +601,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_min_season: dict[str, Any] = {}
         self.floor_mode = fc.MODE_WATCH
         self.floor_mode_entity_id: Optional[str] = None
+        # (as of 2026.12.25) the yearly capacity test - capacity_test.py; its
+        # switch sets ctest.on
+        self.ctest = ct.CapacityTest()
+        self._ctest_kw: Optional[float] = None      # the grid setpoint sent last while it runs
+        self._ctest_soc: Optional[tuple[float, float]] = None     # (time, SOC) of the last cycle
         self.auto_buffer_on = False
         self.auto_buffer_entity_id: Optional[str] = None
         self.hp_steering_entity: Any = None
@@ -615,6 +628,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return bool(conf.get(CONF_HP_ENABLED) and conf.get(CONF_HP_HOURLY_ENABLED) and conf.get(CONF_HP_BUFFER_ENABLED))
         if plan == FLOOR_PLAN:
             return self.floor_configured(conf)
+        if plan == CAPACITY_TEST_PLAN:
+            return self.ctest.on
         return bool(conf.get(plan, PLAN_ENABLED_DEFAULTS[plan]))
 
     def invalidate_usage_forecast(self) -> None:
@@ -787,6 +802,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hp.restore(data.get("hp"))
             self.acc.restore(data.get("accuracy"))
             self.floor.restore(data.get("floor"))
+            self.ctest.restore(data.get("capacity_test"))
             if data.get("ev_manual_source") in evm.SOURCES:
                 self.ev_manual_source = data["ev_manual_source"]
             if "solar_mode" not in data:
@@ -1059,7 +1075,16 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not settings.active or not self.controller.enabled:
             return
         extra_kw = 0.0
-        if fast.get("night"):
+        if fast["action"] == control.ACTION_CAPACITY_TEST:
+            # (as of 2026.12.25) the lowest cell is watched here too; at the
+            # end the next cycle decides what comes after it
+            if not self._ctest_sample(fast["conf"], dt_util.now()):
+                self._fast = None
+                await self.controller.async_apply(settings, control.ACTION_IDLE, 0.0, "Standby")
+                await self.async_refresh()
+                return
+            power_kw = self._ctest_setpoint_kw(fast["conf"], settings)
+        elif fast.get("night"):
             power_kw, extra_kw = self._night_battery_kw(fast["conf"], settings, fast["action"], fast["night"]["base_kw"],
                                                         fast["night"]["discharge_kw"])
         elif fast["action"] == control.ACTION_GRID_USE:
@@ -1072,7 +1097,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         frozen = self._frozen_sensors(fast["conf"], True)
         if frozen:
             self._fast = None
-            self._grid_use_kw = self._export_kw = None
+            self._grid_use_kw = self._export_kw = self._ctest_kw = None
             self._night_loop = None
             self.watch.leave_loop(fast["conf"].get(CONF_BATTERY_POWER_ENTITY))
             self.problems.report("sensor_frozen", True, dt_util.now(), {"entity": ", ".join(frozen)})
@@ -1114,6 +1139,238 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         extra = round(max(value - idle_kw, 0.0), 3)
         self._night_loop = {"action": action, "kw": 0.0, "extra": extra}
         return base_kw, extra
+
+    # -- the yearly capacity test (as of 2026.12.25) - capacity_test.py ---------------
+    def _ctest_missing(self, conf: dict[str, Any]) -> Optional[str]:
+        """What the test can't do without: the lowest cell voltage, the
+        battery's power and direct control."""
+        if not conf.get(CONF_LOW_CELL_VOLTAGE_ENTITY):
+            return "cell"
+        if not conf.get(CONF_BATTERY_POWER_ENTITY):
+            return "power"
+        return None if self.control_settings().active else "control"
+
+    def _ctest_volts(self) -> tuple[float, float]:
+        """(stop, cut-off) voltage of the lowest cell."""
+        cutoff = self.get_number(NUM_TEST_CUTOFF_V, ct.DEFAULT_CUTOFF_V)
+        return max(self.get_number(NUM_TEST_STOP_V, ct.DEFAULT_CUTOFF_V + ct.STOP_ABOVE_CUTOFF_V),
+                   cutoff + ct.MIN_ABOVE_CUTOFF_V), cutoff
+
+    def _ctest_power_kw(self, conf: dict[str, Any]) -> float:
+        return min(self.get_number(NUM_TEST_POWER_KW, ct.DEFAULT_POWER_KW),
+                   float(conf.get(CONF_MAX_BATTERY_DISCHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_DISCHARGE_SPEED_KW)))
+
+    def _ctest_target_kw(self, conf: dict[str, Any]) -> float:
+        """What the battery gives now, within the night limit."""
+        kw = self.ctest.target_kw(self._ctest_power_kw(conf))
+        if conf.get(CONF_NIGHT_LIMIT_ENABLED) and forecasting.is_night_hour(dt_util.now().hour):
+            kw = min(kw, max(float(conf.get(CONF_NIGHT_DISCHARGE_SPEED_KW, DEFAULT_NIGHT_DISCHARGE_SPEED_KW)), 0.1))
+        return kw
+
+    def _discharge_w(self, conf: dict[str, Any]) -> Optional[float]:
+        """The battery's measured power, + = giving."""
+        power_w = _state_in_unit(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY), ("kW",), 1000.0)
+        if power_w is None:
+            return None
+        return power_w if conf.get(CONF_BATTERY_POWER_SIGN) == BATTERY_POWER_DISCHARGE_POSITIVE else -power_w
+
+    def _ctest_setpoint_kw(self, conf: dict[str, Any], control_settings: ControlSettings) -> float:
+        """The grid setpoint at which the battery gives the test's power."""
+        target_kw = self._ctest_target_kw(conf)
+        discharge_w = self._discharge_w(conf)
+        if discharge_w is None:
+            return self._ctest_kw if self._ctest_kw is not None else -target_kw
+        before = self._ctest_kw if self._ctest_kw is not None else -target_kw
+        self._ctest_kw = self._loop_next(control_settings, before, discharge_w - target_kw * 1000.0,
+                                         -GRID_USE_MAX_KW, GRID_USE_MAX_KW)
+        self._watch_loop_step(conf, before, self._ctest_kw, -discharge_w)
+        return self._ctest_kw
+
+    def _ctest_sample(self, conf: dict[str, Any], now: datetime) -> bool:
+        """One reading of the test; True while it goes on."""
+        cell = conf.get(CONF_LOW_CELL_VOLTAGE_ENTITY)
+        stop_v, cutoff_v = self._ctest_volts()
+        return self.ctest.sample(
+            now, _state_in_unit(self.hass, cell, ("mV",), 0.001), _report_times(self.hass, cell)[0],
+            _get_float_state(self.hass, conf.get(CONF_BATTERY_SOC_ENTITY), default=None),
+            self._discharge_w(conf), self._ctest_target_kw(conf) / max(self.ctest.target_kw(1.0), 0.01), stop_v, cutoff_v)
+
+    def _capacity_test_step(
+        self, conf: dict[str, Any], now: datetime, inp: dict[str, Any], sun: list, solar_attrs: list, raw_soc: float,
+        set_capacity: float, low_kwh: float, reserve_now: float, settings: ControlSettings,
+        card_plans: Optional[dict[str, Any]], frozen: bool,
+    ) -> tuple[Optional[str], list[float], dict[str, Any]]:
+        """One cycle of the test: ("running" / "refill" / None, the forecast
+        with the test in it, the card's attribute)."""
+        test = self.ctest
+        missing = self._ctest_missing(conf)
+        steering = settings.active and self.controller.enabled
+        discharge_w = self._discharge_w(conf)
+        # after the SmartShunt was changed: does it count with the new capacity?
+        last, self._ctest_soc = self._ctest_soc, (now.timestamp(), raw_soc)
+        if test.check and last and discharge_w and discharge_w > 100 and 0 < now.timestamp() - last[0] < 180:
+            test.check_step(discharge_w * (now.timestamp() - last[0]) / 3.6e6, max(last[1] - raw_soc, 0.0))
+        levels = inp["levels"]
+        started = False
+        if test.running:
+            test.run["refill_ok"] = reserve_now <= ct.NEED_TOLERANCE_KWH
+            if missing or not steering:
+                test._abort(now, "control_off")
+            elif frozen:
+                test._abort(now, "sensor")
+            else:
+                self._ctest_sample(conf, now)
+            if not test.running:
+                self.request_replan()
+        elif not test.busy:
+            if test.on and not missing:
+                plan = {**inp, "low": ct.careful_net(inp["net"], sun, forecasting.solar_p10_forecast(solar_attrs, now, FORECAST_HOURS)),
+                        "full_at": test.full_at, "busy": [
+                            (dt_util.parse_datetime(i["start"]).timestamp(), dt_util.parse_datetime(i["stop"]).timestamp())
+                            for i in (card_plans or {}).get("all") or []
+                            if i["kind"] in ("charge", "full_charge", "balancing", "spike_charge", "spike_sell")]}
+                cell_v = _state_in_unit(self.hass, conf.get(CONF_LOW_CELL_VOLTAGE_ENTITY), ("mV",), 0.001)
+                blocked = ("no_control" if not steering
+                           else "sensor" if frozen or cell_v is None or discharge_w is None else None)
+                started = test.look(plan, now, blocked)
+            else:
+                plan = None
+                test.look(None, now)
+            if started:
+                _LOGGER.info("ESS Manager (%s): the capacity test starts at %s %%", self.entry.title, raw_soc)
+                self._ctest_kw = None
+                self._ctest_sample(conf, now)
+                self.request_replan()
+            elif plan and test.found and test.found["state"] == "allowed":
+                levels = ct.overlay(levels, inp, test.found["start"], test.found["end"])
+        if test.running:
+            hours = inp["level_now"] / max(self._ctest_target_kw(conf), 0.1)
+            test.run["end"] = int(now.timestamp() + hours * 3600)
+            levels = ct.overlay(levels, inp, now.timestamp(), test.run["end"])
+        was_refilling = test.phase == "refill" and steering
+        refilling = test.refill(now, inp["level_now"], max(low_kwh, 0.1 * inp["capacity"]))
+        if was_refilling and not refilling:
+            self.request_replan()
+        state = "running" if test.running else "refill" if refilling and steering and not missing else None
+        return state, levels, test.attribute(now, set_capacity, round(raw_soc, 1), missing, self._ctest_volts()[0])
+
+    def set_capacity_test(self, on: bool) -> None:
+        """The switch; off during a test stops it, without an outcome."""
+        self.ctest.on = on
+        if not on:
+            if self.ctest.running:
+                self.ctest.stop(dt_util.now(), "switched_off")
+            self.ctest.phase, self.ctest.run = None, {}
+            self.ctest.message = self.ctest.asked = self.ctest.skip_until = None
+            self.request_replan()
+
+    def _ctt(self, key: str, **values: Any) -> str:
+        return ctt.t(self.hass.config.language, key, **values)
+
+    def check_capacity_test(self) -> None:
+        """Switching it on needs its sensors."""
+        missing = self._ctest_missing({**self.entry.data, **self.entry.options})
+        if missing:
+            raise ServiceValidationError(self._ctt(f"missing_{missing}"))
+
+    def check_number(self, key: str, value: float) -> None:
+        if key == NUM_TEST_STOP_V:
+            cutoff = self.get_number(NUM_TEST_CUTOFF_V, ct.DEFAULT_CUTOFF_V)
+            if not ct.stop_allowed(value, cutoff):
+                raise ServiceValidationError(self._ctt(
+                    "too_close", cutoff=ctt.num(cutoff, self.hass.config.language, 2),
+                    least=ctt.num(cutoff + ct.MIN_ABOVE_CUTOFF_V, self.hass.config.language, 2)))
+
+    def number_changed(self, key: str, value: float) -> None:
+        """Another cut-off voltage: the stop voltage proposed for it."""
+        entity = self._numbers.get(NUM_TEST_STOP_V)
+        if key == NUM_TEST_CUTOFF_V and entity is not None:
+            entity.set_by_coordinator(round(value + ct.STOP_ABOVE_CUTOFF_V, 2))
+
+    async def async_capacity_test_action(self, what: str, day: Optional[str] = None) -> None:
+        """A button of the test, on the card or on the phone."""
+        test, now = self.ctest, dt_util.now()
+        entity = self._numbers.get(NUM_BATTERY_CAPACITY_KWH)
+        set_kwh = self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0)
+        done = True
+        if what == ct.ALLOW:
+            done = test.allow(day)
+        elif what == ct.SKIP:
+            done = test.skip(now, day)
+        elif what == ct.STOP:
+            done = test.stop(now)
+        elif what == ct.HIDE:
+            test.hide()
+        elif what == ct.SHOW:
+            done = test.show_again()
+        elif what in (ct.ADJUSTED, ct.UNDO) and entity is not None:
+            raw = _get_float_state(self.hass, self.entry.options.get(CONF_BATTERY_SOC_ENTITY)
+                                   or self.entry.data.get(CONF_BATTERY_SOC_ENTITY), default=None)
+            value = test.adjusted(set_kwh, raw, now) if what == ct.ADJUSTED else test.undone(now)
+            done = value is not None
+            if done:
+                entity.set_by_coordinator(value)
+        if not done:
+            raise ServiceValidationError(self._ctt("nothing"))
+        _LOGGER.info("ESS Manager (%s): capacity test - %s", self.entry.title, what)
+        self.request_replan()
+        await self.async_persist_state()
+        await self.async_refresh()
+
+    async def async_capacity_test_reply(self, action: str) -> None:
+        """A tap on a button of its message on the phone."""
+        parsed = ctt.parse_action(action)
+        if parsed is None or parsed[0] != self.entry.entry_id:
+            return
+        try:
+            await self.async_capacity_test_action(parsed[2], parsed[1])
+        except ServiceValidationError:
+            _LOGGER.info("ESS Manager (%s): the capacity test's question was no longer open", self.entry.title)
+
+    async def _async_ctest_send(self) -> None:
+        """The test's messages: on the phones chosen for it, else the EV
+        charger's, else as a notification in Home Assistant."""
+        outbox, self.ctest.outbox = self.ctest.outbox, []
+        if not outbox:
+            return
+        conf = {**self.entry.data, **self.entry.options}
+        lang = self.hass.config.language
+        phones = [s for s in (conf.get(CONF_CAPACITY_TEST_NOTIFY) or conf.get(CONF_EV_NOTIFY) or [])
+                  if self.hass.services.has_service("notify", s)]
+        set_kwh = self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0)
+        for item in outbox:
+            kind, actions = item["kind"], None
+            if kind == ct.ASK:
+                def clock(ts: int) -> str:
+                    return dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime("%H:%M")
+                today = item["day"] == dt_util.now().date().isoformat()
+                text = self._ctt("ask_today" if today else "ask", start=clock(item["start"]), end=clock(item["end"]),
+                                 gain=f"€ {ctt.num(item['gain'] or 0.0, lang, 2)}")
+                actions = [{"action": ctt.action_id(self.entry.entry_id, item["day"], w), "title": self._ctt(w)}
+                           for w in (ct.ALLOW, ct.SKIP)]
+            elif kind == "result":
+                text = self._ctt("result" if self.ctest.empty else "result_ok", **(
+                    {"empty": ctt.num(item["empty"], lang), "capacity": ctt.num(self.ctest.capacity(set_kwh), lang)}
+                    if self.ctest.empty else {}), was=ctt.num(set_kwh, lang))
+            elif kind == "odd":
+                text = self._ctt("odd", empty=ctt.num(item["empty"], lang))
+            elif kind == "mismatch":
+                text = self._ctt("mismatch")
+            else:
+                text = self._ctt(kind, reason=self._ctt(item["reason"]))
+            try:
+                if phones:
+                    data: dict[str, Any] = {"tag": ctt.TAG, "group": ctt.TAG}
+                    if actions:
+                        data["actions"] = actions
+                    for service in phones:
+                        await self.hass.services.async_call(
+                            "notify", service, {"title": self._ctt("title"), "message": text, "data": data}, blocking=False)
+                else:
+                    persistent_notification.async_create(
+                        self.hass, text, f"ESS Manager: {self._ctt('title')}", f"{ctt.TAG}_{self.entry.entry_id}")
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("ESS Manager (%s): the capacity test's message failed: %s", self.entry.title, err)
 
     def _solar_export_setpoint_kw(self, conf: dict[str, Any], control_settings: ControlSettings, battery_w: float) -> float:
         """Solar export (as of 2026.10.41): last minute's grid setpoint minus
@@ -1565,6 +1822,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "hp": self.hp.as_store(),
                 "accuracy": self.acc.as_store(),
                 "floor": self.floor.as_store(),
+                "capacity_test": self.ctest.as_store(),
                 "ev_manual_source": self.ev_manual_source,
             }
         )
@@ -3333,7 +3591,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             first = int(range_start.timestamp()) + 3600
             last = int(today_start.timestamp())
             ev_ids = [ev_entity] if ev_entity else []
-            capacity = self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0)
+            capacity = self.ctest.capacity(self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0))
 
             def _work() -> bool:
                 # ~15 weeks of hours and a backtest: in a worker thread
@@ -3935,6 +4193,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # running while the integration can't see what's happening.
             # Does nothing unless direct control is on.
             await self.controller.async_idle(self.control_settings(), f"update failed: {err}")
+            if self.ctest.running:      # nobody watches the cells meanwhile
+                self.ctest._abort(dt_util.now(), "update_failed")
+                self._fast = None
+                await self._async_ctest_send()
             self._record_decision({"action": "idle (fail-safe)", "status": f"update failed: {err}"})
             self._report_control_problem(dt_util.now())
             self._report_cycle_problem(err)
@@ -3982,6 +4244,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             soc_now_percent = float(battery_soc_state.state)
         except (TypeError, ValueError) as err:
             raise UpdateFailed(f"Battery SOC entity {battery_soc_entity} has a non-numeric state") from err
+        # (as of 2026.12.25) counted from where the capacity test found the
+        # battery empty - here once, everything after it works with that
+        soc_raw_percent = soc_now_percent
+        self.ctest.note_soc(soc_raw_percent, now)
+        soc_now_percent = self.ctest.soc(soc_raw_percent)
 
         price_entity = conf.get(CONF_PRICE_ENTITY)
         # (2026.11.64) the lists _report_input_problem resolved: the sensor's,
@@ -4124,7 +4391,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         battery_voltage = _get_float_state(self.hass, conf.get(CONF_BATTERY_VOLTAGE_ENTITY), default=None)
 
         # -- tunables (numbers) ------------------------------------------------
-        capacity_kwh = self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0)
+        set_capacity_kwh = self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0)
+        capacity_kwh = self.ctest.capacity(set_capacity_kwh)
         # Two minimum SOCs (as of v0.4.2): the solar-deficit one (the
         # original "Minimum SOC") and the solar-surplus one - which applies
         # is decided below, from the raw battery forecast.
@@ -4488,6 +4756,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # coordinator's own plan state; nothing else touches that meanwhile
         # (the cycle is awaited), and a setting changed meanwhile is counted
         # by _replan_requested, settled below on the event loop.
+        ctest_busy = self.ctest.busy
+
         def _plans() -> dict[str, Any]:
             if conf.get(CONF_ENABLE_FULL_CHARGE_PLAN, False):
                 # Passes high_threshold_kwh (the max-SOC-based overshoot
@@ -4784,6 +5054,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 min_sale_units=min_charge_units,
                 max_discharge_kw=max_battery_discharge_speed_kw,
             ), discharge_speed_kw, night_sell_kw, now=now)
+            if ctest_busy:
+                # (as of 2026.12.25) the capacity test, and the sun filling the
+                # battery after it: no other plan buys or sells meanwhile
+                self._full_charge_plan = {"active": False, "phase": None}
+                self._spike_plan = {"active": False}
+                self._low_charge_plan = {"active": False, "breach_unit": 999999}
+                self._high_discharge_plan = {"active": False, "breach_unit": 999999}
 
             battery_forecast_adjusted_uncapped = plans.compose_forecast_adjusted(
                 forecast_with_spike,
@@ -4998,11 +5275,35 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (idle) and a notice, until it updates again.
         night_loop_now = night_battery and forecasting.is_night_hour(now.hour)
         frozen = self._frozen_sensors(
-            conf, control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) or night_loop_now)
+            conf, control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) or night_loop_now or ctest_busy)
         self.problems.report("sensor_frozen", bool(frozen), now, {"entity": ", ".join(frozen)})
         if frozen:
             system_status, control_action = "Standby", control.ACTION_IDLE
-        if control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) and not night_loop_now:
+        # -- the yearly capacity test (as of 2026.12.25) --
+        ctest_attr: Optional[dict[str, Any]] = None
+        battery_forecast_shown = battery_forecast_adjusted
+        try:
+            ctest_do, battery_forecast_shown, ctest_attr = self._capacity_test_step(conf, now, {
+                "now": now, "cur_unit": current_price_unit, "net": net_energy, "levels": battery_forecast_adjusted,
+                "level_now": battery_now_kwh, "capacity": capacity_kwh, "high": high_threshold_kwh, "sell": plan_sell,
+                "power": self._ctest_power_kw(conf),
+                "night_power": float(night_discharge_kw or 0.0) if night_on else None,
+                "max_charge": max_battery_charge_speed_kw, "house_ce": house_ce, "house_de": house_de,
+                "ce": charge_efficiency, "de": discharge_efficiency, "reserve_hours": reserve_hours,
+            }, solar_forecast, solar_attrs, soc_raw_percent, set_capacity_kwh, low_threshold_kwh, reserve_now_kwh,
+                control_settings, card_plans, bool(frozen))
+        except Exception:  # noqa: BLE001 - the planning goes on without the test
+            _LOGGER.exception("ESS Manager (%s): the capacity test's step failed", self.entry.title)
+            ctest_do = None
+            if self.ctest.running:
+                self.ctest._abort(now, "update_failed")
+        if ctest_do == "running":
+            system_status, control_action = "Capacity test", control.ACTION_CAPACITY_TEST
+        elif ctest_do == "refill" and not frozen and control_action != control.ACTION_NEGATIVE_PRICE_CHARGE:
+            # the first sun goes into the battery, the house takes the grid
+            system_status, control_action = "House from grid", control.ACTION_GRID_USE
+        if (control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT, control.ACTION_CAPACITY_TEST)
+                and not night_loop_now):
             self.watch.leave_loop(conf.get(CONF_BATTERY_POWER_ENTITY))
         if replan:
             # only what this cycle saw - a change made meanwhile still counts
@@ -5026,7 +5327,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "soc": f"{dip[1] / capacity_kwh * 100:.0f}" if capacity_kwh else "?",
                 "minimum": f"{dip_floors[dip[0]] / capacity_kwh * 100:.0f}" if capacity_kwh else "?",
             }
-        self.problems.report("battery_below_minimum", dip is not None, now, dip_placeholders)
+        self.problems.report("battery_below_minimum", dip is not None and not (ctest_busy or self.ctest.busy), now,
+                             dip_placeholders)
 
         await self._async_persist()
 
@@ -5072,11 +5374,19 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ev_offset_kw = evm.grid_offset_kw(
                 self.ev_manual_source,
                 _state_in_unit(self.hass, ev_entities.get("power") or ev_victron.get("power_entity"), ("kW",), 1000.0))
+        # the capacity test (as of 2026.12.25): the setpoint keeps the battery
+        # discharging at the test's power, whatever the house or the car takes
+        if control_action == control.ACTION_CAPACITY_TEST:
+            ev_offset_kw = 0.0
+            control_power_kw = self._ctest_setpoint_kw(conf, control_settings)
+        else:
+            self._ctest_kw = None
         # the night limit on the battery (as of 2026.11.22): the setpoint follows
         # the battery's power so it charges / gives at most the night speeds
         night_extra_kw = 0.0
         night_base_kw = control_power_kw
-        if night_loop_now and control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT):
+        if night_loop_now and control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT,
+                                                     control.ACTION_CAPACITY_TEST):
             if self._ev_charge_offset_kw(conf, control_action):
                 ev_offset_kw = 0.0          # the loop on the battery already covers the car
             control_power_kw, night_extra_kw = self._night_battery_kw(
@@ -5094,7 +5404,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
              "export_target_w": export_target_w,
              # (as of 2026.11.22) the night limit on the battery: followed between the cycles too
              "night": None if self._night_loop is None else {"base_kw": night_base_kw, "discharge_kw": night_discharge_kw or 0.0}}
-            if control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) or self._night_loop is not None else None
+            if control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT, control.ACTION_CAPACITY_TEST)
+            or self._night_loop is not None else None
         )
         self._ev_charge_until = self._charge_until(conf, control_action, card_plans, control_settings)
         if ev_victron is not None and ev_victron.get("charger") == evc.CHARGER_ZAPPI:
@@ -5104,6 +5415,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if ev_victron is not None and isinstance(ev_attribute, dict):
             ev_attribute["manual"] = self._ev_manual_attr(conf, ev_victron, ev_entities, control_settings)
         await self._async_ev_send()
+        await self._async_ctest_send()
         control_attr = self.controller.as_attribute(control_settings, control_action, control_power_kw)
         control_attr["manual"] = self._manual_setpoint_attr(conf, control_settings)
         self._report_control_problem(now)
@@ -5228,8 +5540,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "battery_forecast": battery_forecast,
             "battery_forecast_with_negative_price": forecast_with_negative_price,
             "battery_forecast_with_spike": forecast_with_spike,
-            "battery_forecast_adjusted": battery_forecast_adjusted,
+            "battery_forecast_adjusted": battery_forecast_shown,
             "battery_forecast_adjusted_uncapped": battery_forecast_adjusted_uncapped,
+            "capacity_test": ctest_attr,
             "solar_surplus": solar_surplus,
             "grid_use": grid_use,
             "grid_use_enabled": bool(conf.get(CONF_ENABLE_GRID_USE_PLAN)),

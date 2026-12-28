@@ -115,13 +115,23 @@ class EssManagerNumber(RestoreNumber, NumberEntity):
             if self.hass is not None:
                 self.async_write_ha_state()
 
+    @callback
+    def set_by_coordinator(self, value: float) -> None:
+        """A value ESS Manager gives it itself (as of 2026.12.25, the capacity test)."""
+        self._attr_native_value = value
+        if self.hass is not None:
+            self.async_write_ha_state()
+
     async def async_set_native_value(self, value: float) -> None:
+        # (as of 2026.12.25) the test may not come too close to the battery's own cut-off
+        self._coordinator.check_number(self._key, value)
         changed = value != self._attr_native_value
         self._attr_native_value = value
         self.async_write_ha_state()
         if changed:
             # A setting changed: check running windows again too (v0.5.12).
             self._coordinator.request_replan()
+            self._coordinator.number_changed(self._key, value)
         # A tunable changed - refresh immediately rather than waiting up to
         # up to a minute for the next scheduled cycle, so the dashboard feels responsive.
         await self._coordinator.async_request_refresh()

@@ -40,7 +40,11 @@
           "battery_voltage_entity": "Spanningssensor accupakket (V, verplicht) - een derde controle naast SOC en celspanningsverschil, vergeleken met de doelspanning hieronder",
           "full_charge_tracking_source": "Dagen sinds vol laden - intern bijhouden (standaard), of uit een externe sensor lezen die dat al bijhoudt",
           "days_since_full_charge_entity": "Sensor dagen sinds vol laden (nodig bij de externe-sensoroptie hierboven - gaat naar 0 na een volledige lading)",
-          "full_charge_target_voltage": "Doelspanning vol laden (V) - de spanning van je accupakket als het echt vol is; het balanceerplan telt het als bevestigd zodra de pakketspanning deze waarde min 0,1 V bereikt"
+          "full_charge_target_voltage": "Doelspanning vol laden (V) - de spanning van je accupakket als het echt vol is; het balanceerplan telt het als bevestigd zodra de pakketspanning deze waarde min 0,1 V bereikt",
+          "capacity_test_notify_services": "Telefoons voor de capaciteitstest (notify-diensten van de Companion-app) - leeg: die van de laadpaal, of een melding in Home Assistant"
+        },
+        "data_description": {
+          "capacity_test_notify_services": "De jaarlijkse capaciteitstest zet je aan bij de instellingen op de statuskaart. Hij heeft de laagste celspanning hierboven nodig."
         }
       },
       "system": {
@@ -304,7 +308,11 @@
           "high_cell_voltage_entity": "Sensor hoogste celspanning (V, optioneel - het verschil wordt berekend als (hoogste - laagste) x 1000 in millivolt)",
           "battery_voltage_entity": "Spanningssensor accupakket (V, verplicht) - een derde controle naast SOC en celspanningsverschil, vergeleken met de doelspanning hieronder",
           "full_charge_tracking_source": "Dagen sinds vol laden - intern bijhouden (standaard), of uit een externe sensor lezen die dat al bijhoudt",
-          "days_since_full_charge_entity": "Sensor dagen sinds vol laden (nodig bij de externe-sensoroptie hierboven - gaat naar 0 na een volledige lading)"
+          "days_since_full_charge_entity": "Sensor dagen sinds vol laden (nodig bij de externe-sensoroptie hierboven - gaat naar 0 na een volledige lading)",
+          "capacity_test_notify_services": "Telefoons voor de capaciteitstest (notify-diensten van de Companion-app) - leeg: die van de laadpaal, of een melding in Home Assistant"
+        },
+        "data_description": {
+          "capacity_test_notify_services": "De jaarlijkse capaciteitstest zet je aan bij de instellingen op de statuskaart. Hij heeft de laagste celspanning hierboven nodig."
         }
       },
       "system": {
@@ -738,6 +746,20 @@
         "entity_id": {
           "name": "Statussensor",
           "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        }
+      }
+    },
+    "capacity_test": {
+      "name": "Capaciteitstest",
+      "description": "De knoppen van de jaarlijkse capaciteitstest op de batterijkaart: de voorgestelde dag toestaan of overslaan, een lopende test stoppen, of doorgeven dat de SmartShunt is aangepast (en dat ongedaan maken). Voor beheerders.",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        },
+        "action": {
+          "name": "Knop",
+          "description": "allow (toestaan), skip (overslaan), stop, adjusted (de SmartShunt heeft de nieuwe capaciteit: ESS Manager neemt die over), undo (dat ongedaan maken) of hide / show (de uitslag op de kaart verbergen of weer tonen)."
         }
       }
     }

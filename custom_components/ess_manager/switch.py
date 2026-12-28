@@ -38,6 +38,7 @@ async def async_setup_entry(
         EssManagerHeatPumpSteeringSwitch(coordinator, entry, device_info),
         EssManagerAutoBufferSwitch(coordinator, entry, device_info),
         EssManagerEvChargerControlSwitch(coordinator, entry, device_info),
+        EssManagerCapacityTestSwitch(coordinator, entry, device_info),
     ])
 
 
@@ -186,6 +187,44 @@ class EssManagerAutoBufferSwitch(SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
         # another buffer: running windows are checked again
         self._coordinator.request_replan()
+        await self._coordinator.async_request_refresh()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+
+class EssManagerCapacityTestSwitch(SwitchEntity, RestoreEntity):
+    """Yearly capacity test (as of 2026.12.25) - capacity_test.py: on, ESS
+    Manager looks for a day that suits and asks before it does the test. Off
+    (default): nothing is looked for, no messages; an earlier outcome stays
+    in use. Switched off during a test: it stops at once, without an outcome."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Yearly capacity test"
+    _attr_icon = "mdi:battery-sync-outline"
+
+    def __init__(self, coordinator: EssManagerCoordinator, entry: ConfigEntry, device_info: DeviceInfo) -> None:
+        self._coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_capacity_test"
+        self._attr_device_info = device_info
+        self._attr_is_on = False
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state in ("on", "off"):
+            self._attr_is_on = last_state.state == "on"
+        self._coordinator.ctest.on = bool(self._attr_is_on)
+
+    async def _async_set(self, on: bool) -> None:
+        if on:
+            self._coordinator.check_capacity_test()
+        self._attr_is_on = on
+        self._coordinator.set_capacity_test(on)
+        self.async_write_ha_state()
         await self._coordinator.async_request_refresh()
 
     async def async_turn_on(self, **kwargs: Any) -> None:

@@ -179,6 +179,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "cycle_timing": coordinator.cycle_timing(),
         # sensors that stopped updating (as of 2026.10.44): which report regularly, which are stuck
         "sensor_watch": coordinator.watch.as_dict(),
+        # (2026.12.25) the yearly capacity test: what's stored, and the day it's looking at
+        "capacity_test": {"on": coordinator.ctest.on, "found": coordinator.ctest.found, **coordinator.ctest.as_store()},
         # (2026.11.64) reloads of the integration behind the price sensor
         "price_reload": coordinator.price_reload.as_diag(),
         "balance_hold": getattr(coordinator, "_balance_hold", False),

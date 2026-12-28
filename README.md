@@ -17,6 +17,8 @@ around the same prices.
   negative prices, a periodic full charge for cell balancing, and taking
   the house from the grid at low prices instead of out of the battery. An
   emergency reserve keeps enough for a set number of hours of power cut.
+  An optional yearly capacity test measures what an ageing battery really
+  holds.
 - **Control** - it can send the grid / inverter setpoint itself (for
   example a Victron GX's ESS setpoint), or leave that to your own
   automation that follows its Status sensor. With control switched off the

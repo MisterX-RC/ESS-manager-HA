@@ -8152,7 +8152,7 @@ _st_tabs = _st_tabs[:_st_tabs.index("];")]
 _st_keys = _st_re.findall(r'"([a-z_]+_[a-z_]+)"', _st_tabs)
 const = sys.modules["ess_manager_pure.const"]
 _st_want = {d[0] for d in const.NUMBER_DEFINITIONS
-            if const.plan_for_entity_key(d[0]) not in (const.HP_STEERING_PLAN, const.FLOOR_PLAN)} | {"automatic_safety_buffer"}
+            if const.plan_for_entity_key(d[0]) not in (const.HP_STEERING_PLAN, const.FLOOR_PLAN)} | {"automatic_safety_buffer", "capacity_test"}
 check("settings screen: every tunable is on it exactly once, the heat pump's aren't",
       len(_st_keys) == len(set(_st_keys)) and set(_st_keys) == _st_want)
 _st_names = _st_keys + ["tab_" + t for t in ("battery", "power", "prices", "care")] + [

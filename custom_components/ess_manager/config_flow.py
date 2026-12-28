@@ -123,6 +123,7 @@ from .const import (
     DEFAULT_GRID_SETPOINT_SIGN,
     CONF_HIGH_CELL_VOLTAGE_ENTITY,
     CONF_LOW_CELL_VOLTAGE_ENTITY,
+    CONF_CAPACITY_TEST_NOTIFY,
     CONF_MAX_BATTERY_CHARGE_SPEED_KW,
     CONF_NIGHT_LIMIT_ENABLED,
     CONF_NIGHT_CHARGE_SPEED_KW,
@@ -345,7 +346,9 @@ def _price_incl_schema(defaults: dict[str, Any], mode: str) -> vol.Schema:
     })
 
 
-def _full_charge_schema(defaults: dict[str, Any], include_target_voltage: bool) -> vol.Schema:
+def _full_charge_schema(
+    defaults: dict[str, Any], include_target_voltage: bool, notify_options: Optional[list] = None
+) -> vol.Schema:
     """Only shown when full-charge balancing is switched on. The target
     voltage is only asked at setup: it then becomes an adjustable number
     entity, so in Configure it's changed there instead.
@@ -360,6 +363,16 @@ def _full_charge_schema(defaults: dict[str, Any], include_target_voltage: bool) 
         vol.Optional(
             CONF_HIGH_CELL_VOLTAGE_ENTITY, default=defaults.get(CONF_HIGH_CELL_VOLTAGE_ENTITY)
         ): _optional_entity_selector(),
+        # (as of 2026.12.25) the yearly capacity test works with the lowest
+        # cell voltage above; its messages go to these phones
+        vol.Optional(
+            CONF_CAPACITY_TEST_NOTIFY, default=list(defaults.get(CONF_CAPACITY_TEST_NOTIFY) or [])
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=notify_options or [], multiple=True, custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
         # Optional at the schema level but required at submit time on this
         # page (battery_voltage_entity_required) - an empty required
         # entity field can't be expressed cleanly in voluptuous, see
@@ -1007,6 +1020,8 @@ class _EssManagerSteps:
         errors: dict[str, str] = {}
         if user_input is not None:
             cleaned = _clean(user_input)
+            cleaned[CONF_CAPACITY_TEST_NOTIFY] = [
+                s.removeprefix("notify.") for s in (cleaned.get(CONF_CAPACITY_TEST_NOTIFY) or []) if s]
             if not cleaned.get(CONF_BATTERY_VOLTAGE_ENTITY):
                 # A core leg of "genuinely balanced" - required whenever the
                 # full-charge plan is on.
@@ -1021,7 +1036,8 @@ class _EssManagerSteps:
                 return await self.async_step_system()
         return self.async_show_form(
             step_id="full_charge",
-            data_schema=_full_charge_schema(self._defaults(), include_target_voltage=self._seed_values),
+            data_schema=_full_charge_schema(self._defaults(), include_target_voltage=self._seed_values,
+                                            notify_options=_notify_options(self.hass)),
             errors=errors,
         )
 

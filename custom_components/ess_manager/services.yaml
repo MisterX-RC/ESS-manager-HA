@@ -161,6 +161,27 @@ manual_setpoint:
     idle:
       selector:
         boolean:
+capacity_test:
+  fields:
+    entity_id:
+      example: sensor.ess_manager_status
+      selector:
+        entity:
+          integration: ess_manager
+          domain: sensor
+    action:
+      required: true
+      example: allow
+      selector:
+        select:
+          options:
+            - allow
+            - skip
+            - stop
+            - adjusted
+            - undo
+            - hide
+            - show
 heat_pump_override:
   fields:
     entity_id:
