@@ -177,6 +177,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "update_interval_seconds": coordinator.update_interval.total_seconds() if coordinator.update_interval else None,
         # how long a cycle takes (as of 2026.10.44): last, average and max of the last 60
         "cycle_timing": coordinator.cycle_timing(),
+        # (2026.12.24.2) the part of it on Home Assistant's main loop - the rest is waiting
+        "loop_timing": coordinator.loop_timing(),
         # sensors that stopped updating (as of 2026.10.44): which report regularly, which are stuck
         "sensor_watch": coordinator.watch.as_dict(),
         # (2026.12.24.1) does the inverter follow the setpoint: per minute of a charge or sale
