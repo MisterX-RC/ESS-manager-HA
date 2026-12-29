@@ -12,6 +12,13 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.7] - 2026-12-30
+
+### Fixed
+- **The green check mark said nothing was charged or sold during a charge.** The
+  popup only listed charges and sales that were done. The one going on now is
+  listed too, with how far the battery is. The check itself did look at it.
+
 ## [2026.12.24.6] - 2026-12-29
 
 ### Fixed
