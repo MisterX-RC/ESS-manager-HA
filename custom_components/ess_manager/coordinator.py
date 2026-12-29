@@ -221,6 +221,7 @@ from . import house_rc
 from .statistics_source import async_fetch_hourly_means, async_fetch_state_changes, async_fetch_hourly_sums, async_last_recorded_state
 from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_5min_stats, async_fetch_numeric_states, recorder_keep_days
 from .statistics_source import async_fetch_daily
+from .share import Share
 from .usage_forecast import (
     SHORT_HOURS,
     _as_list,
@@ -446,6 +447,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Prices including taxes (as of 2026.10.44) - price_incl.py; the
         # learned quarters in their own store, saved only when one is added.
         self.price_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_prices")
+        # sharing the diagnostics with the maker (as of 2026.12.32), off by default - share.py
+        self.share = Share(hass, entry)
         self.price_model = pi.PriceModel()
         self._price_incl_entity: Optional[str] = None
         self._price_sampled_ts = 0.0

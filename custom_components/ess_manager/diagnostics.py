@@ -193,6 +193,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "sensor_watch": coordinator.watch.as_dict(),
         # (2026.12.25) the yearly capacity test: what's stored, and the day it's looking at
         "capacity_test": {"on": coordinator.ctest.on, "found": coordinator.ctest.found, **coordinator.ctest.as_store()},
+        # (2026.12.32) sharing the diagnostics with the maker, without its key and control code
+        "share": {"on": coordinator.share.on, **{k: v for k, v in coordinator.share.as_dict().items() if k != "control_code"}},
         # (2026.12.24.4) the inverter's efficiency, measured with its own AC meters and the battery's
         # power; `set` is what the plans count with - that's with the battery's own losses
         "inverter_efficiency": _inverter_efficiency(coordinator, conf),

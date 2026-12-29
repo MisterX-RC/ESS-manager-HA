@@ -12,6 +12,23 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.32] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.6 together with the capacity test and the
+new sharing of the diagnostics, which are both still being tried out. For daily
+use there's 2026.12.24.6.
+
+### Added
+- **Share diagnostics** (off by default): ESS Manager can send its diagnostics to
+  the maker by itself, once a day. On the status card under Settings > Upkeep, or
+  the switch on the device page. After switching it on you get a control code;
+  only when the maker has compared it with you and approved is anything sent but
+  the installation's name and version. It's the same file as Download
+  diagnostics, sealed for the maker's server and signed with a key that stays in
+  your house. One way only: the server can't read or control anything in your
+  Home Assistant. More, also about what's in it:
+  [Sharing the diagnostics](docs/control.md#sharing-the-diagnostics).
+
 ## [2026.12.31] - 2026-12-29
 
 Pre-release: everything of 2026.12.24.6 (the battery's own efficiency also with

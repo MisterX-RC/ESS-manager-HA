@@ -442,6 +442,7 @@ The names are shorter than those of the entities:
 | | Yearly capacity test | Yearly capacity test (switch) |
 | | Battery cuts off at / Test stops at | Capacity test cell cut-off voltage / Capacity test stop voltage |
 | | Discharge power | Capacity test discharge power |
+| | Share diagnostics | Share diagnostics - see [Control](control.md#sharing-the-diagnostics) |
 
 The capacity test's voltages and power are only there while its switch is on.
 **Last test** shows the date and the outcome; **Show the outcome** puts the
