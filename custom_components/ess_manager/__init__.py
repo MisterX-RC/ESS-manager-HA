@@ -36,6 +36,7 @@ from .const import (
 from .coordinator import EssManagerCoordinator
 from .problems import PROBLEM_KINDS
 from .energy_source import async_get_energy_prefs
+from .share import TICK as SHARE_TICK, Share
 from .services import async_setup_services, async_unload_services
 from .usage_forecast import energy_prefs_to_sources
 
@@ -258,6 +259,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "device_info": device_info,
     }
 
+    await coordinator.share.async_load()
+
     # number.py must run before the coordinator's first refresh so the
     # coordinator has live `number` entities to read tunables from - see the
     # PLATFORMS ordering note in const.py.
@@ -302,6 +305,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_fast_control()
 
     entry.async_on_unload(async_track_time_interval(hass, _async_fast, timedelta(seconds=FAST_LOOP_SECONDS)))
+
+    # sharing the diagnostics (as of 2026.12.32): next to the cycle, so it also
+    # works when that fails; does nothing while it's switched off
+    entry.async_on_unload(async_track_time_interval(hass, coordinator.share.start, SHARE_TICK))
 
     async def _async_idle_on_stop(_event: Event) -> None:
         # Direct control: nobody supervises the battery while Home Assistant
@@ -349,6 +356,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     and with the last one the cards' dashboard resource."""
     for kind in (*_ISSUE_KINDS, *PROBLEM_KINDS):
         ir.async_delete_issue(hass, DOMAIN, _issue_id(kind, entry))
+    await Share(hass, entry).async_forget()
     # the last installation gone: the cards' dashboard resource goes too
     if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:
         await _async_remove_lovelace_resource(hass)

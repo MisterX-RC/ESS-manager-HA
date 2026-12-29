@@ -66,6 +66,12 @@ const I18N = {
     ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
     ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
+    sh_now: "Share now", sh_busy: "Sharing…", sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Every night the diagnostics file is shared with the secured server, to improve the software. There's no lasting connection, and the diagnostics server can't control anything.",
+    sh_what: "It holds your settings and measurements and the names of your sensors and cars, also when the car is home, and per hour what you use, generate, buy and sell - the first time of the past year.",
+    sh_code: "Control code", sh_asking: "Sending the request…", sh_pending: "Waiting for approval. Give the maker this code:",
+    sh_approved: "Connected", sh_first: "The first one follows shortly", sh_sent: (t) => `Last sent ${t}`,
+    sh_refused: "The request was refused.", sh_gone: "Not connected any more. Switch it off and on again to ask anew.",
+    sh_clock: "The clock of Home Assistant is wrong, so nothing can be sent.", sh_failed: "The server can't be reached now. It's tried again by itself.",
     ef_chart: (n, day) => `Measured over ${n} ${day ? (n === 1 ? "day" : "days") : n === 1 ? "night" : "nights"}`,
     ef_wait: "No measurement yet. It's worked out once a day after noon.",
     ef_missing: (s) => `No statistics of ${s}. Without those there's nothing to measure with.`,
@@ -377,6 +383,12 @@ const I18N = {
     ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
     ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
+    sh_now: "Nu delen", sh_busy: "Wordt gedeeld…", sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Elke nacht wordt het diagnosebestand gedeeld met de beveiligde server, ter verbetering van de software. Er is geen blijvende verbinding en de diagnoseserver kan niets aansturen.",
+    sh_what: "Daarin staan je instellingen en metingen en de namen van je sensoren en auto's, ook wanneer de auto thuis is, en per uur wat je verbruikt, opwekt, inkoopt en verkoopt - de eerste keer van het afgelopen jaar.",
+    sh_code: "Controlecode", sh_asking: "Aanvraag wordt verstuurd…", sh_pending: "Wacht op goedkeuring. Geef deze code door aan de maker:",
+    sh_approved: "Gekoppeld", sh_first: "De eerste volgt zo", sh_sent: (t) => `Laatst verstuurd ${t}`,
+    sh_refused: "De aanvraag is afgewezen.", sh_gone: "Niet meer gekoppeld. Zet het uit en weer aan om het opnieuw te vragen.",
+    sh_clock: "De klok van Home Assistant loopt niet goed, dus versturen lukt niet.", sh_failed: "De server is nu niet bereikbaar. Het wordt vanzelf opnieuw geprobeerd.",
     ef_chart: (n, day) => `Gemeten in ${n} ${day ? (n === 1 ? "dag" : "dagen") : n === 1 ? "nacht" : "nachten"}`,
     ef_wait: "Nog geen meting. Die wordt eens per dag na 12:00 berekend.",
     ef_missing: (s) => `Geen statistieken van ${s}. Zonder die kan er niet gemeten worden.`,
@@ -2337,6 +2349,12 @@ const SETTINGS_CSS = `
   .ef-r b { font-weight: 400; text-align: right; white-space: nowrap; }
   .ef-r.h svg { margin-right: 4px; }
   .ef-r.s b, .ef-r.s span { font-weight: 600; }
+  .sh { font-size: 13px; line-height: 1.45; padding: 0 0 12px; }
+  .sh-now { display: block; border: none; border-radius: 999px; padding: 8px 14px; margin: 8px 0 4px; background: var(--st-c); color: #ffffff; font-size: 13px; font-weight: 600; }
+  .sh-now:disabled { opacity: .5; cursor: default; }
+  .sh b { display: block; font: 600 22px/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; margin-top: 6px; }
+  .sh em { display: block; font-style: normal; color: #ff8a65; margin-top: 4px; }
+  .sh small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
   .st-n { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
   .st-n small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
   .st-n small.ok { color: #6fcf97; }
@@ -3340,6 +3358,23 @@ class EssManagerStatusCard extends HTMLElement {
     return `<div class="ef-c"><small>${esc(this._t("ef_chart")(eff.days, eff.daylight === "used"))}</small><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div>`;
   }
 
+  // Sharing the diagnostics with the maker (as of 2026.12.32) - share.py
+  _shareBox(id) {
+    const st = id && this._hass.states[id];
+    if (!st || (st.state !== "on" && st.state !== "off")) return "";
+    const on = st.state === "on";
+    const { state, control_code: code, last_sent: sent, error } = st.attributes;
+    const when = sent ? new Date(sent).toLocaleString(hassLang(this._hass), { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    const about = !on ? this._t("sh_what")
+      : state === "approved" ? `${this._t("sh_approved")}. ${sent ? this._t("sh_sent")(when) : this._t("sh_first")}.`
+        : this._t("sh_" + (["pending", "refused", "gone"].includes(state) ? state : "asking"));
+    const big = on && state === "pending" && code;
+    return `<div class="st-g"><div class="st-gt">${esc(this._t("sh_title"))}</div><div class="st-box">
+      <div class="st-row"><div class="st-n">${esc(this._t("sh_name"))}${this._setNote("share_diagnostics", this._t("sh_d"))}</div><button type="button" class="st-sw" role="switch" aria-checked="${on}" aria-label="${esc(this._t("sh_name"))}" data-stsw="share_diagnostics"><span></span></button></div>
+      <div class="sh">${esc(about)}${big ? `<b aria-label="${esc(this._t("sh_code"))} ${esc(code)}">${esc(code)}</b>` : ""}${on && error ? `<em>${esc(this._t(error === "clock" ? "sh_clock" : "sh_failed"))}</em>` : ""}${on && !error && this._shErr ? `<em>${esc(this._shErr)}</em>` : ""}${on && state === "approved" ? `<button type="button" class="sh-now" data-shnow="1"${this._shBusy ? " disabled" : ""}>${esc(this._t(this._shBusy ? "sh_busy" : "sh_now"))}</button>` : ""}${on && state === "approved" && code ? `<small>${esc(this._t("sh_code"))} ${esc(code)}</small>` : ""}</div>
+    </div></div>`;
+  }
+
   _renderSettings(attrs, opt) {
     const root = this.shadowRoot;
     // never replace the field that's being typed in
@@ -3351,10 +3386,10 @@ class EssManagerStatusCard extends HTMLElement {
     const tabs = SETTINGS_TABS.map(([tab, groups]) => [tab, groups.map(([group, keys]) => {
       const rows = keys.map((key) => this._setRow(key, ids, buffer)).join("");
       return rows ? `<div class="st-g"><div class="st-gt">${esc(this._t("st_g_" + group))}</div><div class="st-box">${rows}</div></div>` : "";
-    }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt) : "")]).filter(([, html]) => html);
+    }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt) + this._shareBox(ids.share_diagnostics) : "")]).filter(([, html]) => html);
     const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
     const active = root.activeElement;
-    const focus = active && ["data-sttab", "data-stsw", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
+    const focus = active && ["data-sttab", "data-stsw", "data-shnow", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
       ? `[${n}="${active.getAttribute(n)}"]${n === "data-std" ? `[data-stkey="${active.getAttribute("data-stkey")}"]` : ""}` : "").find(Boolean);
     const changed = setCardContent(this, BASE_CSS + SETTINGS_CSS, `
       <div class="top"><button type="button" class="st-back" aria-label="${esc(this._t("st_back"))}" title="${esc(this._t("st_back"))}">${icon("back", "currentColor", 18)}</button><span class="title">${esc(this._t("settings"))}</span>
@@ -3389,6 +3424,20 @@ class EssManagerStatusCard extends HTMLElement {
       }
       this._setDone(key, error);
     }));
+    const now = root.querySelector("[data-shnow]");
+    if (now) now.addEventListener("click", async () => {
+      if (this._shBusy) return;
+      this._shBusy = true;
+      this._shErr = null;
+      this._render();
+      try {
+        await this._hass.callService(ESS_DOMAIN, "share_now", { entity_id: this._config.entity });
+      } catch (err) {
+        this._shErr = (err && err.message) || String(err); // the switch's own error, when there is one, says it better
+      }
+      this._shBusy = false;
+      if (this._setOpen) this._render();
+    });
     root.querySelectorAll("[data-sted]").forEach((el) => el.addEventListener("click", () => {
       this._setCommit();
       this._setEdit = el.getAttribute("data-sted");

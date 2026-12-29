@@ -169,7 +169,7 @@ How it all works, in detail:
 | [Electric car](docs/electric-car.md) | charging sessions, the Victron EV charging station, the myenergi zappi, phone questions and charging by hand |
 | [Heat pump](docs/heat-pump.md) | the day and hour model, the learned thermostat, temperature steering and floor control |
 | [Setup](docs/setup.md) | requirements, installation, every setting in Configure and the tunable numbers |
-| [Control](docs/control.md) | your own automation or direct control of the setpoint, problem notices and diagnostics |
+| [Control](docs/control.md) | your own automation or direct control of the setpoint, problem notices, diagnostics and sharing them (off by default) |
 | [Dashboard cards](docs/cards.md) | the seven cards and their options |
 
 ## Where it came from

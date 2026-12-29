@@ -768,6 +768,16 @@
           "description": "The Status sensor of the installation (may be left out with one installation)."
         }
       }
+    },
+    "share_now": {
+      "name": "Share diagnostics now",
+      "description": "The Share now button on the status card: sends the diagnostics to the maker at once, when Share diagnostics is on and approved. The nightly one still goes.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The Status sensor of the installation (may be left out with one installation)."
+        }
+      }
     }
   }
 }

@@ -303,6 +303,7 @@ SERVICE_EV_MANUAL = "ev_manual"
 # (as of 2026.11.53) the status card's slider while Automatic control is off
 SERVICE_MANUAL_SETPOINT = "manual_setpoint"
 SERVICE_FOLLOW_SEEN = "plan_check_seen"
+SERVICE_SHARE_NOW = "share_now"
 SERVICE_HP_OVERRIDE = "heat_pump_override"
 SERVICE_HP_OVERRIDE_END = "heat_pump_override_end"
 

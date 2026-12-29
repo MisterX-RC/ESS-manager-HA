@@ -395,3 +395,40 @@ attach to an issue instead of copying YAML out of Developer tools:
 ESS Manager stores no passwords or tokens, so nothing is blanked out; the
 file does contain your energy data and entity names - share it with whom
 you choose.
+
+### Sharing the diagnostics
+
+As of 2026.12.24.8 an installation can send its diagnostics to the maker of ESS
+Manager by itself, every night. **Off by default.** Switch it on with **Share
+diagnostics**: on the status card under Settings > Upkeep (admins), or the switch
+on the device page.
+
+1. ESS Manager sends a request with only the name of the installation and its
+   version, and shows a control code (`K7P4-QX9M`).
+2. Give that code to the maker, who compares it and approves. Nothing else is
+   sent before that. A request that isn't answered expires after 7 days.
+3. From then on the diagnostics go out every night between 00:30 and 05:00, each
+   installation at its own time, the first one right after the approval. **Share now** on the card sends them at once, for
+   instance when you've just asked the maker something (`ess_manager.share_now`,
+   admins only); the nightly one still goes.
+
+**What is sent** is the file of Download diagnostics above, and the energy per
+hour. The file holds your settings, the names and values of the entities you chose, the plans, prices and
+savings, what the house uses, and with an electric car or heat pump their data
+too (such as when the car is home, and the room temperature). Download it once
+to see what's in it. The energy per hour is what the meters of your Energy
+dashboard measured - bought, sold, solar, into and out of the battery - and the
+battery level: the first time of the past year, after that of the last days. The
+diagnoses are kept by the maker.
+
+**How it's protected.** It goes to `ess.homesweethome.top` over HTTPS, sealed for
+that server and signed with a key that never leaves your Home Assistant - so
+nobody in between can read or change it, or send something in your name. It's
+one way only, without a lasting connection: the server answers with a single word
+(received, waiting, refused, ...) and can't read or control anything in your Home
+Assistant.
+
+Switched off, the server is told and nothing is sent any more; what was sent
+before stays with the maker until you ask to delete it. When the server can't be
+reached it's tried again by itself, and the planning never waits for it. The
+switch's attributes show the state, the code and when it last arrived.
