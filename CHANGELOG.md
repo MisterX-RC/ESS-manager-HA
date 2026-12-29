@@ -12,6 +12,12 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.28] - 2026-12-29
+
+Pre-release: everything of 2026.12.24.3 (the orange triangle now comes from
+15 % below the setpoint, with the grid power sensor) together with the capacity
+test, which is still being tried out. For daily use there's 2026.12.24.3.
+
 ## [2026.12.27] - 2026-12-29
 
 Pre-release: everything of 2026.12.24.2 (how long ESS Manager keeps Home
@@ -54,6 +60,17 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+
+## [2026.12.24.3] - 2026-12-29
+
+### Changed
+- **The plan check is stricter with the grid power sensor.** The orange triangle
+  now comes when the power at the grid stays more than 15 % (and at least 300 W)
+  below the setpoint for 10 minutes during a charge or sale - it was half. Not
+  when the battery is already at its own maximum speed, or nearly full or empty.
+  Without the grid power sensor nothing changes.
+- When it did charge or sell, only with less power, the popup says so: "Charged
+  less than asked".
 
 ## [2026.12.24.2] - 2026-12-29
 

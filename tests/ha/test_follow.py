@@ -20,6 +20,14 @@ SELL = {**OBS, "action": "discharge", "asked_w": -7000, "readback_w": -7000}
     ({"readback_w": 0, "grid_w": 6900}, None),                          # only the readback is behind
     ({"grid_w": 600, "battery_w": 0}, "power"),
     ({"grid_w": 600}, "power"),
+    ({"grid_w": 6000}, None),                                           # within 15 %
+    ({"grid_w": 5900}, "power"),
+    ({"grid_w": 5900, "battery_w": 5900}, "power"),
+    ({"grid_w": 5000, "battery_w": 6000}, None),                        # the battery does get it (sun)
+    ({"grid_w": 5900, "battery_w": 5200, "max_charge_w": 6000}, None),  # its own maximum
+    ({"grid_w": 9000}, None),                                           # more than asked
+    ({"grid_w": 900, "asked_w": 1200, "readback_w": 1200}, None),       # small: 300 W
+    ({"grid_w": 850, "asked_w": 1200, "readback_w": 1200}, "power"),
     ({"grid_w": 7000, "battery_w": -2000}, None),                       # the car or the house takes it: it does follow
     ({"grid_w": 600, "battery_w": 0, "soc": 96.0}, None),               # nearly full
     ({"asked_w": 15000, "readback_w": 15000, "max_charge_w": 5500, "grid_w": 6000, "battery_w": 5200}, None),   # its own maximum
@@ -41,6 +49,8 @@ def test_what_counts_for_a_charge(change, want):
 @pytest.mark.parametrize("change,want", [
     ({"grid_w": -6800, "battery_w": -7300}, None),
     ({"grid_w": 300, "battery_w": -200}, "power"),
+    ({"grid_w": -6000, "battery_w": -6000}, None),
+    ({"grid_w": -5000, "battery_w": -5500}, "power"),
     ({"grid_w": 300, "battery_w": -200, "soc": 22.0}, None),            # at its minimum
     ({"grid_w": 300, "battery_w": -200, "soc": 9.0, "min_soc": 0.0}, None),
     ({"battery_w": 0}, "power"),
@@ -83,6 +93,24 @@ def test_stopped_and_over_again():
     f.events[0]["seen"] = False
     f.step(t + 86400 + 60, good, True)
     assert not f.events
+
+
+def test_less_than_asked():
+    f = Follow()
+    t = _run(f, 0, 12, {**OBS, "grid_w": 4900, "battery_w": 4500})
+    (e,) = f.events
+    assert e["partial"] and (e["asked_kw"], e["grid_kw"]) == (7.0, 4.9)
+    _run(f, t, 60, {**OBS, "grid_w": 0, "battery_w": 0})                # and then hardly anything
+    assert not f.events[0]["partial"]
+    # now and then below it: not 10 minutes in a row
+    g, t = Follow(), 0
+    for _ in range(10):
+        t = _run(g, t, 8, {**OBS, "grid_w": 5500, "battery_w": 5000})
+        t = _run(g, t, 1, {**OBS, "grid_w": 6900, "battery_w": 6000})
+    assert not g.events
+    h = Follow()
+    _run(h, 0, 12, {**SELL, "grid_w": -4900, "battery_w": -5000})
+    assert h.events[0]["partial"]
 
 
 def test_never_charged_and_a_run_as_planned():
