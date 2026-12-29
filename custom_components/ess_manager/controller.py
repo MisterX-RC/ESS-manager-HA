@@ -253,6 +253,11 @@ class EssController:
         )
 
     @property
+    def last_action(self) -> Optional[str]:
+        """What was sent last (as of 2026.12.24.1, for follow.py)."""
+        return self._last_action
+
+    @property
     def last_error(self) -> Optional[str]:
         """The last send problem, None after a successful send."""
         return self._last_error

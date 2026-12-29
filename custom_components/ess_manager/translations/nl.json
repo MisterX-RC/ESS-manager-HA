@@ -58,10 +58,13 @@
           "max_soc_percent": "Maximale SOC (%) - mag boven 100% om de zon bewust te laten doorschieten voordat er verkocht wordt",
           "night_limit_enabled": "Laad-/ontlaadsnelheid 's nachts begrenzen (22:00-07:00)",
           "battery_power_entity": "Accuvermogen (sensor, optioneel) - voor huis uit het net en teruglevering",
-          "battery_power_sign": "Richting van die sensor"
+          "battery_power_sign": "Richting van die sensor",
+          "grid_power_entity": "Totaal netvermogen (sensor, optioneel) - om te controleren of de omvormer het setpoint volgt",
+          "grid_power_sign": "Richting van die sensor"
         },
         "data_description": {
-          "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint."
+          "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint.",
+          "grid_power_entity": "Optioneel. Hiermee vergelijkt het vinkje op de statuskaart ook het echte vermogen op de netaansluiting (alle fasen samen) met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt."
         }
       },
       "plans": {
@@ -317,10 +320,13 @@
           "discharge_efficiency_percent": "Ontlaadrendement (%) - wat er uit de omvormer komt per kWh uit de accu. Bij 90% haalt 0,5 kWh verbruik 0,56 kWh uit de accu. 100 = geen verlies",
           "night_limit_enabled": "Laad-/ontlaadsnelheid 's nachts begrenzen (22:00-07:00)",
           "battery_power_entity": "Accuvermogen (sensor, optioneel) - voor huis uit het net en teruglevering",
-          "battery_power_sign": "Richting van die sensor"
+          "battery_power_sign": "Richting van die sensor",
+          "grid_power_entity": "Totaal netvermogen (sensor, optioneel) - om te controleren of de omvormer het setpoint volgt",
+          "grid_power_sign": "Richting van die sensor"
         },
         "data_description": {
-          "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint."
+          "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint.",
+          "grid_power_entity": "Optioneel. Hiermee vergelijkt het vinkje op de statuskaart ook het echte vermogen op de netaansluiting (alle fasen samen) met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt."
         }
       },
       "plans": {
@@ -734,6 +740,16 @@
     "heat_pump_override_end": {
       "name": "Tijdelijke warmtepomptemperatuur beëindigen",
       "description": "Direct weer de normale dag- en nachttemperatuur (ook de thermostaat).",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        }
+      }
+    },
+    "plan_check_seen": {
+      "name": "Controle van de planning gezien",
+      "description": "De knop Begrepen bij de controle van de planning op de statuskaart: wat er gebeurde krijgt geen oranje driehoek meer.",
       "fields": {
         "entity_id": {
           "name": "Statussensor",

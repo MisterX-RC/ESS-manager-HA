@@ -204,6 +204,40 @@ the charge speed - the night limit, a car charging on the same grid - so
 reads `Actief` as soon as the inverter has taken the setpoint, instead of
 staying `Start charge` for the whole charge.
 
+## Plan check
+
+The icon next to the status on the status card (as of 2026.12.24.1) tells
+whether the inverter did what was asked:
+
+- **Green check mark**: the plan was followed. The popup lists the charges and
+  sales of the last 24 hours, and when the plan itself changed and why - new
+  prices, a changed setting, or a different forecast.
+- **Orange triangle**: the inverter didn't cooperate for at least 10 minutes.
+  The popup shows what was asked, what was measured and what the battery did. It
+  stays until you press **Got it**, or until a day after the problem was over.
+- **No icon**: Automatic control is off, or there's nothing to check it with - no
+  separate setpoint readback, grid power or battery power sensor.
+
+What's checked:
+
+| Check | Needs | Counts as a problem |
+|---|---|---|
+| Setpoint | a setpoint readback sensor | the readback differs by more than half of what was sent, and at least 1 kW |
+| Power at the grid | **Total grid power** (optional, Configure, all phases together) | less than half of the setpoint during a charge or sale, while the battery also does less than half of what it could |
+| Battery power | the battery power sensor, when there's no grid power sensor | the battery does nothing, or goes the wrong way, during a charge or sale of which at least 1.5 kW should be left for it |
+
+The setpoint is about the grid connection, not the battery: a car or a busy
+house takes its share of a charge first. That's why the grid power sensor makes
+the check more certain; without it, it stays silent when in doubt.
+
+It doesn't count: a charge from 95 %, a sale at or below 10 % or within 3 % of
+the minimum SOC, a battery that's already at its own maximum speed, and the
+power while the night limit follows the battery. The measurements per minute are
+in the diagnostics (`coordinator.follow`).
+
+The **Got it** button is also there as the service
+`ess_manager.plan_check_seen`.
+
 ## Problem notices
 
  When something keeps the integration from doing its

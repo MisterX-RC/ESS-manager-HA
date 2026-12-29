@@ -179,6 +179,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "cycle_timing": coordinator.cycle_timing(),
         # sensors that stopped updating (as of 2026.10.44): which report regularly, which are stuck
         "sensor_watch": coordinator.watch.as_dict(),
+        # (2026.12.24.1) does the inverter follow the setpoint: per minute of a charge or sale
+        # [time, action, sent W, readback W, grid W, battery W, SOC, what's wrong]
+        "follow": {**coordinator.follow.as_store(), "usable": coordinator.follow.usable,
+                   "samples": [list(s) for s in coordinator.follow.samples]},
         # (2026.11.64) reloads of the integration behind the price sensor
         "price_reload": coordinator.price_reload.as_diag(),
         "balance_hold": getattr(coordinator, "_balance_hold", False),

@@ -402,6 +402,10 @@ build your own: each file's header comment explains which placeholder
 entity_ids to replace with your own. The built-in cards no longer use
 them.
 
+The check mark or triangle next to the status tells whether the inverter
+followed the plan; tap it for the details - see
+[Plan check](control.md#plan-check).
+
 ### The settings screen
 
 The status card's **Settings** button (admins only) shows the tunable

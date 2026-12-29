@@ -52,6 +52,10 @@ from .const import (
     CONF_BATTERY_POWER_SIGN,
     BATTERY_POWER_CHARGE_POSITIVE,
     BATTERY_POWER_DISCHARGE_POSITIVE,
+    CONF_GRID_POWER_ENTITY,
+    CONF_GRID_POWER_SIGN,
+    GRID_POWER_EXPORT_POSITIVE,
+    GRID_POWER_IMPORT_POSITIVE,
     CONF_EV_CARS,
     CONF_EV_CHARGER,
     CONF_EV_NOTIFY,
@@ -214,6 +218,11 @@ CONTROL_UNIT_OPTIONS = [
 BATTERY_POWER_SIGN_OPTIONS = [
     selector.SelectOptionDict(value=BATTERY_POWER_CHARGE_POSITIVE, label="Positive = the battery charges, negative = it discharges"),
     selector.SelectOptionDict(value=BATTERY_POWER_DISCHARGE_POSITIVE, label="Positive = the battery discharges, negative = it charges"),
+]
+
+GRID_POWER_SIGN_OPTIONS = [
+    selector.SelectOptionDict(value=GRID_POWER_IMPORT_POSITIVE, label="Positive = from the grid, negative = to the grid"),
+    selector.SelectOptionDict(value=GRID_POWER_EXPORT_POSITIVE, label="Positive = to the grid, negative = from the grid"),
 ]
 
 
@@ -444,6 +453,14 @@ def _system_schema(defaults: dict[str, Any], seed_values: bool) -> vol.Schema:
                 CONF_BATTERY_POWER_SIGN, default=defaults.get(CONF_BATTERY_POWER_SIGN) or BATTERY_POWER_CHARGE_POSITIVE
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=BATTERY_POWER_SIGN_OPTIONS, mode=selector.SelectSelectorMode.LIST)
+            ),
+            # (as of 2026.12.24.1) the total grid power: only to check whether the
+            # inverter follows the setpoint
+            vol.Optional(CONF_GRID_POWER_ENTITY, default=defaults.get(CONF_GRID_POWER_ENTITY)): _optional_entity_selector(),
+            vol.Required(
+                CONF_GRID_POWER_SIGN, default=defaults.get(CONF_GRID_POWER_SIGN) or GRID_POWER_IMPORT_POSITIVE
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=GRID_POWER_SIGN_OPTIONS, mode=selector.SelectSelectorMode.LIST)
             ),
         }
     )
@@ -870,6 +887,7 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
         CONF_EV_ENERGY_ENTITY,
         CONF_EV_POWER_ENTITY,
         CONF_BATTERY_POWER_ENTITY,
+        CONF_GRID_POWER_ENTITY,
         CONF_PRICE_ENTITY,
         CONF_PRICE_INCL_ENTITY,
         CONF_HP_TOTAL_ENTITY,

@@ -58,10 +58,13 @@
           "max_soc_percent": "Maximum SOC (%) - can exceed 100% to allow deliberate solar overshoot before discharging",
           "night_limit_enabled": "Limit the charge/discharge speed at night (22:00-07:00)",
           "battery_power_entity": "Battery power (sensor, optional) - for the house from the grid and solar export",
-          "battery_power_sign": "Direction of that sensor"
+          "battery_power_sign": "Direction of that sensor",
+          "grid_power_entity": "Total grid power (sensor, optional) - to check whether the inverter follows the setpoint",
+          "grid_power_sign": "Direction of that sensor"
         },
         "data_description": {
-          "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent."
+          "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent.",
+          "grid_power_entity": "Optional. With it the check mark on the status card also compares the real power at the grid connection (all phases together) with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate."
         }
       },
       "plans": {
@@ -317,10 +320,13 @@
           "discharge_efficiency_percent": "Discharge efficiency (%) - what comes out of the inverter per kWh taken from the battery. At 90%, 0.5 kWh of usage takes 0.56 kWh out of the battery. 100 = no losses",
           "night_limit_enabled": "Limit the charge/discharge speed at night (22:00-07:00)",
           "battery_power_entity": "Battery power (sensor, optional) - for the house from the grid and solar export",
-          "battery_power_sign": "Direction of that sensor"
+          "battery_power_sign": "Direction of that sensor",
+          "grid_power_entity": "Total grid power (sensor, optional) - to check whether the inverter follows the setpoint",
+          "grid_power_sign": "Direction of that sensor"
         },
         "data_description": {
-          "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent."
+          "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent.",
+          "grid_power_entity": "Optional. With it the check mark on the status card also compares the real power at the grid connection (all phases together) with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate."
         }
       },
       "plans": {
@@ -738,6 +744,16 @@
         "entity_id": {
           "name": "Status sensor",
           "description": "The installation's Status sensor (may be left out with a single installation)."
+        }
+      }
+    },
+    "plan_check_seen": {
+      "name": "Plan check seen",
+      "description": "The Got it button of the plan check on the status card: what happened is no longer marked with an orange triangle.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The Status sensor of the installation (may be left out with one installation)."
         }
       }
     }
