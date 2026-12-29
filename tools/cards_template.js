@@ -99,9 +99,10 @@ const I18N = {
     ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
     ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
-    ef_chart: (n) => `Measured over ${n} ${n === 1 ? "night" : "nights"}`,
-    ef_wait: "No measurement yet. It's worked out once a day after noon, from the hours it was dark.",
+    ef_chart: (n, day) => `Measured over ${n} ${day ? (n === 1 ? "day" : "days") : n === 1 ? "night" : "nights"}`,
+    ef_wait: "No measurement yet. It's worked out once a day after noon.",
     ef_missing: (s) => `No statistics of ${s}. Without those there's nothing to measure with.`,
+    ef_day: "By day the outcome isn't what it is in the dark, so only the hours it was dark count. Are there DC solar panels (MPPT) on the battery? Switch that on in the integration. If not, check that AC-out goes below zero when solar feeds back.",
     ef_odd: "The measurements don't add up. Check the direction of the AC-in, AC-out and battery power sensors.",
     ef_b_too_little: "Too little charged yet to work it out", ef_b_no_shunt: "The battery power has too little history",
     ef_b_ac_side: "The Energy dashboard's battery meters are at the AC side, with the inverter's loss in them",
@@ -442,9 +443,10 @@ const I18N = {
     ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
     ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
-    ef_chart: (n) => `Gemeten in ${n} ${n === 1 ? "nacht" : "nachten"}`,
-    ef_wait: "Nog geen meting. Die wordt eens per dag na 12:00 berekend, uit de uren dat het donker was.",
+    ef_chart: (n, day) => `Gemeten in ${n} ${day ? (n === 1 ? "dag" : "dagen") : n === 1 ? "nacht" : "nachten"}`,
+    ef_wait: "Nog geen meting. Die wordt eens per dag na 12:00 berekend.",
     ef_missing: (s) => `Geen statistieken van ${s}. Zonder die kan er niet gemeten worden.`,
+    ef_day: "Overdag komt er iets anders uit dan in het donker, dus alleen de donkere uren tellen mee. Zijn er DC-zonnepanelen (MPPT) op de accu aangesloten? Zet dat dan aan in de integratie. Zo niet, controleer dan of AC-out negatief wordt als de zon teruglevert.",
     ef_odd: "De metingen kloppen niet met elkaar. Controleer de richting van de sensoren voor AC-in, AC-out en accuvermogen.",
     ef_b_too_little: "Nog te weinig geladen om te berekenen", ef_b_no_shunt: "Het accuvermogen heeft te weinig geschiedenis",
     ef_b_ac_side: "De accumeters in het Energie-dashboard zitten aan de AC-kant, met het verlies van de omvormer erin",
@@ -3494,7 +3496,7 @@ class EssManagerStatusCard extends HTMLElement {
     const why = (eff.missing || []).length ? this._t("ef_missing")(eff.missing.map((id) => {
       const st = this._hass.states[id];
       return (st && st.attributes.friendly_name) || id;
-    }).join(", ")) : eff.odd ? this._t("ef_odd") : measured ? "" : this._t("ef_wait");
+    }).join(", ")) : eff.odd ? this._t("ef_odd") : eff.daylight === "differs" ? this._t("ef_day") : measured ? "" : this._t("ef_wait");
     const pct = (v) => (has(v) ? `${this._num(v, 0)} %` : "–");
     const half = eff.battery && has(eff.battery.percent) ? Math.sqrt(eff.battery.percent * 100) : null;
     const note = eff.battery && eff.battery.reason ? this._t("ef_b_" + eff.battery.reason) : eff.battery ? this._t("ef_battery_d")(eff.battery.days) : "";
@@ -3545,7 +3547,7 @@ class EssManagerStatusCard extends HTMLElement {
       }).join("");
     }
     const label = sides.map(([side]) => `${this._t("ef_" + side)}: ${eff[side].points.map(([p, v]) => `${this._num(p, 1)} kW ${this._num(v, 0)} %`).join(", ") || "–"}`).join(". ");
-    return `<div class="ef-c"><small>${esc(this._t("ef_chart")(eff.nights))}</small><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div>`;
+    return `<div class="ef-c"><small>${esc(this._t("ef_chart")(eff.days, eff.daylight === "used"))}</small><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div>`;
   }
 
   _renderSettings(attrs, opt) {

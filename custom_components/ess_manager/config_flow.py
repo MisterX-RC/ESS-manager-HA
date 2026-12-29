@@ -58,6 +58,7 @@ from .const import (
     GRID_POWER_IMPORT_POSITIVE,
     CONF_INVERTER_AC_IN_ENTITIES,
     CONF_INVERTER_AC_OUT_ENTITIES,
+    CONF_INVERTER_DC_SOLAR,
     CONF_EV_CARS,
     CONF_EV_CHARGER,
     CONF_EV_NOTIFY,
@@ -485,6 +486,9 @@ def _system_schema(defaults: dict[str, Any], seed_values: bool) -> vol.Schema:
             vol.Optional(
                 CONF_INVERTER_AC_OUT_ENTITIES, default=list(defaults.get(CONF_INVERTER_AC_OUT_ENTITIES) or [])
             ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
+            vol.Required(
+                CONF_INVERTER_DC_SOLAR, default=bool(defaults.get(CONF_INVERTER_DC_SOLAR, False))
+            ): selector.BooleanSelector(),
         }
     )
     if seed_values:

@@ -204,6 +204,7 @@ from .const import (
     GRID_POWER_EXPORT_POSITIVE,
     CONF_INVERTER_AC_IN_ENTITIES,
     CONF_INVERTER_AC_OUT_ENTITIES,
+    CONF_INVERTER_DC_SOLAR,
     CONF_PRICE_FORECAST,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
@@ -3910,7 +3911,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return forecast.attribute(buy_of, int((end - forecast.start) // pf.UNIT))
 
     def _maybe_measure_efficiency(self, conf: dict[str, Any], now: datetime) -> None:
-        """Once a day, after noon: the inverter's efficiency of the nights
+        """Once a day, after noon: the inverter's efficiency of the days
         since the last time, in the background (as of 2026.12.24.4)."""
         ac_in, ac_out = list(conf.get(CONF_INVERTER_AC_IN_ENTITIES) or []), list(conf.get(CONF_INVERTER_AC_OUT_ENTITIES) or [])
         battery = conf.get(CONF_BATTERY_POWER_ENTITY)
@@ -3918,7 +3919,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not ac_in or not battery:
             measured.use(None)
             return
-        measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or ""])
+        measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or "", "daylight"], bool(conf.get(CONF_INVERTER_DC_SOLAR)))
         local = dt_util.as_local(now)
         noon = local.replace(hour=12, minute=0, second=0, microsecond=0)
         if local < noon + timedelta(minutes=10):        # the last 5 minutes have to be in the statistics
@@ -3932,7 +3933,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_measure_efficiency(self, ac_in: list[str], ac_out: list[str], battery: str, conf: dict[str, Any],
                                         noon: datetime) -> None:
-        """Night by night, so the main loop never has much to do at once."""
+        """Day by day, so the main loop never has much to do at once."""
         measured, sources = self.inverter_efficiency, self.inverter_efficiency.sources
         sign = -1.0 if conf.get(CONF_BATTERY_POWER_SIGN) == BATTERY_POWER_DISCHARGE_POSITIVE else 1.0
         starts = [_noon_before(noon)]
