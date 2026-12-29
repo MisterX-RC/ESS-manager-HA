@@ -12,6 +12,12 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.31] - 2026-12-29
+
+Pre-release: everything of 2026.12.24.6 (the battery's own efficiency also with
+less than 90 days of history) together with the capacity test, which is still
+being tried out. For daily use there's 2026.12.24.6.
+
 ## [2026.12.30] - 2026-12-29
 
 Pre-release: everything of 2026.12.24.5 (the efficiency measurement uses daylight
@@ -72,6 +78,15 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+
+## [2026.12.24.6] - 2026-12-29
+
+### Fixed
+- **The battery's own efficiency was missing** ("The battery level has too little
+  history") when its meters have less than 90 days of history. They often began
+  somewhere during a day, and the battery level was only looked for right after
+  that day's midnight. Now it counts from the first to the last day with a known
+  battery level. It's worked out again by itself after the update.
 
 ## [2026.12.24.5] - 2026-12-29
 

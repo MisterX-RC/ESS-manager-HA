@@ -47,6 +47,7 @@ BATTERY_DAYS = 90
 BATTERY_MIN_DAYS = 14
 BATTERY_MIN_CYCLES = 5  # times its capacity charged
 BATTERY_PLAUSIBLE = (0.7, 1.0)
+LEVEL_S = 3 * 3600      # the battery level within this long of the start and the end
 METERS_SHARE = 0.03     # the battery meters and the shunt agree within this share of what was charged
 
 Series = dict[int, float]
@@ -129,6 +130,22 @@ def _solve(a: list[list[float]], b: list[float]) -> Optional[list[float]]:
     return [m[i][size] / m[i][i] for i in range(size)]
 
 
+def known_levels(days: dict[int, int], soc: dict[int, float]) -> Optional[tuple[int, int, float, float]]:
+    """The first and the last day to count, and the battery level (%) at the
+    start and the end of them: the meters often began somewhere during their
+    first day, with no level at its midnight (as of 2026.12.24.6). `days`:
+    each day's start -> its end; `soc`: the hours' means."""
+    def level(a: int, b: int, pick: Callable[..., int]) -> Optional[float]:
+        hours = [t for t in soc if a <= t < b]
+        return soc[pick(hours)] if hours else None
+
+    begin = next(((d, v) for d in sorted(days) if (v := level(d, d + LEVEL_S, min)) is not None), None)
+    finish = next(((d, v) for d in sorted(days, reverse=True) if (v := level(days[d] - LEVEL_S, days[d], max)) is not None), None)
+    if begin is None or finish is None or finish[0] < begin[0]:
+        return None
+    return begin[0], finish[0], begin[1], finish[1]
+
+
 def battery_round_trip(charged: dict[int, float], discharged: dict[int, float], shunt_kw: dict[int, float],
                        soc0: Optional[float], soc1: Optional[float], capacity_kwh: float) -> dict[str, Any]:
     """The battery's own efficiency, there and back, from its meters per day
@@ -140,7 +157,8 @@ def battery_round_trip(charged: dict[int, float], discharged: dict[int, float], 
     (`shunt_kw`, the day's mean, + = it charges)."""
     days = sorted(set(charged) & set(discharged))
     total_in, total_out = sum(charged[d] for d in days), sum(discharged[d] for d in days)
-    out: dict[str, Any] = {"days": len(days), "charged_kwh": round(total_in, 1), "discharged_kwh": round(total_out, 1)}
+    out: dict[str, Any] = {"days": len(days), "charged_kwh": round(total_in, 1), "discharged_kwh": round(total_out, 1),
+                           "soc_start": soc0, "soc_end": soc1}
     if len(days) < BATTERY_MIN_DAYS or total_in < BATTERY_MIN_CYCLES * capacity_kwh or total_out <= 0:
         return {**out, "reason": "too_little"}
     both = [d for d in days if d in shunt_kw]
@@ -186,6 +204,8 @@ class InverterEfficiency:
         if isinstance(data, dict) and isinstance(data.get("nights"), dict):
             self.nights, self.until, self.sources = data["nights"], int(data.get("until") or 0), data.get("sources")
             self.battery, self.battery_until = data.get("battery"), int(data.get("battery_until") or 0)
+            if (self.battery or {}).get("reason") == "no_soc":      # looked for in the wrong hours up to 2026.12.24.5
+                self.battery_until = 0
             self._card = None
 
     def use(self, sources: Optional[list[Any]], dc_solar: bool = False) -> None:

@@ -7,7 +7,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.ess_manager import coordinator as coord
 from custom_components.ess_manager.diagnostics import async_get_config_entry_diagnostics
-from custom_components.ess_manager.inverter_efficiency import InverterEfficiency, battery_round_trip, fit_loss, night, total
+from custom_components.ess_manager.inverter_efficiency import InverterEfficiency, battery_round_trip, fit_loss, known_levels, night, total
 
 from .conftest import base_states
 from .test_cycle import _entry
@@ -258,7 +258,8 @@ async def test_the_battery_in_the_cycle(hass, freezer, monkeypatch):
                 "sensor.shunt": {d: -0.4 / 24 for d in days}}
 
     async def means(_hass, ids, start, end, field="mean"):
-        return {i: {int(start.timestamp()): 50.0} for i in ids}
+        # the level is known from 15:00 on the first day
+        return {i: {t: 50.0 for t in range(int(start.timestamp()) + 15 * 3600, int(end.timestamp()), 3600)} for i in ids}
 
     monkeypatch.setattr(coord, "async_fetch_5min_stats", none)
     monkeypatch.setattr(coord, "async_get_energy_prefs", prefs)
@@ -273,6 +274,7 @@ async def test_the_battery_in_the_cycle(hass, freezer, monkeypatch):
     status = next(s for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)
     eff = status.attributes["efficiency"]
     assert eff["battery"]["percent"] == pytest.approx(96.0, abs=0.1) and eff["set"] == [90, 95]
+    assert eff["battery"]["days"] == 89
     assert set(eff["missing"]) == {*SENSORS["inverter_ac_in_entities"], *SENSORS["inverter_ac_out_entities"], "sensor.shunt"}
 
 
@@ -344,3 +346,30 @@ async def test_the_switch_in_the_cycle(hass):
     base_states(hass, dt_util.now())
     _, co = await _entry(hass, {**SENSORS, "inverter_dc_solar": True})
     assert co.inverter_efficiency.dc_solar and co.inverter_efficiency.card()["daylight"] == "dc_solar"
+
+
+# -- the days with a known battery level (2026.12.24.6) --
+def test_the_level_at_the_start_and_the_end():
+    H, D = 3600, 86400
+    days = {i * D: (i + 1) * D for i in range(5)}
+    soc = {t: 10.0 + t / D for t in range(0, 5 * D, H)}
+    assert known_levels(days, soc) == (0, 4 * D, 10.0, pytest.approx(10 + 119 / 24))
+    late = {t: v for t, v in soc.items() if t >= 15 * H}                    # began during the first day
+    assert known_levels(days, late)[:3] == (D, 4 * D, 11.0)
+    early = {t: v for t, v in soc.items() if t < 4 * D + 10 * H}            # nothing at the end of the last
+    assert known_levels(days, early)[:2] == (0, 3 * D)
+    assert known_levels(days, {}) is None and known_levels({}, soc) is None
+    assert known_levels(days, {12 * H: 50.0}) is None
+
+
+def test_no_level_is_tried_again_after_the_update():
+    m = InverterEfficiency()
+    m.use(["a"])
+    m.add(1, 2, None)
+    m.take_battery(2, {"reason": "no_soc"})
+    again = InverterEfficiency()
+    again.restore(json.loads(json.dumps(m.as_store())))
+    assert again.until == 2 and again.battery_until == 0
+    m.take_battery(2, {"days": 90, "percent": 96.0})
+    again.restore(m.as_store())
+    assert again.battery_until == 2
