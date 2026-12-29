@@ -46,7 +46,7 @@ from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
 from . import follow
-from .inverter_efficiency import InverterEfficiency, night as efficiency_night, total as power_total
+from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
 from . import sensor_watch as sw
 from . import price_incl as pi
@@ -211,6 +211,7 @@ from .energy_source import async_get_energy_prefs
 from . import house_rc
 from .statistics_source import async_fetch_hourly_means, async_fetch_state_changes, async_fetch_hourly_sums, async_last_recorded_state
 from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_5min_stats, async_fetch_numeric_states, recorder_keep_days
+from .statistics_source import async_fetch_daily
 from .usage_forecast import (
     SHORT_HOURS,
     _as_list,
@@ -3661,7 +3662,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         noon = local.replace(hour=12, minute=0, second=0, microsecond=0)
         if local < noon + timedelta(minutes=10):        # the last 5 minutes have to be in the statistics
             noon = _noon_before(noon)
-        if (measured.until >= noon.timestamp() or now.timestamp() - self._efficiency_tried < 3600
+        if (min(measured.until, measured.battery_until) >= noon.timestamp() or now.timestamp() - self._efficiency_tried < 3600
                 or (self._efficiency_task is not None and not self._efficiency_task.done())):
             return
         self._efficiency_tried = now.timestamp()
@@ -3696,12 +3697,49 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     return
                 measured.missing = [i for i in ids if not series[i]]
                 measured.add(int(start.timestamp()), int(end.timestamp()), result)
+            await self._async_measure_battery(battery, sign, conf, noon)
             measured.error = None
         except Exception as err:  # noqa: BLE001 - only for the diagnostics; tried again within the hour
             measured.error = f"{type(err).__name__}: {err}"
             _LOGGER.debug("ESS Manager (%s): the inverter's efficiency couldn't be measured", self.entry.title, exc_info=True)
             return
         await self.async_persist_state()
+
+    async def _async_measure_battery(self, battery: str, sign: float, conf: dict[str, Any], noon: datetime) -> None:
+        """The battery's own round trip over the last BATTERY_DAYS, from the
+        Energy dashboard's battery meters, checked with the shunt."""
+        measured, sources = self.inverter_efficiency, self.inverter_efficiency.sources
+        meters = energy_prefs_to_sources(await async_get_energy_prefs(self.hass))
+        ids_in, ids_out = list(meters.get("battery_charge") or []), list(meters.get("battery_discharge") or [])
+        soc_id = conf.get(CONF_BATTERY_SOC_ENTITY)
+        if not ids_in or not ids_out:
+            result: dict[str, Any] = {"reason": "no_meters"}
+        else:
+            end = noon.replace(hour=0)
+            start = datetime.combine(end.date() - timedelta(days=BATTERY_DAYS), end.time(), end.tzinfo)
+            days = await async_fetch_daily(self.hass, [*ids_in, *ids_out], [battery], start, end)
+            charged = power_total([days.get(i) or {} for i in ids_in])
+            discharged = power_total([days.get(i) or {} for i in ids_out])
+            soc: list[Optional[float]] = [None, None]
+            both = sorted(set(charged) & set(discharged))
+            if both and soc_id:
+                hour = timedelta(hours=1)
+                first = dt_util.utc_from_timestamp(both[0])
+                for i, (a, b) in enumerate(((first, first + 3 * hour), (end - 3 * hour, end))):
+                    values = (await async_fetch_hourly_means(self.hass, [soc_id], a, b)).get(soc_id) or {}
+                    if values:
+                        soc[i] = values[min(values)] if i == 0 else values[max(values)]
+            result = battery_round_trip(charged, discharged, {t: v * sign for t, v in (days.get(battery) or {}).items()},
+                                        soc[0], soc[1], self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0))
+        if measured.sources == sources:
+            measured.take_battery(int(noon.timestamp()), result)
+
+    def _efficiency_attr(self, conf: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """The measured efficiency next to the settings, for the settings screen."""
+        card = self.inverter_efficiency.card()
+        return None if card is None else {**card, "set": [
+            conf.get(CONF_CHARGE_EFFICIENCY_PERCENT, DEFAULT_CHARGE_EFFICIENCY_PERCENT),
+            conf.get(CONF_DISCHARGE_EFFICIENCY_PERCENT, DEFAULT_DISCHARGE_EFFICIENCY_PERCENT)]}
 
     def _maybe_fetch_price_forecast(self, now: datetime) -> None:
         """Fetch the price forecast in the background, when something new can
@@ -5311,6 +5349,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "control_power_kw": round(control_power_kw, 3),
             "control": control_attr,
             "follow": follow_attr,
+            "efficiency": self._efficiency_attr(conf),
             "night_limit": {
                 "enabled": night_on, "active_now": night_now, "from": f"{forecasting.NIGHT_FROM_HOUR:02d}:00",
                 "until": f"{forecasting.NIGHT_UNTIL_HOUR:02d}:00", "charge_kw": night_charge_kw, "discharge_kw": night_discharge_kw,
