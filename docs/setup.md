@@ -246,6 +246,29 @@ inverter they'd be left out). A grid charge, a sale and the grid-use
 threshold still count both efficiencies; with a consumption sensor (the
 loads themselves) everything does.
 
+**The inverters' real efficiency** can be measured (as of 2026.12.24.4), to see
+whether those settings are about right. On the *Battery and system* page pick
+the inverters' own **AC-in** and **AC-out** power sensors - with several
+inverters or phases all of them, they're added up - next to the battery power
+sensor. Charging, that's the battery's power / (AC-in - AC-out); discharging
+(AC-out - AC-in) / the battery's power. The household is measured, so appliances
+switching on or off don't matter.
+
+- These aren't the **grid meter** on the same page: that's the one at the grid
+  connection the inverter steers on for the grid setpoint (one sensor, all phases
+  together), used by the [plan check](control.md#plan-check).
+- Once a day, after noon, the past night is worked out from Home Assistant's
+  5-minute statistics - the first time all nights the recorder still has (10 by
+  default). So the sensors need a `state_class`. Only while it's dark, as a solar
+  charger charges the battery past the inverter, and only while the power is
+  steady.
+- The outcome is in the diagnostics (`coordinator.inverter_efficiency`): for
+  charging and discharging, in total from 1 kW and per power, with how much it
+  differs between the nights. Nothing in the planning uses it.
+- It's the inverter only. The efficiency settings also include the battery's own
+  losses, so they should be somewhat lower. DC loads directly on the battery
+  make both outcomes lower than they really are.
+
 **On a Raspberry Pi**: a cycle runs once a minute.
 The Status sensor's attributes (~15 KB of forecasts and plans) are kept
 out of the recorder, and the diagnostics show what a cycle costs

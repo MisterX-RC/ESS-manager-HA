@@ -63,12 +63,16 @@
           "night_limit_enabled": "Laad-/ontlaadsnelheid 's nachts begrenzen (22:00-07:00)",
           "battery_power_entity": "Accuvermogen (sensor, optioneel) - voor huis uit het net en teruglevering",
           "battery_power_sign": "Richting van die sensor",
-          "grid_power_entity": "Totaal netvermogen (sensor, optioneel) - om te controleren of de omvormer het setpoint volgt",
-          "grid_power_sign": "Richting van die sensor"
+          "grid_power_entity": "Netmeter: totaal netvermogen (sensor, optioneel) - de meter waarop de Multi stuurt voor het grid setpoint",
+          "grid_power_sign": "Richting van de netmeter",
+          "inverter_ac_in_entities": "Omvormers zelf: vermogen AC-in (sensoren, optioneel) - kies er een per omvormer of fase, ze worden opgeteld",
+          "inverter_ac_out_entities": "Omvormers zelf: vermogen AC-out (sensoren, optioneel) - kies er een per omvormer of fase, ze worden opgeteld"
         },
         "data_description": {
           "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint.",
-          "grid_power_entity": "Optioneel. Hiermee vergelijkt het vinkje op de statuskaart ook het echte vermogen op de netaansluiting (alle fasen samen) met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt."
+          "grid_power_entity": "Optioneel. De meter op je netaansluiting waarmee de omvormer het grid setpoint regelt: één sensor met alle fasen samen. Niet de AC-in van een omvormer zelf, die kies je hieronder. Hiermee vergelijkt het vinkje op de statuskaart het echte netvermogen met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt.",
+          "inverter_ac_in_entities": "Optioneel. De eigen meters van de omvormers aan de netkant, positief = van het net. Heb je drie omvormers, kies dan alle drie de sensoren (en niet ook nog een totaal). Alleen om het rendement van de omvormers te meten, samen met AC-out en het accuvermogen hierboven. De uitslag staat in de diagnose.",
+          "inverter_ac_out_entities": "Optioneel. De eigen meters van de omvormers aan de kant van het huis of de noodstroom, positief = naar het huis. Laat dit alleen leeg als er niets op AC-out is aangesloten."
         }
       },
       "plans": {
@@ -329,12 +333,16 @@
           "night_limit_enabled": "Laad-/ontlaadsnelheid 's nachts begrenzen (22:00-07:00)",
           "battery_power_entity": "Accuvermogen (sensor, optioneel) - voor huis uit het net en teruglevering",
           "battery_power_sign": "Richting van die sensor",
-          "grid_power_entity": "Totaal netvermogen (sensor, optioneel) - om te controleren of de omvormer het setpoint volgt",
-          "grid_power_sign": "Richting van die sensor"
+          "grid_power_entity": "Netmeter: totaal netvermogen (sensor, optioneel) - de meter waarop de Multi stuurt voor het grid setpoint",
+          "grid_power_sign": "Richting van de netmeter",
+          "inverter_ac_in_entities": "Omvormers zelf: vermogen AC-in (sensoren, optioneel) - kies er een per omvormer of fase, ze worden opgeteld",
+          "inverter_ac_out_entities": "Omvormers zelf: vermogen AC-out (sensoren, optioneel) - kies er een per omvormer of fase, ze worden opgeteld"
         },
         "data_description": {
           "night_limit_enabled": "Aan: de volgende pagina vraagt een laad- en ontlaadsnelheid voor de nacht. Tussen 22:00 en 07:00 begrenzen die elke andere snelheid - normaal, negatieve prijs, piek en volle lading. Met de accuvermogen-sensor ingesteld (huis uit het net) begrenzen ze de accu zelf: het setpoint volgt het accuvermogen zodat die maximaal zo snel laadt en levert, de rest komt uit het net. Zonder die sensor begrenzen ze het verstuurde setpoint.",
-          "grid_power_entity": "Optioneel. Hiermee vergelijkt het vinkje op de statuskaart ook het echte vermogen op de netaansluiting (alle fasen samen) met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt."
+          "grid_power_entity": "Optioneel. De meter op je netaansluiting waarmee de omvormer het grid setpoint regelt: één sensor met alle fasen samen. Niet de AC-in van een omvormer zelf, die kies je hieronder. Hiermee vergelijkt het vinkje op de statuskaart het echte netvermogen met het setpoint. Zo wordt een ladende auto of een druk huis niet aangezien voor een omvormer die niet meewerkt.",
+          "inverter_ac_in_entities": "Optioneel. De eigen meters van de omvormers aan de netkant, positief = van het net. Heb je drie omvormers, kies dan alle drie de sensoren (en niet ook nog een totaal). Alleen om het rendement van de omvormers te meten, samen met AC-out en het accuvermogen hierboven. De uitslag staat in de diagnose.",
+          "inverter_ac_out_entities": "Optioneel. De eigen meters van de omvormers aan de kant van het huis of de noodstroom, positief = naar het huis. Laat dit alleen leeg als er niets op AC-out is aangesloten."
         }
       },
       "plans": {

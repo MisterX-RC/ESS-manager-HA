@@ -182,6 +182,10 @@ CONF_GRID_POWER_ENTITY = "grid_power_entity"
 CONF_GRID_POWER_SIGN = "grid_power_sign"
 GRID_POWER_IMPORT_POSITIVE = "import_positive"
 GRID_POWER_EXPORT_POSITIVE = "export_positive"
+# The inverters' own AC meters (as of 2026.12.24.4): optional, lists (one per
+# phase / inverter, added up), only to measure the efficiency - inverter_efficiency.py.
+CONF_INVERTER_AC_IN_ENTITIES = "inverter_ac_in_entities"
+CONF_INVERTER_AC_OUT_ENTITIES = "inverter_ac_out_entities"
 CONF_ENABLE_NEGATIVE_PRICE_PLAN = "enable_negative_price_plan"
 
 # Electric car charging from the home battery (as of 2026.10.11) - see ev.py.
