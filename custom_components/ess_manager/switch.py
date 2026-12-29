@@ -38,6 +38,7 @@ async def async_setup_entry(
         EssManagerHeatPumpSteeringSwitch(coordinator, entry, device_info),
         EssManagerAutoBufferSwitch(coordinator, entry, device_info),
         EssManagerEvChargerControlSwitch(coordinator, entry, device_info),
+        EssManagerShareSwitch(coordinator, entry, device_info),
     ])
 
 
@@ -193,6 +194,44 @@ class EssManagerAutoBufferSwitch(SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._async_set(False)
+
+
+class EssManagerShareSwitch(SwitchEntity):
+    """Share diagnostics (as of 2026.12.32) - share.py: on, this installation
+    asks the maker's server to take part and, once approved, sends its
+    diagnostics once a day. Off by default; on the status card's settings
+    screen. Keeps its own state (not Home Assistant's restore), next to the
+    key it belongs to."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Share diagnostics"
+    _attr_icon = "mdi:cloud-upload-outline"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: EssManagerCoordinator, entry: ConfigEntry, device_info: DeviceInfo) -> None:
+        self._share = coordinator.share
+        self._attr_unique_id = f"{entry.entry_id}_share_diagnostics"
+        self._attr_device_info = device_info
+
+    async def async_added_to_hass(self) -> None:
+        self._share.listener = self.async_write_ha_state
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._share.listener = None
+
+    @property
+    def is_on(self) -> bool:
+        return self._share.on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self._share.as_dict()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._share.async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._share.async_set(False)
 
 
 class EssManagerEvChargerControlSwitch(SwitchEntity, RestoreEntity):

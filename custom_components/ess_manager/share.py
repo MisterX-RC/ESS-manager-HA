@@ -1,0 +1,271 @@
+"""Sharing the diagnostics with the maker (as of 2026.12.32) - off by default.
+
+Switched on ("Share diagnostics"), this installation asks the maker's server to
+take part. The maker compares the control code with the owner and approves;
+only then the diagnostics are sent, once a day after the efficiency measurement
+of noon, each installation at its own time. The packet is share_packet.py's.
+
+One way only: the server's answer is one word (`status`) out of a fixed list,
+and nothing else in it is read. Runs next to the cycle, not in it, so a
+diagnosis also arrives when the cycle itself fails.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import time
+from datetime import datetime, timedelta
+from typing import Any, Callable, Optional
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.json import ExtendedJSONEncoder
+from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
+
+from . import share_packet as packet
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+URL = "https://ess.homesweethome.top/in/v1"
+SERVER_KEY = "wD4syEr0el5v6fnOuwopATZRMePJUcsCicsIEQSwJlQ="      # the public half
+TICK = timedelta(minutes=5)
+TIMEOUT = 60
+FIRST_MINUTE, SPREAD_MINUTES = 12 * 60 + 30, 210         # sent between 12:30 and 16:00
+RETRY_S = (900, 1800, 3600, 7200, 14400)
+ASK_S, ASK_LATER_S = 300, 900                            # is it approved yet: the first hour, after that
+ASK_ENDED_S = 6 * 3600                                   # refused or gone: the maker can still change that
+
+ASKING = "asking"           # switched on, the request hasn't arrived yet
+PENDING = "pending"         # waits for the maker's approval
+APPROVED = "approved"
+REFUSED = "refused"
+GONE = "gone"               # the request expired, or the maker disconnected it
+CLOCK, FAILED = "clock", "failed"
+# what the server can say; anything else (a page of something in between) is a failure
+ANSWERS = ("received", "approved", "pending", "refused", "unknown", "clock", "old", "invalid", "too_big", "later")
+
+
+def _store(hass: HomeAssistant, entry_id: str) -> Store:
+    # private: the key in it is what makes this installation this installation
+    return Store(hass, 1, f"{DOMAIN}_{entry_id}_share", private=True)
+
+
+class Share:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass, self.entry = hass, entry
+        self.store = _store(hass, entry.entry_id)
+        self.on = False
+        self.state: Optional[str] = None
+        self.error: Optional[str] = None
+        self.sent: Optional[float] = None       # the last diagnosis that arrived
+        self.code: Optional[str] = None
+        self.listener: Optional[Callable[[], None]] = None
+        self._key: Optional[str] = None
+        self._system: Optional[str] = None
+        self._seq = 0
+        self._asked = 0.0
+        self._stop_due = False                  # switched off, the server doesn't know yet
+        self._tried: Optional[float] = None     # the diagnosis of this slot isn't tried again
+        self._next = 0.0
+        self._failures = 0
+        self._lock = asyncio.Lock()
+
+    async def async_load(self) -> None:
+        data = await self.store.async_load()
+        if not isinstance(data, dict):
+            return
+        self._key = data.get("key")
+        self.on, self.state, self.sent = bool(data.get("on")), data.get("state"), data.get("sent")
+        self._seq, self._asked = int(data.get("seq") or 0), float(data.get("asked") or 0)
+        self._stop_due = bool(data.get("stop_due"))
+        if self._key:
+            self._identify()
+
+    async def _async_save(self) -> None:
+        await self.store.async_save({
+            "key": self._key, "on": self.on, "state": self.state, "sent": self.sent, "seq": self._seq,
+            "asked": self._asked, "stop_due": self._stop_due,
+        })
+
+    def _identify(self) -> None:
+        key = packet.public_key(packet.load_key(self._key))
+        self._system = packet.system_id(key)
+        self.code = packet.control_code(key, base64.b64decode(SERVER_KEY))
+
+    def as_dict(self) -> dict[str, Any]:
+        """For the switch, the card and the diagnostics - never the key."""
+        return {
+            "state": self.state if self.on else None,
+            "control_code": self.code if self.on and self.state in (ASKING, PENDING, APPROVED) else None,
+            "last_sent": dt_util.utc_from_timestamp(self.sent).isoformat(timespec="seconds") if self.sent else None,
+            "error": self.error if self.on else None,
+        }
+
+    @callback
+    def _changed(self) -> None:
+        if self.listener:
+            self.listener()
+
+    # -- the switch --
+    async def async_set(self, on: bool) -> None:
+        """At once, whatever the network does: the server hears it in the background."""
+        if on == self.on:
+            return
+        if on and self._key is None:
+            self._key = packet.new_key()
+            self._identify()
+        self._stop_due = not on and self.state == APPROVED
+        self.on = on
+        if on:
+            self.sent = None        # the first one goes as soon as it's approved
+        self.state = ASKING if on else None
+        self.error = None
+        self._next, self._failures, self._tried = 0.0, 0, None
+        await self._async_save()
+        self._changed()
+        self.start()
+
+    @callback
+    def start(self, _now: Optional[datetime] = None) -> None:
+        if (self.on or self._stop_due) and not self._lock.locked():
+            self.entry.async_create_background_task(self.hass, self.async_tick(), f"{DOMAIN}_share")
+
+    # -- the work --
+    def slot(self, now: datetime) -> float:
+        """The last moment a diagnosis was due: once a day, each installation at its own time."""
+        minutes = FIRST_MINUTE + int(self._system[:8], 16) % SPREAD_MINUTES
+        local = dt_util.as_local(now)
+        at = local.replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
+        return (at if at <= local else at - timedelta(days=1)).timestamp()
+
+    async def async_tick(self) -> None:
+        async with self._lock:
+            # switched while it was busy: what's needed now follows right away
+            for _ in range(4):
+                before = (self.on, self.state)
+                try:
+                    await self._async_step()
+                except Exception as err:  # noqa: BLE001 - sharing never disturbs the planning
+                    _LOGGER.warning("ESS Manager (%s): sharing the diagnostics failed: %s", self.entry.title, type(err).__name__)
+                    _LOGGER.debug("Sharing failed", exc_info=True)
+                    self._failed(FAILED)
+                self._changed()
+                if (self.on, self.state) == before:
+                    return
+
+    async def _async_step(self) -> None:
+        now = time.time()
+        if now < self._next:
+            return
+        if not self.on:
+            if self._stop_due:
+                answer = await self._async_send(packet.STOP, {"wipe": False})
+                if answer is not None and not self.on:
+                    self._stop_due = False
+                    await self._async_save()
+            return
+        if self.state != APPROVED:
+            answer = await self._async_ask()
+            if answer == "unknown" and self.state == ASKING:
+                integration = await async_get_integration(self.hass, DOMAIN)
+                answer = await self._async_send(packet.ENROLL, {"name": self.entry.title, "version": str(integration.version)})
+                if answer == PENDING:
+                    self._asked = now
+            elif answer == "unknown" and self.state == PENDING and now - self._asked < 3600:
+                self.state, self._next = ASKING, now + ASK_LATER_S - 10     # it got lost on the way: ask again
+                await self._async_save()
+                return
+            await self._async_answered(answer)
+            if self.error is None and self.state == PENDING:
+                self._next = now + (ASK_S if now - self._asked < 3600 else ASK_LATER_S) - 10
+            elif self.error is None and self.state in (REFUSED, GONE):
+                self._next = now + ASK_ENDED_S
+        else:
+            slot = self.slot(dt_util.utcnow())
+            if (self.sent or 0) >= slot or self._tried == slot:
+                return
+            answer = await self._async_send(packet.DIAGNOSIS, await self._async_diagnosis())
+            if answer in ("invalid", "too_big"):        # the same again wouldn't help; tomorrow's may
+                self._tried, self.error = slot, FAILED
+            else:
+                if answer in ("received", "old"):
+                    self.sent = time.time()
+                await self._async_answered(answer)
+
+    async def _async_answered(self, answer: Optional[str]) -> None:
+        if not self.on or answer is None:       # switched off meanwhile, or the failure is already noted
+            return
+        state = {"unknown": GONE, "refused": REFUSED, "pending": PENDING, "approved": APPROVED}.get(answer)
+        if state is None and answer not in ("received", "old"):
+            self._failed(FAILED)
+            return
+        self.state = state or self.state
+        self.error, self._failures, self._next = None, 0, 0.0
+        await self._async_save()
+
+    def _failed(self, error: str) -> None:
+        self.error = error
+        self._next = time.time() + RETRY_S[min(self._failures, len(RETRY_S) - 1)] - 10
+        self._failures += 1
+
+    async def _async_diagnosis(self) -> dict[str, Any]:
+        """The same as the file from Download diagnostics."""
+        from .diagnostics import _jsonable, async_get_config_entry_diagnostics
+
+        # a copy, made here: the packing happens in another thread
+        return {"home_assistant": {"version": HA_VERSION},
+                "data": _jsonable(await async_get_config_entry_diagnostics(self.hass, self.entry))}
+
+    async def _async_send(self, kind: str, content: dict[str, Any]) -> Optional[str]:
+        """The server's answer; None when it can't be reached or the answer isn't its own."""
+        now = time.time()
+        self._seq = seq = max(int(now * 1000), self._seq + 1)
+        key = self._key
+
+        def pack() -> bytes:
+            return packet.seal(kind, seq, int(now), json.dumps(content, cls=ExtendedJSONEncoder, separators=(",", ":")).encode(),
+                               packet.load_key(key), base64.b64decode(SERVER_KEY))
+
+        await self._async_save()        # a number is never used twice, also not after a restart
+        return await self._async_request("post", "/send", await self.hass.async_add_executor_job(pack))
+
+    async def _async_ask(self) -> Optional[str]:
+        return await self._async_request("get", f"/status/{self._system}")
+
+    async def _async_request(self, method: str, path: str, data: Optional[bytes] = None) -> Optional[str]:
+        headers = {"User-Agent": "ESS-Manager", "Content-Type": "application/octet-stream"}
+        try:
+            async with asyncio.timeout(TIMEOUT):
+                async with async_get_clientsession(self.hass).request(
+                        method, URL + path, data=data, headers=headers, allow_redirects=False) as response:
+                    raw = await response.content.read(4096)
+            answer = json.loads(raw)
+            status = answer.get("status") if isinstance(answer, dict) else None
+        except Exception as err:  # noqa: BLE001 - no network, no server, a page of something in between
+            _LOGGER.debug("ESS Manager (%s): the server can't be reached: %s", self.entry.title, err)
+            status = None
+        if status == "clock":
+            self._failed(CLOCK)
+        elif status not in ANSWERS or status == "later":
+            self._failed(FAILED)
+        else:
+            return status
+        return None
+
+    async def async_forget(self) -> None:
+        """The installation is deleted: tell the server, once, and drop the key."""
+        await self.async_load()
+        if self._key and self.on and self.state == APPROVED:
+            try:
+                async with asyncio.timeout(10):
+                    await self._async_send(packet.STOP, {"wipe": False})
+            except TimeoutError:
+                pass
+        await self.store.async_remove()
