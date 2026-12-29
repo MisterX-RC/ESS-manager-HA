@@ -181,6 +181,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "sensor_watch": coordinator.watch.as_dict(),
         # (2026.12.25) the yearly capacity test: what's stored, and the day it's looking at
         "capacity_test": {"on": coordinator.ctest.on, "found": coordinator.ctest.found, **coordinator.ctest.as_store()},
+        # (2026.12.24.1) does the inverter follow the setpoint: per minute of a charge or sale
+        # [time, action, sent W, readback W, grid W, battery W, SOC, what's wrong]
+        "follow": {**coordinator.follow.as_store(), "usable": coordinator.follow.usable,
+                   "samples": [list(s) for s in coordinator.follow.samples]},
         # (2026.11.64) reloads of the integration behind the price sensor
         "price_reload": coordinator.price_reload.as_diag(),
         "balance_hold": getattr(coordinator, "_balance_hold", False),

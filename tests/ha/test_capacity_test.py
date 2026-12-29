@@ -287,6 +287,10 @@ async def test_the_whole_test(hass, freezer):
     assert not {"charge", "negative_price_charge"} & {r[1] for r in house.track}
     assert co.ctest.due(dt_util.now()) is False and co.data["capacity_test"]["state"] is None
 
+    # for the plan check none of this is a problem of the inverter
+    assert co.data["follow"]["state"] == "ok" and not co.data["follow"]["events"]
+    assert not [c for c in co.data["follow"]["changes"] if began.timestamp() <= c["at"] <= co.ctest.last["at"]]
+
     # the SmartShunt changed: its capacity over, the conversion off, and back again
     status = next(s.entity_id for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)
     async def press(what):

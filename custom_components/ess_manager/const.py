@@ -176,6 +176,12 @@ CONF_PRICE_VAT_PERCENT = "price_vat_percent"
 DEFAULT_PRICE_VAT_PERCENT = 21.0
 BATTERY_POWER_CHARGE_POSITIVE = "charge_positive"
 BATTERY_POWER_DISCHARGE_POSITIVE = "discharge_positive"
+# The total grid power, measured (as of 2026.12.24.1): optional, only to check
+# whether the inverter follows the setpoint - follow.py.
+CONF_GRID_POWER_ENTITY = "grid_power_entity"
+CONF_GRID_POWER_SIGN = "grid_power_sign"
+GRID_POWER_IMPORT_POSITIVE = "import_positive"
+GRID_POWER_EXPORT_POSITIVE = "export_positive"
 CONF_ENABLE_NEGATIVE_PRICE_PLAN = "enable_negative_price_plan"
 
 # Electric car charging from the home battery (as of 2026.10.11) - see ev.py.
@@ -294,6 +300,7 @@ SERVICE_EV_MANUAL = "ev_manual"
 SERVICE_MANUAL_SETPOINT = "manual_setpoint"
 # the capacity test's buttons (as of 2026.12.25)
 SERVICE_CAPACITY_TEST = "capacity_test"
+SERVICE_FOLLOW_SEEN = "plan_check_seen"
 SERVICE_HP_OVERRIDE = "heat_pump_override"
 SERVICE_HP_OVERRIDE_END = "heat_pump_override_end"
 

@@ -44,6 +44,7 @@ from . import thermostat
 from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
+from . import follow
 from . import sensor_watch as sw
 from . import price_incl as pi
 from . import price_reference
@@ -194,6 +195,9 @@ from .const import (
     USAGE_SOURCE_ENERGY_DASHBOARD,
     CONF_ENABLE_GRID_USE_PLAN,
     CONF_BATTERY_POWER_ENTITY,
+    CONF_GRID_POWER_ENTITY,
+    CONF_GRID_POWER_SIGN,
+    GRID_POWER_EXPORT_POSITIVE,
     CONF_PRICE_FORECAST,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
@@ -591,6 +595,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._later_buy: list[float] = []
         self._prices: dict[str, Any] = {"today": [], "tomorrow": [], "fault": False}
         self._price_sensor: dict[str, Any] = {}     # what the price sensor gave this cycle
+        # Does the inverter follow the setpoint (as of 2026.12.24.1) - follow.py.
+        self.follow = follow.Follow()
         # Sensors that stop updating (as of 2026.10.44) - sensor_watch.py.
         self.watch = sw.SensorWatch()
         # Floor control (as of 2026.10.23) - floor_control.py; the "Floor
@@ -743,6 +749,60 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # -- decision history (diagnostics, as of 2026.10.22) -----------------------
     _DECISION_KEYS = ("action", "value", "status", "error", "sending", "night_limit")
 
+    # -- does the inverter follow the setpoint (as of 2026.12.24.1) - follow.py --
+    def _follow_observation(self, conf: dict[str, Any], settings: ControlSettings, sent_w: Optional[float]) -> dict[str, Any]:
+        """What was sent last (the car's share included) and what's measured
+        now, all in W with + = from the grid / the battery charges."""
+        def measured(entity: Optional[str], negative: bool) -> Optional[float]:
+            value = _state_in_unit(self.hass, entity, ("kW",), 1000.0)
+            return None if value is None else -value if negative else value
+
+        entity = conf.get(CONF_GRID_SETPOINT_ENTITY)
+        separate = bool(entity) and entity != settings.target
+        value, state = _get_float_state(self.hass, entity, default=None) if entity else None, self.hass.states.get(entity) if entity else None
+        if value is not None and state is not None:
+            readback = control.readback_to_watts(
+                value, state.attributes.get("unit_of_measurement"), conf.get(CONF_GRID_SETPOINT_SIGN) or DEFAULT_GRID_SETPOINT_SIGN)
+        else:
+            readback = None if separate else self.controller.readback_power_w(settings)
+        car = self._ev_offset_w > 1000
+        return {
+            "action": self.controller.last_action, "asked_w": sent_w, "readback_w": readback,
+            "grid_w": measured(conf.get(CONF_GRID_POWER_ENTITY), conf.get(CONF_GRID_POWER_SIGN) == GRID_POWER_EXPORT_POSITIVE),
+            "battery_w": measured(conf.get(CONF_BATTERY_POWER_ENTITY), conf.get(CONF_BATTERY_POWER_SIGN) == BATTERY_POWER_DISCHARGE_POSITIVE),
+            "skip": self._night_loop is not None, "car": car,
+            "usable": sent_w is not None and (separate or bool(conf.get(CONF_GRID_POWER_ENTITY) or conf.get(CONF_BATTERY_POWER_ENTITY))),
+        }
+
+    def _follow_step(self, conf: dict[str, Any], now: datetime, obs: dict[str, Any], soc: float, min_soc: float,
+                     usage: list, card_plans: dict[str, Any], priced_units: int) -> Optional[dict[str, Any]]:
+        """Never in the way of the control: an error here is only logged."""
+        try:
+            ts = now.timestamp()
+            self.follow.step(ts, {
+                **obs, "soc": soc, "min_soc": min_soc,
+                "max_charge_w": float(conf.get(CONF_MAX_BATTERY_CHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_CHARGE_SPEED_KW)) * 1000,
+                "max_discharge_w": float(conf.get(CONF_MAX_BATTERY_DISCHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_DISCHARGE_SPEED_KW)) * 1000,
+                "house_w": float(usage[0] or 0.0) * 1000 if usage else 0.0,
+            }, obs["usable"])
+            items = [{"kind": i["kind"], "soc": i.get("soc"), "start": datetime.fromisoformat(i["start"]).timestamp(),
+                      "stop": datetime.fromisoformat(i["stop"]).timestamp()} for i in card_plans.get("all") or []]
+            settings = [round(float(e.native_value), 3) for k, e in sorted(self._numbers.items())
+                        if e.native_value is not None and k in follow.SETTINGS]
+            if self.ctest.busy:
+                self.follow.forget_plan()
+                return self.follow.attribute()
+            self.follow.note_plan(ts, items, soc, now.toordinal() * 96 + priced_units, settings)
+            return self.follow.attribute()
+        except Exception:  # noqa: BLE001 - only shown
+            _LOGGER.exception("ESS Manager (%s): the plan check failed", self.entry.title)
+            return None
+
+    async def async_follow_seen(self) -> None:
+        self.follow.seen()
+        await self.async_persist_state()
+        await self.async_refresh()
+
     def _record_decision(self, entry: dict[str, Any]) -> None:
         """Keep `entry` when what it decides differs from the previous one;
         drop what's older than DECISION_HISTORY_HOURS."""
@@ -803,6 +863,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.acc.restore(data.get("accuracy"))
             self.floor.restore(data.get("floor"))
             self.ctest.restore(data.get("capacity_test"))
+            self.follow.restore(data.get("follow"))
             if data.get("ev_manual_source") in evm.SOURCES:
                 self.ev_manual_source = data["ev_manual_source"]
             if "solar_mode" not in data:
@@ -1823,6 +1884,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "accuracy": self.acc.as_store(),
                 "floor": self.floor.as_store(),
                 "capacity_test": self.ctest.as_store(),
+                "follow": self.follow.as_store(),
                 "ev_manual_source": self.ev_manual_source,
             }
         )
@@ -4380,6 +4442,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # what was sent last, for the Status's "applied" check (as of
         # 2026.11.39) - without the car's offset, like the readback
         sent_w = self.controller.sent_power_w(control_settings)
+        # (as of 2026.12.24.1) what came of it since: judged at the end of the cycle
+        followed = self._follow_observation(conf, control_settings, sent_w)
         if sent_w is not None:
             sent_w -= self._ev_offset_w
         voltage_diff = self._get_voltage_diff(conf)
@@ -5419,6 +5483,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         control_attr = self.controller.as_attribute(control_settings, control_action, control_power_kw)
         control_attr["manual"] = self._manual_setpoint_attr(conf, control_settings)
         self._report_control_problem(now)
+        follow_attr = self._follow_step(
+            conf, now, followed, soc_now_percent, low_threshold_kwh / capacity_kwh * 100.0 if capacity_kwh else 0.0,
+            usage_forecast, card_plans, len(all_price))
         self._record_decision({
             "action": control_action,
             "power_kw": round(control_power_kw, 3),
@@ -5450,6 +5517,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "card_plans": card_plans,
             "control_power_kw": round(control_power_kw, 3),
             "control": control_attr,
+            "follow": follow_attr,
             "night_limit": {
                 "enabled": night_on, "active_now": night_now, "from": f"{forecasting.NIGHT_FROM_HOUR:02d}:00",
                 "until": f"{forecasting.NIGHT_UNTIL_HOUR:02d}:00", "charge_kw": night_charge_kw, "discharge_kw": night_discharge_kw,

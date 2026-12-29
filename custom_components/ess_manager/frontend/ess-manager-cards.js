@@ -77,6 +77,21 @@ const I18N = {
     ct_why_no_control: "Automatic control was off.", ct_why_control_off: "Automatic control was switched off.", ct_why_sensor: "A sensor of the battery gave no value.",
     ct_why_no_power: "The inverter gave (almost) no power any more. It may have a cut-off voltage of its own.", ct_why_too_long: "It took much longer than expected.",
     ct_why_gap: "Home Assistant was away for too long.", ct_why_update_failed: "ESS Manager couldn't work out its plan.", ct_why_user: "You stopped it.",
+    // does the inverter follow the plan (as of 2026.12.24.1)
+    vf_ok: "Plan followed", vf_problem: "The inverter didn't cooperate", vf_close: "Close", vf_got_it: "Got it",
+    vf_t_charge_stopped: "Battery stopped charging", vf_t_charge_not: "Battery didn't charge",
+    vf_t_sell_stopped: "Battery stopped selling", vf_t_sell_not: "Battery didn't sell", vf_t_other: "Setpoint not taken over",
+    vf_a_charge: "Charging", vf_a_negative_price_charge: "Charging at a negative price", vf_a_discharge: "Selling", vf_a_spike_discharge: "Spike sale",
+    vf_a_grid_use: "House from the grid", vf_a_solar_export: "Solar export", vf_a_idle: "Standby",
+    vf_until_now: "now", vf_asked: "Asked at the grid", vf_grid: "Really at the grid", vf_readback: "Setpoint in the inverter", vf_battery: "Battery",
+    vf_soc: (a, b) => (a === b ? `stays at ${a} %` : `from ${a} to ${b} %`),
+    vf_why_setpoint: "The inverter didn't take over the setpoint.", vf_why_power: "The inverter got the setpoint, but the power didn't follow.",
+    vf_over: (t) => `It's been fine again since ${t}.`, vf_day: "Last 24 hours", vf_nothing: "No charges, sales or changes of the plan.",
+    vf_run: (a, b) => `As planned: battery from ${a} to ${b} %.`, vf_changed: "Plan changed",
+    vf_c_buy_amount: (a, b) => `Charge to ${b} % instead of ${a} %`, vf_c_sell_amount: (a, b) => `Sell down to ${b} % instead of ${a} %`,
+    vf_c_buy_moved: (a, b) => `Charge at ${b} instead of ${a}`, vf_c_sell_moved: (a, b) => `Sale at ${b} instead of ${a}`,
+    vf_c_buy_dropped: (a) => `The charge of ${a} is off`, vf_c_sell_dropped: (a) => `The sale of ${a} is off`,
+    vf_w_prices: "Because of new prices.", vf_w_settings: "Because a setting was changed.", vf_w_forecast: "Because sun, usage or prices are now expected to be different.",
     st_none: "These settings aren't available yet.",
     st_tab_battery: "Battery", st_tab_power: "Power", st_tab_prices: "Prices", st_tab_care: "Upkeep",
     st_g_trade: "Buying and selling", st_g_reserve: "Reserve", st_g_battery: "Battery", st_g_speed: "Speed", st_g_smallest: "Smallest block",
@@ -392,6 +407,21 @@ const I18N = {
     ct_why_no_control: "Automatic control stond uit.", ct_why_control_off: "Automatic control is uitgezet.", ct_why_sensor: "Een sensor van de accu gaf geen waarde.",
     ct_why_no_power: "De omvormer leverde (bijna) geen vermogen meer. Mogelijk schakelt hij zelf uit op spanning.", ct_why_too_long: "Het duurde veel langer dan verwacht.",
     ct_why_gap: "Home Assistant was te lang weg.", ct_why_update_failed: "ESS Manager kon zijn planning niet maken.", ct_why_user: "Je hebt hem zelf gestopt.",
+    // volgt de omvormer de planning (vanaf 2026.12.24.1)
+    vf_ok: "Planning goed gevolgd", vf_problem: "De omvormer werkte niet mee", vf_close: "Sluiten", vf_got_it: "Begrepen",
+    vf_t_charge_stopped: "Accu stopte met laden", vf_t_charge_not: "Accu laadde niet",
+    vf_t_sell_stopped: "Accu stopte met verkopen", vf_t_sell_not: "Accu verkocht niet", vf_t_other: "Setpoint niet overgenomen",
+    vf_a_charge: "Laden", vf_a_negative_price_charge: "Laden bij negatieve prijs", vf_a_discharge: "Verkopen", vf_a_spike_discharge: "Piekverkoop",
+    vf_a_grid_use: "Huis uit het net", vf_a_solar_export: "Teruglevering", vf_a_idle: "Stand-by",
+    vf_until_now: "nu", vf_asked: "Gevraagd op het net", vf_grid: "Echt op het net", vf_readback: "Setpoint in de omvormer", vf_battery: "Accu",
+    vf_soc: (a, b) => (a === b ? `blijft op ${a} %` : `van ${a} naar ${b} %`),
+    vf_why_setpoint: "De omvormer nam het setpoint niet over.", vf_why_power: "De omvormer kreeg het setpoint, maar het vermogen volgde niet.",
+    vf_over: (t) => `Sinds ${t} gaat het weer goed.`, vf_day: "Laatste 24 uur", vf_nothing: "Niet geladen of verkocht, en de planning bleef gelijk.",
+    vf_run: (a, b) => `Volgens plan: accu van ${a} naar ${b} %.`, vf_changed: "Planning aangepast",
+    vf_c_buy_amount: (a, b) => `Laden tot ${b} % in plaats van ${a} %`, vf_c_sell_amount: (a, b) => `Verkopen tot ${b} % in plaats van ${a} %`,
+    vf_c_buy_moved: (a, b) => `Laden om ${b} in plaats van ${a}`, vf_c_sell_moved: (a, b) => `Verkopen om ${b} in plaats van ${a}`,
+    vf_c_buy_dropped: (a) => `Laden van ${a} gaat niet door`, vf_c_sell_dropped: (a) => `Verkopen van ${a} gaat niet door`,
+    vf_w_prices: "Door nieuwe prijzen.", vf_w_settings: "Door een gewijzigde instelling.", vf_w_forecast: "Omdat zon, verbruik of prijzen nu anders verwacht worden.",
     st_none: "Deze instellingen zijn nog niet beschikbaar.",
     st_tab_battery: "Accu", st_tab_power: "Vermogen", st_tab_prices: "Prijzen", st_tab_care: "Onderhoud",
     st_g_trade: "Inkopen en verkopen", st_g_reserve: "Reserve", st_g_battery: "Accu", st_g_speed: "Snelheid", st_g_smallest: "Kleinste blok",
@@ -2642,12 +2672,100 @@ class EssManagerStatusCard extends HTMLElement {
     </div>`;
   }
 
+  // -- does the inverter follow the plan (as of 2026.12.24.1) ---------------------------
+  // the check mark or triangle next to the status; without anything to check
+  // it with (or with Automatic control off) there's no icon at all
+  _followMark(problem, size) {
+    return problem
+      ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><path d="M12 3L22.5 21.5H1.5z" fill="#f2994a" stroke="#f2994a" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 9.5v5.5" stroke="#2b1604" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18.3" r="1.4" fill="#2b1604"/></svg>`
+      : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10" fill="#6fcf97"/><path d="M7 12.4l3.4 3.4L17 9" fill="none" stroke="#10251a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  _followIcon(follow) {
+    if (!follow) return "";
+    const problem = follow.state === "problem";
+    const label = this._t(problem ? "vf_problem" : "vf_ok");
+    return `<button type="button" class="vfbtn" title="${esc(label)}" aria-label="${esc(label)}">${this._followMark(problem, 22)}</button>`;
+  }
+
+  _followEvent(e, f) {
+    const pct = (v) => this._num(v, 0);
+    const kw = (v) => `${this._num(v, 1)} kW`;
+    const row = (label, value) => `<div class="vf-r"><span class="dim">${esc(label)}</span><b>${esc(value)}</b></div>`;
+    const has = (v) => v !== null && v !== undefined;
+    const soc = has(e.soc0) && has(e.soc1) ? this._t("vf_soc")(pct(e.soc0), pct(e.soc1)) : "";
+    const open = !e.to;
+    return `<div class="vf-it${open || !e.seen ? " o" : ""}"><b>${esc(`${f.time(e.from * 1000)} \u2013 ${open ? this._t("vf_until_now") : f.time(e.to * 1000)} \u00b7 ${this._t("vf_a_" + e.action)}`)}</b>
+      ${has(e.asked_kw) ? row(this._t("vf_asked"), kw(e.asked_kw)) : ""}${
+      e.what === "setpoint" && has(e.readback_kw) ? row(this._t("vf_readback"), kw(e.readback_kw)) : ""}${
+      has(e.grid_kw) ? row(this._t("vf_grid"), kw(e.grid_kw)) : ""}${
+      has(e.battery_kw) || soc ? row(this._t("vf_battery"), [has(e.battery_kw) ? kw(e.battery_kw) : "", soc].filter(Boolean).join(" \u00b7 ")) : ""}
+      <div class="dim" style="margin-top:6px">${esc(this._t("vf_why_" + e.what))}${open ? "" : ` ${esc(this._t("vf_over")(f.time(e.to * 1000)))}`}</div></div>`;
+  }
+
+  _renderFollow() {
+    const root = this.shadowRoot;
+    let el = root.querySelector(".vf-overlay");
+    const stateObj = this._hass.states[this._config.entity];
+    const follow = stateObj && stateObj.attributes.follow;
+    if (!this._followOpen || !follow) {
+      this._followOpen = false;
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "pp-overlay vf-overlay";
+      root.appendChild(el);
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-vfseen]")) this._hass.callService(ESS_DOMAIN, "plan_check_seen", { entity_id: this._config.entity });
+        if (ev.target === el || ev.target.closest(".pp-x") || ev.target.closest("[data-vfseen]")) { this._followOpen = false; this._renderFollow(); }
+      });
+      if (!this._followEsc) {
+        this._followEsc = (ev) => { if (ev.key === "Escape" && this._followOpen) { this._followOpen = false; this._renderFollow(); } };
+        window.addEventListener("keydown", this._followEsc);
+      }
+    }
+    const f = formats(this._hass);
+    const pct = (v) => this._num(v, 0);
+    const problem = follow.state === "problem";
+    const fresh = (e) => !e.to || !e.seen;
+    const events = [...(follow.events || [])].reverse();
+    const top = events.filter(fresh);
+    let title = this._t("vf_ok");
+    if (top.length) {
+      const e = top[0];
+      const side = { charge: "charge", negative_price_charge: "charge", discharge: "sell", spike_discharge: "sell" }[e.action];
+      title = this._t(side ? `vf_t_${side}_${e.stopped ? "stopped" : "not"}` : "vf_t_other");
+    }
+    const day = [
+      ...events.filter((e) => !fresh(e)).map((e) => [e.from, this._followEvent(e, f)]),
+      ...(follow.changes || []).map((c) => {
+        const at = (t) => `${this._weekday(new Date(t * 1000).toISOString())} ${f.time(t * 1000)}`;
+        // several times a day it's about tomorrow: with the day
+        const what = c.what === "amount" ? [pct(c.soc0), pct(c.soc1)] : c.what === "moved" ? [at(c.start0), at(c.start1)] : [at(c.start0)];
+        return [c.at, `<div class="vf-it"><b>${esc(`${f.time(c.at * 1000)} \u00b7 ${this._t("vf_changed")}`)}</b><div>${esc(this._t(`vf_c_${c.side}_${c.what}`)(...what))}</div><div class="dim">${esc(this._t("vf_w_" + c.why))}</div></div>`];
+      }),
+      ...(follow.runs || []).map((r) => [r.from, `<div class="vf-it"><b>${esc(`${f.time(r.from * 1000)} \u2013 ${f.time(r.to * 1000)} \u00b7 ${this._t("vf_a_" + r.action)}`)}</b>${
+        r.soc0 == null || r.soc1 == null ? "" : `<div class="dim">${esc(this._t("vf_run")(pct(r.soc0), pct(r.soc1)))}</div>`}</div>`]),
+    ].sort((a, b) => b[0] - a[0]).map(([, html]) => html).join("");
+    const inner = `<div class="pp-sheet" role="dialog" aria-label="${esc(title)}">
+      <div class="pp-grab"></div>
+      <div class="pp-head">${this._followMark(problem, 22)}<b>${esc(title)}</b><button class="pp-x" aria-label="${esc(this._t("vf_close"))}">\u2715</button></div>
+      ${top.map((e) => this._followEvent(e, f)).join("")}
+      ${day ? `<div class="pp-day">${esc(this._t("vf_day"))}</div>${day}` : top.length ? "" : `<div class="empty">${esc(this._t("vf_nothing"))}</div>`}
+      ${top.some((e) => !e.seen) ? `<div class="vf-b"><button type="button" data-vfseen>${esc(this._t("vf_got_it"))}</button></div>` : ""}
+    </div>`;
+    // only when it changed: a redraw would jump back to the top
+    if (el._inner !== inner) { el.innerHTML = inner; el._inner = inner; }
+  }
+
   // The planning panel (as of 2026.11.19): every plan from now on in time
   // order (card_plans.all), a 24-hour timeline on top; a sheet over the
   // page, closed with the cross, a tap outside it or Escape.
   _renderPanel(attrs, opt) {
     const root = this.shadowRoot;
-    let el = root.querySelector(".pp-overlay");
+    let el = root.querySelector(".pp-overlay:not(.vf-overlay)");
     if (!this._panelOpen) {
       if (el) el.remove();
       return;
@@ -2910,10 +3028,22 @@ class EssManagerStatusCard extends HTMLElement {
       .title { font-family: var(--ha-card-header-font-family, inherit); font-size: var(--ha-card-header-font-size, 24px); font-weight: var(--ha-card-header-font-weight, 500); letter-spacing: -0.012em; line-height: 1.2; flex-grow: 1; }
       .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--secondary-text-color, #a0a0a0); white-space: nowrap; }
       .status i { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+      .vfbtn { border: none; background: none; padding: 4px; margin: -4px; display: inline-flex; flex-shrink: 0; cursor: pointer; touch-action: manipulation; }
+      .vf-it { background: rgba(127,127,127,.12); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 13.5px; line-height: 1.45; }
+      .vf-it.o { box-shadow: inset 0 0 0 1.5px #f2994a; }
+      .vf-it b { font-weight: 600; }
+      .vf-it .dim { font-size: inherit; }
+      .vf-r { display: flex; justify-content: space-between; gap: 10px; }
+      .vf-r b { text-align: right; }
+      .pp-head svg { margin-right: 8px; }
+      .vf-b { display: flex; justify-content: flex-end; }
+      .vf-b button { font: inherit; font-weight: 600; border-radius: 999px; padding: 8px 18px; border: 1px solid rgba(127,127,127,.5); background: none; color: inherit; cursor: pointer; touch-action: manipulation; }
       .setbtn { border: none; cursor: pointer; background: rgba(127,127,127,.15); color: var(--secondary-text-color, #a0a0a0); display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit; font-size: 12px; height: 28px; border-radius: 999px; padding: 0 10px 0 8px; flex-shrink: 0; margin-left: 4px; white-space: nowrap; }
       .setbtn:hover { background: rgba(127,127,127,.25); color: var(--primary-text-color, #e8e8e8); }
       .top.tight .setbtn { width: 30px; height: 30px; padding: 0; }
       .top.tight .setbtn .lbl { display: none; }
+      .top.tighter { gap: 7px; }
+      .top.tighter .title { font-size: 18px; }
       .blocks, .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       @container card (max-width: 380px) { .blocks, .tiles { grid-template-columns: minmax(0, 1fr); } }
       /* three blocks (as of 2026.11.18): one row, a block without a plan a
@@ -3025,7 +3155,7 @@ class EssManagerStatusCard extends HTMLElement {
     const planHtml = `<div class="blocks${gridOn ? " three" : ""}${allNone ? " all-none" : ""}">${blockHtml.join("")}</div>
       <div class="tiles">${this._planTile("spike", attrs.spike_plan, opt)}${this._planTile("negative", attrs.negative_price_plan, opt)}</div>`;
     const changed = setCardContent(this, css, `
-      <div class="top"><span class="title">${esc(opt.title)}</span><span class="status"><i style="background:${dot}"></i>${esc(statusText(this._hass, stateObj.state))}</span>${settings}${toggle}</div>
+      <div class="top"><span class="title">${esc(opt.title)}</span>${this._followIcon(attrs.follow)}<span class="status"><i style="background:${dot}"></i>${esc(statusText(this._hass, stateObj.state))}</span>${settings}${toggle}</div>
       ${manual ? this._spBlock(ctl, manual, spObj, rbObj) + `<div class="paused" inert aria-disabled="true">${planHtml}</div>` : planHtml}
       ${timeline}
     `);
@@ -3043,6 +3173,9 @@ class EssManagerStatusCard extends HTMLElement {
       }
     }
     if (this._panelOpen) this._renderPanel(attrs, opt);
+    const followBtn = changed ? this.shadowRoot.querySelector(".vfbtn") : null;
+    if (followBtn) followBtn.addEventListener("click", () => { this._followOpen = true; this._renderFollow(); });
+    this._renderFollow();
     this._fitHeader();
     // and again once the browser has laid the card out at its real width
     requestAnimationFrame(() => this._fitHeader());
@@ -3055,7 +3188,14 @@ class EssManagerStatusCard extends HTMLElement {
     const title = top && top.querySelector(".title");
     if (!title || !top.querySelector(".setbtn")) return;
     top.classList.remove("tight");
-    if (title.scrollWidth > title.clientWidth) top.classList.add("tight");
+    top.classList.remove("tighter");
+    // the text's own width: scrollWidth is rounded and misses the last pixel
+    const text = document.createRange();
+    text.selectNodeContents(title);
+    const cut = () => title.scrollWidth > title.clientWidth || text.getBoundingClientRect().width > title.getBoundingClientRect().width + 0.1;
+    if (cut()) top.classList.add("tight");
+    // (as of 2026.12.24.1) with the plan check's icon next to it: a smaller title too
+    if (cut()) top.classList.add("tighter");
   }
 
   // -- the grid setpoint by hand (as of 2026.11.53) -----------------------------------
@@ -3167,6 +3307,8 @@ class EssManagerStatusCard extends HTMLElement {
     this._setSaved = {};
     this._setErr = {};
     this._panelOpen = false;
+    this._followOpen = false;
+    this._renderFollow();
     const sheet = this.shadowRoot.querySelector(".pp-overlay");
     if (sheet) sheet.remove();
     this._renderKey = null;

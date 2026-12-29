@@ -91,6 +91,8 @@ STATUS_ATTRIBUTES = [
     "control_action",
     "control_power_kw",
     "control",
+    # whether the inverter follows the setpoint (as of 2026.12.24.1) - follow.py
+    "follow",
     "night_limit",
     # The status card's Buy / Sell blocks (as of v0.5.0) - display.card_plans.
     "card_plans",

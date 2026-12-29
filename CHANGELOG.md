@@ -12,6 +12,17 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.26] - 2026-12-29
+
+Pre-release: everything of 2026.12.24.1 (the check mark or triangle that shows
+whether the inverter followed the plan, and the optional grid power sensor)
+together with the capacity test of 2026.12.25, which is still being tried out.
+For daily use there's 2026.12.24.1.
+
+### Changed
+- The plan check leaves the capacity test alone: what the test does isn't a
+  problem of the inverter, nor a change of the plan.
+
 ## [2026.12.25] - 2026-12-28
 
 ### Added
@@ -36,6 +47,31 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+
+## [2026.12.24.1] - 2026-12-29
+
+### Added
+- **Did the inverter do what the plan asked?** Next to the status on the status
+  card there's now a green check mark, or an orange triangle when the inverter
+  didn't cooperate - it didn't take over the setpoint, or the battery stopped
+  charging or selling while it was asked to.
+  - Tap it to see what happened: the power asked, the real power and the battery
+    level. **Got it** turns the triangle back into a check mark; a problem that's
+    over disappears by itself after a day.
+  - It also lists when **the plan itself changed**, e.g. "Charge to 40 % instead
+    of 80 % - because of new prices". So a change of plan can be told apart from
+    an inverter that didn't follow.
+  - It only counts when it's large and lasts 10 minutes, and not with a (nearly)
+    full or empty battery. Without anything to check it with, or with Automatic
+    control off, there's no icon.
+- **Total grid power sensor (optional)**, in Configure on the page with the
+  battery's power. With it the check compares the real power at the grid
+  connection with the setpoint, so a charging car isn't mistaken for an inverter
+  that doesn't follow.
+- What was asked and measured per minute is in the diagnostics.
+
+This release also brings what 2026.12.24 had as a pre-release: **the settings on
+the status card**, see below.
 
 ## [2026.12.24] - 2026-12-28
 
