@@ -210,7 +210,8 @@ The icon next to the status on the status card (as of 2026.12.24.1) tells
 whether the inverter did what was asked:
 
 - **Green check mark**: the plan was followed. The popup lists the charges and
-  sales of the last 24 hours, and when the plan itself changed and why - new
+  sales of the last 24 hours - also the one going on now (as of 2026.12.24.7) -
+  and when the plan itself changed and why - new
   prices, a changed setting, or a different forecast.
 - **Orange triangle**: the inverter didn't cooperate for at least 10 minutes.
   The popup shows what was asked, what was measured and what the battery did. It
