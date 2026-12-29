@@ -19,6 +19,9 @@ def _slots(values, t0=0):
     return {t0 + i * S: v for i, v in enumerate(values)}
 
 
+NOTHING = {"charge": {}, "discharge": {}, "odd": 0}
+
+
 def _dark(t):
     return True
 
@@ -42,10 +45,11 @@ def test_charging_and_selling_whatever_the_house_does():
 def test_what_doesnt_count():
     flat = _slots([3.0] * 5)
     ac = _slots([3.2] * 5)
-    assert night(ac, None, flat, lambda t: False)["charge"] == {}              # daylight
+    by_day = night(ac, None, flat, lambda t: False)
+    assert by_day["charge"] == {} and by_day["day"]["charge"]["3"][0] == 3     # daylight is kept apart
     assert night(_slots([3.2, 3.2]), None, flat, _dark)["charge"]["3"][0] == 1    # a gap in a sensor
     assert night(_slots([-3.2] * 5), None, flat, _dark)["odd"] == 3            # its direction reversed
-    assert night(_slots([0.1] * 5), None, _slots([0.05] * 5), _dark) == {"charge": {}, "discharge": {}, "odd": 0}
+    assert night(_slots([0.1] * 5), None, _slots([0.05] * 5), _dark) == {**NOTHING, "day": NOTHING}
     assert night(_slots([1, 2, 3, 4, 5]), None, _slots([1, 2, 3, 4, 5]), _dark)["charge"] == {}     # building up
 
 
@@ -62,7 +66,7 @@ def test_nights_the_store_and_other_sensors():
         m.add(i, i + 1, {"charge": {"4": [6, 100.0, float(dc)]}, "discharge": {}, "odd": 1})
     assert len(m.nights) == 45 and "0" not in m.nights and m.until == 50
     d = m.as_dict()
-    assert (d["charge"]["lowest_night"], d["charge"]["middle_night"], d["charge"]["highest_night"]) == (90.0, 91.0, 92.0)
+    assert (d["charge"]["lowest_day"], d["charge"]["middle_day"], d["charge"]["highest_day"]) == (90.0, 91.0, 92.0)
     assert d["discharge"] is None and d["odd_minutes"] == 225
     again = InverterEfficiency()
     again.restore(json.loads(json.dumps(m.as_store())))
@@ -114,13 +118,15 @@ async def test_in_the_cycle(hass, freezer, monkeypatch):
     got = (await async_get_config_entry_diagnostics(hass, entry))["coordinator"]["inverter_efficiency"]
     json.dumps(got)
     assert got["error"] is None and got["no_statistics"] == [] and got["odd_minutes"] == 0
-    assert got["charge"]["percent"] == pytest.approx(92.0, abs=0.1) and got["charge"]["nights"] == 4
+    assert got["charge"]["percent"] == pytest.approx(92.0, abs=0.1) and got["charge"]["days"] == 4
+    # power the inverters don't see, by day only: left out, and the card asks
+    assert got["daylight"]["state"] == "differs" and got["daylight"]["odd_minutes"] > 1000
     small = got["discharge"]["by_power"][0]
     assert got["discharge"]["percent"] is None and small["kw"] == "0.5-1" and small["percent"] == pytest.approx(85.0, abs=0.1)
     freezer.move_to(now + timedelta(days=1))
     await co.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(asked) == 5 and co.inverter_efficiency.as_dict()["nights"] == 5
+    assert len(asked) == 5 and co.inverter_efficiency.as_dict()["days"] == 5
 
 
 async def test_trouble_never_reaches_the_planning(hass, freezer, monkeypatch):
@@ -164,6 +170,7 @@ async def test_picked_in_configure(hass):
     picked = {k: SENSORS[k] for k in ("inverter_ac_in_entities", "inverter_ac_out_entities")}
     full = form["data_schema"]({**picked, "battery_power_entity": "sensor.shunt"})
     assert full["inverter_ac_in_entities"] == SENSORS["inverter_ac_in_entities"]
+    assert full["inverter_dc_solar"] is False
     res = await flow.async_step_system(full)
     assert res["step_id"] != "system" and flow._data["inverter_ac_out_entities"] == SENSORS["inverter_ac_out_entities"]
     form = await flow.async_step_system()
@@ -267,3 +274,73 @@ async def test_the_battery_in_the_cycle(hass, freezer, monkeypatch):
     eff = status.attributes["efficiency"]
     assert eff["battery"]["percent"] == pytest.approx(96.0, abs=0.1) and eff["set"] == [90, 95]
     assert set(eff["missing"]) == {*SENSORS["inverter_ac_in_entities"], *SENSORS["inverter_ac_out_entities"], "sensor.shunt"}
+
+
+# -- daylight counts too (as of 2026.12.24.5) --
+def _a_day(mppt=0.0, clipped=False, night_charge=True, loss=lambda p: 0.15 + 0.02 * p + 0.003 * p * p):
+    """Noon to noon: the sun (on an AC inverter at AC-out) charges, the house
+    empties the battery, a charge from the grid at night."""
+    ac_in, ac_out, dc = {}, {}, {}
+    for i in range(288):
+        t, hour = i * S, (12 + i / 12) % 24
+        light = 8 <= hour < 18
+        house = 0.5 + 0.3 * (i % 3)
+        sun = max(0.0, 7 - abs(hour - 13) * 1.4) if light else 0.0
+        if light:
+            batt = sun * 0.8 if sun > 0.4 else -1.3
+        else:
+            batt = 5.0 if night_charge and 2 <= hour < 5 else -1.2
+        into = batt - (mppt if light else 0.0)                       # what the inverter itself does
+        ac = into + loss(abs(into)) if into > 0 else -(abs(into) - loss(abs(into))) if into < 0 else 0.0
+        out = house - sun
+        ac_in[t], ac_out[t], dc[t] = ac + out, max(out, 0.0) if clipped else out, batt
+    return night(ac_in, ac_out, dc, lambda t: not 8 <= (12 + t / 3600) % 24 < 18)
+
+
+def _measured(result, dc_solar=False):
+    m = InverterEfficiency()
+    m.use(["a"], dc_solar)
+    for i in range(3):
+        m.add(i, i + 1, result)
+    return m
+
+
+def test_the_sun_on_an_ac_inverter():
+    dark, both = _measured(_a_day(), True).card(), _measured(_a_day()).card()
+    assert both["daylight"] == "used" and dark["daylight"] == "dc_solar" and not both["odd"]
+    assert both["days"] == dark["days"] == 3
+    assert len(dark["charge"]["points"]) == 1 and len(both["charge"]["points"]) >= 3        # over far more powers
+    assert dark["charge"]["loss"] is None and both["charge"]["loss"]
+    # and every point is right
+    for p, percent in both["charge"]["points"]:
+        assert percent == pytest.approx(100 * p / (p + 0.15 + 0.02 * p + 0.003 * p * p), abs=1.0)
+
+
+def test_a_summer_without_a_charge_at_night():
+    c = _measured(_a_day(night_charge=False)).card()
+    assert c["daylight"] == "used" and len(c["charge"]["points"]) >= 3
+
+
+@pytest.mark.parametrize("change", [dict(mppt=0.5), dict(mppt=1.0), dict(mppt=3.0), dict(clipped=True), dict(mppt=1.0, night_charge=False)])
+def test_daylight_that_isnt_right(change):
+    """An overlooked solar charger, or an AC-out that never goes below zero."""
+    m, dark = _measured(_a_day(**change)), _measured(_a_day(**change), True).card()
+    c = m.card()
+    assert c["daylight"] == "differs" and not c["odd"]
+    assert c["charge"] == dark["charge"] and c["discharge"] == dark["discharge"]
+    json.dumps(m.as_dict())
+
+
+def test_the_switch_needs_no_new_measurement():
+    m = _measured(_a_day())
+    before = m.card()
+    m.use(["a"], True)
+    assert m.nights and m.until == 3 and m.card()["daylight"] == "dc_solar"
+    m.use(["a"], False)
+    assert m.card() == before
+
+
+async def test_the_switch_in_the_cycle(hass):
+    base_states(hass, dt_util.now())
+    _, co = await _entry(hass, {**SENSORS, "inverter_dc_solar": True})
+    assert co.inverter_efficiency.dc_solar and co.inverter_efficiency.card()["daylight"] == "dc_solar"

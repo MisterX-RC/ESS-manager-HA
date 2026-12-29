@@ -184,6 +184,8 @@ GRID_POWER_EXPORT_POSITIVE = "export_positive"
 # phase / inverter, added up), only to measure the efficiency - inverter_efficiency.py.
 CONF_INVERTER_AC_IN_ENTITIES = "inverter_ac_in_entities"
 CONF_INVERTER_AC_OUT_ENTITIES = "inverter_ac_out_entities"
+# a solar charger (MPPT) on the battery: then only the dark counts (2026.12.24.5)
+CONF_INVERTER_DC_SOLAR = "inverter_dc_solar"
 CONF_ENABLE_NEGATIVE_PRICE_PLAN = "enable_negative_price_plan"
 
 # Electric car charging from the home battery (as of 2026.10.11) - see ev.py.

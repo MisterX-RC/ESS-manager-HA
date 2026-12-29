@@ -251,11 +251,17 @@ switching on or off don't matter.
 - These aren't the **grid meter** on the same page: that's the one at the grid
   connection the inverter steers on for the grid setpoint (one sensor, all phases
   together), used by the [plan check](control.md#plan-check).
-- Once a day, after noon, the past night is worked out from Home Assistant's
-  5-minute statistics - the first time all nights the recorder still has (10 by
-  default). So the sensors need a `state_class`. Only while it's dark, as a solar
-  charger charges the battery past the inverter, and only while the power is
-  steady.
+- Once a day, after noon, the past 24 hours are worked out from Home Assistant's
+  5-minute statistics - the first time all days the recorder still has (10 by
+  default). So the sensors need a `state_class`. Only while the battery's power is
+  steady: the 5 minutes before and after within 20 %.
+- **Solar panels on their own AC inverter** go through the same sum, so daylight
+  counts as well (as of 2026.12.24.5). Are they at the AC-out side, then that
+  sensor has to go below zero when they feed back.
+- **DC solar panels** (a solar charger, MPPT) charge the battery past the
+  inverters. Switch on *There are DC solar panels connected to the battery* and
+  only the hours it's dark count. When the outcome by day clearly isn't what it is
+  in the dark, ESS Manager leaves daylight out by itself and the card says so.
 - The outcome is on the status card, in the
   [settings screen](cards.md#the-settings-screen) under **Upkeep**: a chart of
   the efficiency per power - low at a small power, where the inverter's own

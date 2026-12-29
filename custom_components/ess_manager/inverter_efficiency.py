@@ -11,10 +11,13 @@ AC-out went to the battery, or came from it:
 The household is measured, so appliances switching don't matter. With several
 inverters (three phases) every side is the sum of its sensors.
 
-Worked out per night, from noon to noon, with the recorder's 5-minute means:
-only while it's dark - a solar charger (MPPT) charges the battery past the
-inverter - and only 5 minutes whose neighbours are about the same, so nothing
-of a start or stop is in it. For the diagnostics and the chart in the settings
+Worked out per day, from noon to noon, with the recorder's 5-minute means: only
+5 minutes whose neighbours are about the same, so nothing of a start or stop is
+in it. Solar panels on an AC inverter go through the same sum, at either side,
+so daylight counts as well (as of 2026.12.24.5). Not with DC solar: a solar
+charger (MPPT) charges the battery past the inverter. Dark and daylight are kept
+apart, so that setting can change, and daylight that contradicts the dark is
+left out (_daylight). For the diagnostics and the chart in the settings
 screen: nothing plans with it.
 
 The battery's own round trip comes from the Energy dashboard's battery meters
@@ -32,11 +35,13 @@ SLOT_S = 300
 MIN_KW = 0.2            # less at the battery: mostly the inverter's own usage and the meters' error
 STEADY_SHARE = 0.2      # the 5 minutes before and after within this share ...
 STEADY_KW = 0.1         # ... or this much
+DAY_APART = 0.04        # daylight and dark agree within this share of the power
+DAY_SLOTS = 12          # ... judged from this many 5 minutes
 PLAUSIBLE = (0.3, 1.1)  # outside it a sensor is missing, or has its direction reversed
 BANDS_KW = (0.5, 1.0, 2.0, 4.0, 7.0, 10.0)      # the battery's power, upper limits
 HIGH_KW = 1.0           # charges and sales: what the efficiency settings are about
 KEEP_NIGHTS = 45
-MIN_SLOTS = 3           # a night with fewer isn't in the spread, nor a power in the chart
+MIN_SLOTS = 3           # a day with fewer isn't in the spread, nor a power in the chart
 
 BATTERY_DAYS = 90
 BATTERY_MIN_DAYS = 14
@@ -60,18 +65,19 @@ def band(kw: float) -> int:
 
 
 def night(ac_in: Series, ac_out: Optional[Series], battery: Series, dark: Callable[[int], bool]) -> dict[str, Any]:
-    """One night: {"charge"/"discharge": {band: [slots, AC kWh, DC kWh]},
-    "odd": slots with an impossible outcome}. `ac_out` None: nothing is
+    """One day, from noon to noon, while it's dark: {"charge"/"discharge":
+    {band: [slots, AC kWh, DC kWh]}, "odd": slots with an impossible
+    outcome}; "day": the same for its daylight. `ac_out` None: nothing is
     connected there."""
-    out: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0}
+    day: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0}
+    night_: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0, "day": day}
     for t, dc in battery.items():
         if abs(dc) < MIN_KW or t not in ac_in or (ac_out is not None and t not in ac_out):
             continue
         beside = [battery.get(t - SLOT_S), battery.get(t + SLOT_S)]
         if any(v is None or abs(v - dc) > max(STEADY_SHARE * abs(dc), STEADY_KW) for v in beside):
             continue
-        if not dark(t):
-            continue
+        out = night_ if dark(t) else day
         ac = ac_in[t] - (ac_out[t] if ac_out is not None else 0.0)
         part = dc / ac if dc > 0 and ac > 0 else ac / dc if dc < 0 and ac < 0 else 0.0
         if not PLAUSIBLE[0] <= part <= PLAUSIBLE[1]:
@@ -81,7 +87,7 @@ def night(ac_in: Series, ac_out: Optional[Series], battery: Series, dark: Callab
         row[0] += 1
         row[1] = round(row[1] + abs(ac) * SLOT_S / 3600, 4)
         row[2] = round(row[2] + abs(dc) * SLOT_S / 3600, 4)
-    return out
+    return night_
 
 
 def fit_loss(points: list[tuple[float, float, float]]) -> Optional[list[float]]:
@@ -169,6 +175,7 @@ class InverterEfficiency:
         self.error: Optional[str] = None
         self.battery: Optional[dict[str, Any]] = None   # battery_round_trip()
         self.battery_until = 0
+        self.dc_solar = False                           # a solar charger on the battery: only the dark
         self._card: Optional[dict[str, Any]] = None
 
     def as_store(self) -> dict[str, Any]:
@@ -181,7 +188,9 @@ class InverterEfficiency:
             self.battery, self.battery_until = data.get("battery"), int(data.get("battery_until") or 0)
             self._card = None
 
-    def use(self, sources: Optional[list[Any]]) -> None:
+    def use(self, sources: Optional[list[Any]], dc_solar: bool = False) -> None:
+        if dc_solar != self.dc_solar:
+            self.dc_solar, self._card = dc_solar, None
         if sources != self.sources:
             self.nights, self.until, self.sources, self.missing, self.error = {}, 0, sources, [], None
             self.battery, self.battery_until, self._card = None, 0, None
@@ -191,18 +200,64 @@ class InverterEfficiency:
 
     def add(self, noon: int, until: int, result: Optional[dict[str, Any]]) -> None:
         self.until, self._card = until, None
-        if result and (result["charge"] or result["discharge"] or result["odd"]):
+        if result and any(part["charge"] or part["discharge"] or part["odd"] for part in self._parts(result, True, True)):
             self.nights[str(noon)] = result
         for key in sorted(self.nights, key=int)[:-KEEP_NIGHTS]:
             del self.nights[key]
 
+    @staticmethod
+    def _parts(result: dict[str, Any], dark: bool, daylight: bool) -> list[dict[str, Any]]:
+        return [*([result] if dark else []), *([result["day"]] if daylight and result.get("day") else [])]
+
+    def _sums(self, side: str, dark: bool, daylight: bool) -> dict[int, list[float]]:
+        out: dict[int, list[float]] = {}
+        for result in self.nights.values():
+            for part in self._parts(result, dark, daylight):
+                for key, row in part[side].items():
+                    to = out.setdefault(int(key), [0, 0.0, 0.0])
+                    for i in range(3):
+                        to[i] += row[i]
+        return out
+
+    def _odd(self, dark: bool, daylight: bool) -> int:
+        return sum(p["odd"] for r in self.nights.values() for p in self._parts(r, dark, daylight)) * SLOT_S // 60
+
+    def _daylight(self) -> str:
+        """"used"; "dc_solar" (set in Configure); or "differs": by day the
+        outcome is impossible or isn't what it is in the dark. Then a solar
+        charger was overlooked, or AC-out never goes below zero."""
+        if self.dc_solar:
+            return "dc_solar"
+        slots, odd = 0, self._odd(False, True) * 60 // SLOT_S
+        apart = weight = 0.0
+        for side in ("charge", "discharge"):
+            day, dark = self._sums(side, False, True), self._sums(side, True, False)
+            slots += sum(row[0] for row in day.values())
+            high = [sum(row[i] for key, row in day.items() if key >= band(HIGH_KW)) for i in range(3)]
+            if high[0] >= DAY_SLOTS and (_percent(side, high[1], high[2]) or 0.0) > 100.5:
+                return "differs"
+            for key in day.keys() & dark.keys():
+                if key < band(HIGH_KW):
+                    continue
+                # the loss at the day's power, as the dark has it: a band is wide
+                (p, loss), (p0, loss0) = (
+                    (dc * 3600 / (n * SLOT_S), abs(ac - dc) * 3600 / (n * SLOT_S) * (1 if (ac >= dc) == (side == "charge") else -1))
+                    for n, ac, dc in (day[key], dark[key]))
+                w = min(day[key][0], dark[key][0])
+                apart += w * (loss - loss0 - 0.04 * (p - p0)) / p
+                weight += w
+        if (odd >= DAY_SLOTS and odd > slots) or (weight >= DAY_SLOTS and abs(apart) / weight > DAY_APART):
+            return "differs"
+        return "used"
+
     def _side(self, side: str) -> Optional[dict[str, Any]]:
+        daylight = self._daylight() == "used"
         bands: dict[int, list[float]] = {}
-        per_night: list[float] = []
+        per_day: list[float] = []
         high = [0, 0.0, 0.0]
         for result in self.nights.values():
             mine = [0, 0.0, 0.0]
-            for key, row in result[side].items():
+            for key, row in [i for part in self._parts(result, True, daylight) for i in part[side].items()]:
                 to = [bands.setdefault(int(key), [0, 0.0, 0.0])]
                 if int(key) >= band(HIGH_KW):
                     to += [high, mine]
@@ -210,16 +265,16 @@ class InverterEfficiency:
                     for i in range(3):
                         target[i] += row[i]
             if mine[0] >= MIN_SLOTS:
-                per_night.append(_percent(side, mine[1], mine[2]))
+                per_day.append(_percent(side, mine[1], mine[2]))
         if not bands:
             return None
-        per_night.sort()
+        per_day.sort()
         return {
             # from HIGH_KW up, weighed by energy
-            "percent": _percent(side, high[1], high[2]), "from_kw": HIGH_KW, "nights": len(per_night),
-            "minutes": high[0] * SLOT_S // 60, "lowest_night": per_night[0] if per_night else None,
-            "middle_night": per_night[len(per_night) // 2] if per_night else None,
-            "highest_night": per_night[-1] if per_night else None,
+            "percent": _percent(side, high[1], high[2]), "from_kw": HIGH_KW, "days": len(per_day),
+            "minutes": high[0] * SLOT_S // 60, "lowest_day": per_day[0] if per_day else None,
+            "middle_day": per_day[len(per_day) // 2] if per_day else None,
+            "highest_day": per_day[-1] if per_day else None,
             "by_power": [{
                 "kw": f"{(0.0, *BANDS_KW)[i] or MIN_KW:g}-{BANDS_KW[i]:g}" if i < len(BANDS_KW) else f"{BANDS_KW[-1]:g}+",
                 "percent": _percent(side, row[1], row[2]), "minutes": row[0] * SLOT_S // 60,
@@ -234,7 +289,10 @@ class InverterEfficiency:
         if self.sources is None:
             return None
         if self._card is None:
-            out: dict[str, Any] = {"nights": len(self.nights), "battery": self.battery,
+            daylight = self._daylight()
+            days = sum(any(part["charge"] or part["discharge"] for part in self._parts(r, True, daylight == "used"))
+                       for r in self.nights.values())
+            out: dict[str, Any] = {"days": days, "daylight": daylight, "battery": self.battery,
                                    "missing": self.missing, "odd": False}
             minutes = 0
             for side in ("charge", "discharge"):
@@ -249,7 +307,7 @@ class InverterEfficiency:
                     "percent": percent, "points": [[b["mean_kw"], b["percent"]] for b in rows], "loss": fit_loss(points),
                     "together": round(percent * (half / 100) ** 0.5, 1) if percent is not None and half else None,
                 }
-            odd = sum(n["odd"] for n in self.nights.values()) * SLOT_S // 60
+            odd = self._odd(True, daylight == "used")
             out["odd"] = odd > 60 and odd > minutes      # mostly impossible outcomes: a sensor is reversed or missing
             self._card = out
         return self._card
@@ -259,8 +317,14 @@ class InverterEfficiency:
             return None
         return {
             "charge": self._side("charge"), "discharge": self._side("discharge"),
-            "nights": len(self.nights), "until": self.until or None,
-            "odd_minutes": sum(n["odd"] for n in self.nights.values()) * SLOT_S // 60,
+            "days": self.card()["days"], "until": self.until or None,
+            "odd_minutes": self._odd(True, False),
+            "daylight": {
+                "state": self._daylight(), "odd_minutes": self._odd(False, True),
+                **{f"{side}_{name}": [[band_, row[0] * SLOT_S // 60, _percent(side, row[1], row[2])]
+                                      for band_, row in sorted(self._sums(side, name == "dark", name == "day").items())]
+                   for side in ("charge", "discharge") for name in ("day", "dark")},
+            },
             "no_statistics": self.missing, "error": self.error, "battery": self.battery,
             "loss": {side: self.card()[side]["loss"] for side in ("charge", "discharge")},
         }

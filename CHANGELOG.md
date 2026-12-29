@@ -12,6 +12,19 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.5] - 2026-12-29
+
+### Changed
+- **The efficiency measurement uses daylight too.** Solar panels on their own AC
+  inverter go through the same sum of AC-in, AC-out and the battery, so the
+  hours with sun now count as well: more measurements, over more powers. The days
+  Home Assistant still has are worked out again by themselves.
+  - Are there **DC solar panels (MPPT)** connected to the battery, switch that on in
+    Configure, under the AC-in and AC-out sensors. Then only the hours it's dark
+    count, as before.
+  - When the outcome by day clearly differs from that in the dark, only the dark
+    is used and the card asks about DC solar panels.
+
 ## [2026.12.24.4] - 2026-12-29
 
 ### Added
