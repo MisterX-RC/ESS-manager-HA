@@ -45,6 +45,7 @@ from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
 from . import follow
+from .loop_time import LoopTime
 from . import sensor_watch as sw
 from . import price_incl as pi
 from . import price_reference
@@ -547,6 +548,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._loop_ts = 0.0
         # the duration of the last cycles in ms (as of 2026.10.44)
         self._cycle_ms: list[float] = []
+        # (as of 2026.12.24.2) of those, the time on the main loop itself
+        self._loop_cycle = LoopTime()
+        self._loop_fast = LoopTime()
+        self._loop_entities = LoopTime()
         self._ev_target: Optional[dict[str, Any]] = None
         # The heat pump model (as of 2026.10.16) - see heatpump_runtime.py.
         self.hp = HeatPumpRuntime()
@@ -1124,6 +1129,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return round(min(max(value, lo_kw), hi_kw), 3)
 
     async def async_fast_control(self) -> None:
+        """The fast loop, with its time on the main loop (as of 2026.12.24.2)
+        - nothing to follow: nothing to time."""
+        if self._fast:
+            await self._loop_fast.run(self._async_fast_control())
+
+    async def _async_fast_control(self) -> None:
         """The fast loop (as of 2026.10.41, every FAST_LOOP_SECONDS): while
         the house is taken from the grid or solar is exported, the grid
         setpoint follows the battery's power between the minute cycles.
@@ -4231,10 +4242,29 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Raspberry Pi."""
         started = time.perf_counter()
         try:
-            return await self._async_update_data_inner()
+            return await self._loop_cycle.run(self._async_update_data_inner())
         finally:
             self._cycle_ms.append(round((time.perf_counter() - started) * 1000.0, 1))
             del self._cycle_ms[:-60]
+
+    def async_update_listeners(self) -> None:
+        """The entities take over the cycle's outcome - on the main loop, timed."""
+        started = time.perf_counter()
+        try:
+            super().async_update_listeners()
+        finally:
+            took = time.perf_counter() - started
+            self._loop_entities.add(took, took)
+
+    def loop_timing(self) -> dict[str, Any]:
+        """How long the main loop was busy with it (ms) for the diagnostics
+        (as of 2026.12.24.2): the last 60 cycles, updating the entities
+        after them, and the fast loop's rounds."""
+        return {
+            "cycle": self._loop_cycle.as_dict(),
+            "entities": self._loop_entities.as_dict(),
+            "fast_loop": self._loop_fast.as_dict(),
+        }
 
     def cycle_timing(self) -> Optional[dict[str, Any]]:
         """The last 60 cycles' duration (ms) for the diagnostics."""

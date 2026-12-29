@@ -12,6 +12,13 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.27] - 2026-12-29
+
+Pre-release: everything of 2026.12.24.2 (how long ESS Manager keeps Home
+Assistant's main loop busy, in the diagnostics as `coordinator.loop_timing`)
+together with the capacity test, which is still being tried out. For daily use
+there's 2026.12.24.2.
+
 ## [2026.12.26] - 2026-12-29
 
 Pre-release: everything of 2026.12.24.1 (the check mark or triangle that shows
@@ -48,6 +55,20 @@ For daily use there's 2026.12.24.1.
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
 
+## [2026.12.24.2] - 2026-12-29
+
+### Added
+- **How long ESS Manager keeps Home Assistant's main loop busy** is in the
+  diagnostics: `coordinator.loop_timing`, for the cycles, updating the entities
+  and the fast loop, with the longest stretch in one go since the start.
+  `cycle_timing` is the total, which is mostly waiting for the database and the
+  worker threads. Nothing changes in how it plans or controls.
+
+Coming from 2026.12.23? Then these are new too: the check mark or triangle on
+the status card that shows whether the inverter followed the plan
+(2026.12.24.1), and the **Settings** button on that card for administrators
+(2026.12.24).
+
 ## [2026.12.24.1] - 2026-12-29
 
 ### Added
@@ -71,7 +92,7 @@ For daily use there's 2026.12.24.1.
 - What was asked and measured per minute is in the diagnostics.
 
 This release also brings what 2026.12.24 had as a pre-release: **the settings on
-the status card**, see below.
+the status card** - for administrators, behind the **Settings** button.
 
 ## [2026.12.24] - 2026-12-28
 

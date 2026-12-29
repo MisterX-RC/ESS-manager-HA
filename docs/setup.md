@@ -250,4 +250,6 @@ loads themselves) everything does.
 The Status sensor's attributes (~15 KB of forecasts and plans) are kept
 out of the recorder, and the diagnostics show what a cycle costs
 (`coordinator.cycle_timing`: last, average and longest of the last 60, in
-ms).
+ms). Most of that is waiting for the database and the worker threads;
+`coordinator.loop_timing` shows how long Home Assistant's own event loop was
+busy with it, and the longest stretch in one go.
