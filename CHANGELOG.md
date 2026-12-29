@@ -12,6 +12,12 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.34] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.8 (sharing the diagnostics is now in the
+normal version too, and has a **Share now** button) together with the capacity
+test, which is still being tried out. For daily use there's 2026.12.24.8.
+
 ## [2026.12.33] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.7 (the check mark's popup also lists the
@@ -110,6 +116,25 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+## [2026.12.24.8] - 2026-12-30
+
+### Added
+- **Share diagnostics** (off by default): ESS Manager can send its diagnostics to
+  the maker by itself, every night between 00:30 and 05:00, to improve the
+  software. On the status card under Settings > Upkeep (admins), or the switch on
+  the device page. After switching it on you get a control code; only when the
+  maker has compared it with you and approved is anything sent but the
+  installation's name and version.
+  - **Share now**, under the switch once you're connected, sends them at once.
+  - What goes along is the file of Download diagnostics, and per hour what you
+    bought, sold, generated and put into and took out of the battery - the first
+    time of the past year.
+  - It's sealed for the maker's server and signed with a key that stays in your
+    house. One way only: there's no lasting connection, and the server can't read
+    or control anything in your Home Assistant.
+  - More, also about what's in it:
+    [Sharing the diagnostics](docs/control.md#sharing-the-diagnostics).
+
 ## [2026.12.24.7] - 2026-12-30
 
 ### Fixed

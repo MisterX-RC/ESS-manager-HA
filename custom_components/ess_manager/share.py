@@ -76,6 +76,7 @@ class Share:
         self._asked = 0.0
         self._stop_due = False                  # switched off, the server doesn't know yet
         self._tried: Optional[float] = None     # the diagnosis of this slot isn't tried again
+        self._now = False                       # Share now was pressed, and it hasn't arrived yet
         self._next = 0.0
         self._failures = 0
         self._lock = asyncio.Lock()
@@ -130,10 +131,18 @@ class Share:
             self.sent = self.energy_to = None       # the first one goes as soon as it's approved, with a whole year
         self.state = ASKING if on else None
         self.error = None
-        self._next, self._failures, self._tried = 0.0, 0, None
+        self._next, self._failures, self._tried, self._now = 0.0, 0, None, False
         await self._async_save()
         self._changed()
         self.start()
+
+    async def async_send_now(self) -> bool:
+        """The card's Share now: outside the nightly one, which goes too. False when it didn't arrive."""
+        if not self.on or self.state != APPROVED:
+            raise ValueError("Sharing the diagnostics isn't on, or not approved yet")
+        self._now, self._next = True, 0.0
+        await self.async_tick()
+        return not self._now and self.error is None
 
     @callback
     def start(self, _now: Optional[datetime] = None) -> None:
@@ -193,13 +202,15 @@ class Share:
         else:
             slot = self.slot(dt_util.utcnow())
             # (2026.12.33) shared before the hours went along: those follow at once
-            if (self.sent or 0) >= slot and self.energy_to or self._tried == slot:
+            if not self._now and ((self.sent or 0) >= slot and self.energy_to or self._tried == slot):
                 return
             content, reaches = await self._async_diagnosis()
             answer = await self._async_send(packet.DIAGNOSIS, content)
             if answer in ("invalid", "too_big"):        # the same again wouldn't help; tomorrow's may
-                self._tried, self.error = slot, FAILED
+                self._tried, self.error, self._now = slot, FAILED, False
             else:
+                if answer is not None:
+                    self._now = False       # not arrived: it stays due, and is tried again
                 if answer in ("received", "old"):
                     self.sent, self.energy_to = time.time(), reaches or self.energy_to
                     self._tried = slot      # also when the hours couldn't be read: they go along tomorrow

@@ -150,6 +150,14 @@ plan_check_seen:
         entity:
           integration: ess_manager
           domain: sensor
+share_now:
+  fields:
+    entity_id:
+      example: sensor.ess_manager_status
+      selector:
+        entity:
+          integration: ess_manager
+          domain: sensor
 manual_setpoint:
   fields:
     entity_id:

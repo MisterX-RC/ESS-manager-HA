@@ -11,6 +11,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from homeassistant.core import Context
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -296,3 +298,73 @@ async def test_on_the_card(hass, server):
     await hass.async_block_till_done()
     state = next(s for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)
     assert state.attributes["card_entities"]["settings"]["share_diagnostics"] == SWITCH
+
+
+async def _share_now(hass, **kw):
+    await hass.services.async_call("ess_manager", "share_now", {}, blocking=True, **kw)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_share_now(hass, freezer, server, monkeypatch, hass_read_only_user):
+    async def hours(_hass, conf, known, now):
+        return {"start": 0, "solar": [1.0]}, int(now)
+
+    monkeypatch.setattr(sh, "async_energy_hours", hours)
+    freezer.move_to("2026-12-30 09:00:00+01:00")
+    entry, co = await _start(hass)
+    # off, or not approved yet: nothing goes out
+    for _ in range(2):
+        with pytest.raises(ServiceValidationError):
+            await _share_now(hass)
+        assert "diagnosis" not in server.kinds()
+        await _switch(hass, True)
+    server.state = "approved"
+    await _tick(hass, co, freezer, 5)
+    assert server.kinds().count("diagnosis") == 1
+    # at once, as often as asked, and the nightly one still goes
+    freezer.tick(60)
+    before = hass.states.get(SWITCH).attributes["last_sent"]
+    await _share_now(hass)
+    assert server.kinds().count("diagnosis") == 2 and hass.states.get(SWITCH).attributes["last_sent"] > before
+    await _tick(hass, co, freezer, 10)
+    assert server.kinds().count("diagnosis") == 2
+    await _tick(hass, co, freezer, 24 * 60)
+    assert server.kinds().count("diagnosis") == 3
+    # no server: it's told, tried again by itself, and then it's done
+    server.raw = "<html>"
+    with pytest.raises(HomeAssistantError):
+        await _share_now(hass)
+    assert hass.states.get(SWITCH).attributes["error"] == "failed"
+    server.raw = None
+    await _tick(hass, co, freezer, 20)
+    await _tick(hass, co, freezer, 20)
+    assert server.kinds().count("diagnosis") == 4 and hass.states.get(SWITCH).attributes["error"] is None
+    # pressed again although the last one couldn't be sent for a while: doesn't wait for that
+    server.raw = "<html>"
+    with pytest.raises(HomeAssistantError):
+        await _share_now(hass)
+    server.raw = None
+    await _share_now(hass)
+    assert server.kinds().count("diagnosis") == 5
+    # too big: not again and again
+    server.raw = '{"status": "too_big"}'
+    with pytest.raises(HomeAssistantError):
+        await _share_now(hass)
+    n = server.mock.call_count
+    await _tick(hass, co, freezer, 60)
+    assert server.mock.call_count == n
+    server.raw = None
+    # only for admins
+    with pytest.raises(Unauthorized):
+        await _share_now(hass, context=Context(user_id=hass_read_only_user.id))
+    # disconnected there: the state says so
+    server.state = "refused"
+    await _share_now(hass)
+    assert hass.states.get(SWITCH).attributes["state"] == "refused"
+    # switched off with one still due: nothing goes out any more
+    await _switch(hass, False)
+    with pytest.raises(ServiceValidationError):
+        await _share_now(hass)
+    n = server.kinds().count("diagnosis")
+    await _tick(hass, co, freezer, 24 * 60)
+    assert server.kinds().count("diagnosis") == n

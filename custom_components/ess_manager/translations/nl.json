@@ -790,6 +790,16 @@
           "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
         }
       }
+    },
+    "share_now": {
+      "name": "Diagnose nu delen",
+      "description": "De knop Nu delen op de statuskaart: stuurt de diagnose meteen naar de maker, als Diagnose delen aan staat en is goedgekeurd. De nachtelijke gaat ook gewoon.",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        }
+      }
     }
   }
 }
