@@ -233,6 +233,23 @@ async def async_fetch_5min_stats(hass: HomeAssistant, ids: Iterable[str], start:
     return result
 
 
+async def async_fetch_daily(hass: HomeAssistant, sums: Iterable[str], means: Iterable[str], start: datetime,
+                            end: datetime) -> dict[str, dict[int, float]]:
+    """Per day between start and end (local days, kept for good): each energy
+    statistic's `change` (kWh) and each power statistic's `mean` (kW), keyed
+    by the day's start (2026.12.24.4, the battery's round trip)."""
+    result: dict[str, dict[int, float]] = {}
+    for ids, field in ((set(sums), "change"), (set(means), "mean")):
+        if not ids:
+            continue
+        raw = await get_instance(hass).async_add_executor_job(
+            statistics_during_period, hass, start, end, ids, "day", {"energy": "kWh", "power": "kW"}, {field}
+        )
+        for sid, rows in raw.items():
+            result[sid] = {int(row["start"]): float(row[field]) for row in rows if row.get(field) is not None}
+    return result
+
+
 async def async_fetch_state_lists(hass: HomeAssistant, ids: Iterable[str], start: datetime,
                                   end: datetime) -> dict[str, list[tuple[float, str]]]:
     """The recorded states of each entity between start and end, the state

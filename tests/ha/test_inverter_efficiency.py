@@ -7,7 +7,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.ess_manager import coordinator as coord
 from custom_components.ess_manager.diagnostics import async_get_config_entry_diagnostics
-from custom_components.ess_manager.inverter_efficiency import InverterEfficiency, night, total
+from custom_components.ess_manager.inverter_efficiency import InverterEfficiency, battery_round_trip, fit_loss, night, total
 
 from .conftest import base_states
 from .test_cycle import _entry
@@ -169,3 +169,101 @@ async def test_picked_in_configure(hass):
     form = await flow.async_step_system()
     # and emptied again
     assert form["data_schema"]({**full, "inverter_ac_in_entities": []})["inverter_ac_in_entities"] == []
+
+
+# -- the chart: the loss line, and the battery's own round trip --
+def test_the_loss_line():
+    true = (0.07, 0.022, 0.0035)
+    pts = [(p, true[0] + true[1] * p + true[2] * p * p, 30.0) for p in (0.35, 0.8, 1.5, 3.0, 5.5, 9.0)]
+    assert fit_loss(pts) == pytest.approx(true, abs=1e-5)
+    assert fit_loss(pts[:2]) is None
+    # noise never gives a negative part: no efficiency that rises forever, or above 100 %
+    got = fit_loss([(1.0, 0.10, 1), (3.0, 0.12, 1), (6.0, 0.13, 1)])
+    assert min(got) >= 0 and got[0] > 0
+    assert fit_loss([(1.0, 0.0, 1), (3.0, 0.0, 1), (6.0, 0.0, 1)]) == [0, 0, 0]
+
+
+def _days(value, n=90):
+    return {i * 86400: value for i in range(n)}
+
+
+def test_the_battery_there_and_back():
+    # 10 kWh a day in, 9.6 out, the same level at the start and the end
+    got = battery_round_trip(_days(10.0), _days(9.6), _days(0.4 / 24), 50.0, 50.0, 30.0)
+    assert got["percent"] == pytest.approx(96.0, abs=0.05) and got["days"] == 90
+    # empty at the start and full at the end: that's not a loss
+    e, more = 0.96 ** 0.5, 27.0
+    out = (900 * e - more) * e
+    got = battery_round_trip(_days(10.0), _days(out / 90), _days((900 - out) / 90 / 24), 5.0, 95.0, 30.0)
+    assert got["percent"] == pytest.approx(96.0, abs=0.05)
+
+
+@pytest.mark.parametrize("change,reason", [
+    (dict(charged=_days(10.0, 10)), "too_little"),
+    (dict(charged=_days(1.0), discharged=_days(0.96)), "too_little"),
+    (dict(shunt_kw={}), "no_shunt"),
+    (dict(charged=_days(10.8), discharged=_days(9.0)), "ac_side"),          # the inverter's loss is in it
+    (dict(shunt_kw=_days(0.1)), "meters_differ"),
+    (dict(soc0=None), "no_soc"),
+    (dict(discharged=_days(10.2), shunt_kw=_days(-0.2 / 24)), "implausible"),
+])
+def test_the_battery_cant_be_worked_out(change, reason):
+    args = {**dict(charged=_days(10.0), discharged=_days(9.6), shunt_kw=_days(0.4 / 24), soc0=50.0, soc1=50.0, capacity_kwh=30.0), **change}
+    got = battery_round_trip(**args)
+    assert got["reason"] == reason and "percent" not in got
+
+
+def test_for_the_card():
+    m = InverterEfficiency()
+    assert m.card() is None
+    m.use(["a"])
+    assert m.card()["charge"] == {"percent": None, "points": [], "loss": None, "together": None}
+    m.add(1, 2, {"charge": {"3": [6, 1.5 / 0.93, 1.5], "4": [6, 3 / 0.94, 3.0], "5": [6, 4 / 0.93, 4.0], "1": [2, 1.0, 0.5]},
+                 "discharge": {"1": [6, 0.3, 0.35]}, "odd": 0})
+    m.take_battery(2, {"days": 90, "percent": 96.0})
+    c = m.card()
+    json.dumps(c)
+    assert [p[0] for p in c["charge"]["points"]] == [3.0, 6.0, 8.0] and c["charge"]["loss"]      # too few slots: not a point
+    assert c["charge"]["together"] == pytest.approx(c["charge"]["percent"] * 0.96 ** 0.5, abs=0.1)
+    assert c["discharge"]["percent"] is None and c["discharge"]["together"] is None and not c["odd"]
+    assert c is m.card()                                                    # not worked out every minute
+    m.add(2, 3, {"charge": {}, "discharge": {}, "odd": 100})
+    assert m.card()["odd"]
+
+
+async def test_the_battery_in_the_cycle(hass, freezer, monkeypatch):
+    from homeassistant.util import dt as u
+
+    now = datetime(2026, 12, 10, 12, 30, tzinfo=u.get_default_time_zone())
+    freezer.move_to(now)
+    asked = []
+
+    async def none(*args):
+        return {}
+
+    async def prefs(_hass):
+        return {"energy_sources": [{"type": "battery", "stat_energy_from": "sensor.out", "stat_energy_to": "sensor.in"}]}
+
+    async def daily(_hass, sums, means, start, end):
+        asked.append((start, end))
+        days = [int(start.timestamp()) + i * 86400 for i in range((end - start).days)]
+        return {"sensor.in": {d: 10.0 for d in days}, "sensor.out": {d: 9.6 for d in days},
+                "sensor.shunt": {d: -0.4 / 24 for d in days}}
+
+    async def means(_hass, ids, start, end, field="mean"):
+        return {i: {int(start.timestamp()): 50.0} for i in ids}
+
+    monkeypatch.setattr(coord, "async_fetch_5min_stats", none)
+    monkeypatch.setattr(coord, "async_get_energy_prefs", prefs)
+    monkeypatch.setattr(coord, "async_fetch_daily", daily)
+    monkeypatch.setattr(coord, "async_fetch_hourly_means", means)
+    base_states(hass, now)
+    _, co = await _entry(hass, {**SENSORS, "charge_efficiency_percent": 90, "discharge_efficiency_percent": 95})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await co.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(asked) == 1 and (asked[0][1] - asked[0][0]).days == 90 and asked[0][1].hour == 0
+    status = next(s for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)
+    eff = status.attributes["efficiency"]
+    assert eff["battery"]["percent"] == pytest.approx(96.0, abs=0.1) and eff["set"] == [90, 95]
+    assert set(eff["missing"]) == {*SENSORS["inverter_ac_in_entities"], *SENSORS["inverter_ac_out_entities"], "sensor.shunt"}

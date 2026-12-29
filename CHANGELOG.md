@@ -14,9 +14,9 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 
 ## [2026.12.29] - 2026-12-29
 
-Pre-release: everything of 2026.12.24.4 (the inverters' real efficiency in the
-diagnostics, measured with their own AC-in and AC-out sensors) together with the
-capacity test, which is still being tried out. For daily use there's 2026.12.24.4.
+Pre-release: everything of 2026.12.24.4 (the measured efficiency of the inverters
+and the battery, as a chart in the settings screen) together with the capacity
+test, which is still being tried out. For daily use there's 2026.12.24.4.
 
 ## [2026.12.28] - 2026-12-29
 
@@ -70,13 +70,17 @@ For daily use there's 2026.12.24.1.
 ## [2026.12.24.4] - 2026-12-29
 
 ### Added
-- **The inverters' real efficiency in the diagnostics (optional).** In Configure,
-  on the page with the battery's power, pick the inverters' own AC-in and AC-out
-  power sensors - one per inverter or phase, ESS Manager adds them up. Once a day
-  it works out from the past night what share reaches the battery when charging,
-  and what comes out of it when discharging, also per power. The first time it
-  uses the nights Home Assistant still has. Nothing in the planning changes. See
-  [Setup](docs/setup.md).
+- **The real efficiency, in a chart (optional).** In Configure, on the page with
+  the battery's power, pick the inverters' own AC-in and AC-out power sensors -
+  one per inverter or phase, ESS Manager adds them up. The settings screen on the
+  status card then shows under **Upkeep** the inverters' efficiency per power, for
+  charging and discharging.
+  - It's worked out once a day from the past night; the first time from all
+    nights Home Assistant still has.
+  - Under it the battery's own efficiency, from the Energy dashboard's battery
+    meters over the last 90 days, and both together next to what you've set.
+  - Nothing in the planning changes. The details are in the diagnostics. See
+    [Setup](docs/setup.md).
 
 ### Changed
 - In Configure it's clearer that **Total grid power** is the grid meter the

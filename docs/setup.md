@@ -262,11 +262,19 @@ switching on or off don't matter.
   default). So the sensors need a `state_class`. Only while it's dark, as a solar
   charger charges the battery past the inverter, and only while the power is
   steady.
-- The outcome is in the diagnostics (`coordinator.inverter_efficiency`): for
-  charging and discharging, in total from 1 kW and per power, with how much it
-  differs between the nights. Nothing in the planning uses it.
-- It's the inverter only. The efficiency settings also include the battery's own
-  losses, so they should be somewhat lower. DC loads directly on the battery
+- The outcome is on the status card, in the
+  [settings screen](cards.md#the-settings-screen) under **Upkeep**: a chart of
+  the efficiency per power - low at a small power, where the inverter's own
+  usage counts - with the line only as far as it's measured. The details are in
+  the diagnostics (`coordinator.inverter_efficiency`). Nothing in the planning
+  uses it.
+- Under the chart the **battery's** own efficiency is added, from the Energy
+  dashboard's battery meters over the last 90 days: what came out / what went in,
+  corrected for the battery level at the start and the end, half of the loss
+  each way. Those meters have to be at the DC side; ESS Manager checks that with
+  the battery power sensor and says so when it can't be worked out. **Together**
+  is what compares with the settings.
+- DC loads directly on the battery
   make both outcomes lower than they really are.
 
 **On a Raspberry Pi**: a cycle runs once a minute.

@@ -446,3 +446,7 @@ The names are shorter than those of the entities:
 The capacity test's voltages and power are only there while its switch is on.
 **Last test** shows the date and the outcome; **Show the outcome** puts the
 outcome back on the battery card.
+
+With the inverters' AC-in and AC-out sensors picked in Configure, **Upkeep** also
+shows their measured efficiency per power, and the battery's (as of
+2026.12.24.4) - see [Setup](setup.md).

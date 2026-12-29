@@ -95,6 +95,19 @@ const I18N = {
     vf_w_prices: "Because of new prices.", vf_w_settings: "Because a setting was changed.", vf_w_forecast: "Because sun, usage or prices are now expected to be different.",
     st_none: "These settings aren't available yet.",
     st_tab_battery: "Battery", st_tab_power: "Power", st_tab_prices: "Prices", st_tab_care: "Upkeep",
+    // the measured efficiency (as of 2026.12.24.4)
+    ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
+    ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
+    ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
+    ef_chart: (n) => `Measured over ${n} ${n === 1 ? "night" : "nights"}`,
+    ef_wait: "No measurement yet. It's worked out once a day after noon, from the hours it was dark.",
+    ef_missing: (s) => `No statistics of ${s}. Without those there's nothing to measure with.`,
+    ef_odd: "The measurements don't add up. Check the direction of the AC-in, AC-out and battery power sensors.",
+    ef_b_too_little: "Too little charged yet to work it out", ef_b_no_shunt: "The battery power has too little history",
+    ef_b_ac_side: "The Energy dashboard's battery meters are at the AC side, with the inverter's loss in them",
+    ef_b_meters_differ: "The Energy dashboard's battery meters and the battery power sensor don't agree",
+    ef_b_no_soc: "The battery level has too little history", ef_b_implausible: "The battery meters don't add up",
+    ef_b_no_meters: "No battery in the Energy dashboard",
     st_g_trade: "Buying and selling", st_g_reserve: "Reserve", st_g_battery: "Battery", st_g_speed: "Speed", st_g_smallest: "Smallest block",
     st_g_spike: "Spike sale", st_g_negative: "Negative price", st_g_planning: "Planning", st_g_full: "Full charge and balancing",
     st_min_soc_percent: "Buy below", st_min_soc_percent_d: "With a shortage of solar power",
@@ -426,6 +439,18 @@ const I18N = {
     vf_w_prices: "Door nieuwe prijzen.", vf_w_settings: "Door een gewijzigde instelling.", vf_w_forecast: "Omdat zon, verbruik of prijzen nu anders verwacht worden.",
     st_none: "Deze instellingen zijn nog niet beschikbaar.",
     st_tab_battery: "Accu", st_tab_power: "Vermogen", st_tab_prices: "Prijzen", st_tab_care: "Onderhoud",
+    ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
+    ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
+    ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
+    ef_chart: (n) => `Gemeten in ${n} ${n === 1 ? "nacht" : "nachten"}`,
+    ef_wait: "Nog geen meting. Die wordt eens per dag na 12:00 berekend, uit de uren dat het donker was.",
+    ef_missing: (s) => `Geen statistieken van ${s}. Zonder die kan er niet gemeten worden.`,
+    ef_odd: "De metingen kloppen niet met elkaar. Controleer de richting van de sensoren voor AC-in, AC-out en accuvermogen.",
+    ef_b_too_little: "Nog te weinig geladen om te berekenen", ef_b_no_shunt: "Het accuvermogen heeft te weinig geschiedenis",
+    ef_b_ac_side: "De accumeters in het Energie-dashboard zitten aan de AC-kant, met het verlies van de omvormer erin",
+    ef_b_meters_differ: "De accumeters in het Energie-dashboard en de sensor voor het accuvermogen verschillen te veel",
+    ef_b_no_soc: "Het accuniveau heeft te weinig geschiedenis", ef_b_implausible: "De accumeters kloppen niet met elkaar",
+    ef_b_no_meters: "Geen accu in het Energie-dashboard",
     st_g_trade: "Inkopen en verkopen", st_g_reserve: "Reserve", st_g_battery: "Accu", st_g_speed: "Snelheid", st_g_smallest: "Kleinste blok",
     st_g_spike: "Piekverkoop", st_g_negative: "Negatieve prijs", st_g_planning: "Planning", st_g_full: "Vol laden en balanceren",
     st_min_soc_percent: "Inkopen onder", st_min_soc_percent_d: "Bij een tekort aan zonnestroom",
@@ -2506,6 +2531,18 @@ const SETTINGS_CSS = `
   .st-row { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 7px 0; box-sizing: border-box; border-top: 1px solid rgba(127,127,127,.2); }
   .st-row:first-child { border-top: none; }
   .st-row.st-dim > * { opacity: .5; }
+  .st-box.ef { padding: 10px 12px; }
+  .ef-c { margin-bottom: 6px; }
+  .ef-c small, .ef-r small { font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
+  .ef-c svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+  .ef-c text { font-size: 11px; fill: var(--secondary-text-color, #a0a0a0); }
+  .ef-why { font-size: 13px; line-height: 1.4; padding: 4px 0 10px; }
+  .ef-r { display: grid; grid-template-columns: minmax(0, 1fr) 74px 88px; align-items: center; gap: 6px; padding: 7px 0; font-size: 14px; border-top: 1px solid rgba(127,127,127,.2); }
+  .ef-r.h { border-top: none; padding: 2px 0 6px; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
+  .ef-r small { display: block; line-height: 1.3; }
+  .ef-r b { font-weight: 400; text-align: right; white-space: nowrap; }
+  .ef-r.h svg { margin-right: 4px; }
+  .ef-r.s b, .ef-r.s span { font-weight: 600; }
   .st-n { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
   .st-n small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); }
   .st-n small.ok { color: #6fcf97; }
@@ -3446,6 +3483,71 @@ class EssManagerStatusCard extends HTMLElement {
     return `<div class="st-row${locked ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, note)}</div>${pm(-1, "\u2212", info.min)}${field}${pm(1, "+", info.max)}</div>`;
   }
 
+  // The measured efficiency per power (as of 2026.12.24.4): what's measured as
+  // points, the loss line through them only as far as there are measurements,
+  // and under it the inverters and the battery together next to what's set.
+  _effBox(eff, opt) {
+    if (!eff) return "";
+    const has = (v) => v !== null && v !== undefined;
+    const sides = [["charge", opt.buy_color, ""], ["discharge", opt.sell_color, "5 4"]];
+    const measured = sides.some(([side]) => eff[side].points.length);
+    const why = (eff.missing || []).length ? this._t("ef_missing")(eff.missing.map((id) => {
+      const st = this._hass.states[id];
+      return (st && st.attributes.friendly_name) || id;
+    }).join(", ")) : eff.odd ? this._t("ef_odd") : measured ? "" : this._t("ef_wait");
+    const pct = (v) => (has(v) ? `${this._num(v, 0)} %` : "\u2013");
+    const half = eff.battery && has(eff.battery.percent) ? Math.sqrt(eff.battery.percent * 100) : null;
+    const note = eff.battery && eff.battery.reason ? this._t("ef_b_" + eff.battery.reason) : eff.battery ? this._t("ef_battery_d")(eff.battery.days) : "";
+    const row = (name, about, a, b, strong) => `<div class="ef-r${strong ? " s" : ""}"><span>${esc(this._t(name))}${about ? `<small>${esc(about)}</small>` : ""}</span><b>${a}</b><b>${b}</b></div>`;
+    return `<div class="st-g"><div class="st-gt">${esc(this._t("ef_title"))}</div><div class="st-box ef">
+      ${why ? `<div class="ef-why">${esc(why)}</div>` : ""}${measured && !eff.odd ? this._effChart(eff, sides) : ""}
+      <div class="ef-r h"><span></span>${sides.map(([side, color, dash]) => `<b><svg width="14" height="8" aria-hidden="true"><path d="M0 4H14" stroke="${color}" stroke-width="2" stroke-dasharray="${dash && "4 3"}"/></svg>${esc(this._t("ef_" + side))}</b>`).join("")}</div>
+      ${row("ef_inverter", this._t("ef_inverter_d"), pct(eff.odd ? null : eff.charge.percent), pct(eff.odd ? null : eff.discharge.percent))}
+      ${row("ef_battery", note, pct(half), pct(half))}
+      ${row("ef_together", "", pct(eff.odd ? null : eff.charge.together), pct(eff.odd ? null : eff.discharge.together), true)}
+      ${row("ef_set", this._t("ef_set_d"), pct(eff.set[0]), pct(eff.set[1]))}
+    </div></div>`;
+  }
+
+  _effChart(eff, sides) {
+    const W = 360, H = 188, L = 34, R = 8, T = 10, B = 34;
+    const all = sides.flatMap(([side]) => eff[side].points);
+    const most = Math.max(...all.map((p) => p[0]));
+    const step = most > 12 ? 5 : most > 5 ? 2 : most > 2 ? 1 : 0.5;
+    const xMax = Math.ceil((most * 1.04) / step) * step;
+    // very low at a small power: that end may leave the chart, the rest stays readable
+    const yMin = Math.max(Math.min(Math.floor((Math.min(...all.map((p) => p[1])) - 2) / 10) * 10, 80), 50);
+    const yMax = Math.max(100, ...all.map((p) => p[1]));
+    const x = (v) => L + (v / xMax) * (W - L - R);
+    const y = (v) => T + ((yMax - Math.max(v, yMin)) / (yMax - yMin)) * (H - T - B);
+    const r1 = (v) => Math.round(v * 10) / 10;
+    let svg = "";
+    for (let v = yMin; v <= 100; v += 10) svg += `<line x1="${L}" x2="${W - R}" y1="${r1(y(v))}" y2="${r1(y(v))}" stroke="currentColor" stroke-opacity=".15"/><text x="${L - 5}" y="${r1(y(v) + 3.5)}" text-anchor="end">${v}%</text>`;
+    for (let v = 0; v <= xMax; v += step) svg += `<text x="${r1(x(v))}" y="${H - B + 14}" text-anchor="middle">${this._num(v, v % 1 ? 1 : 0)}</text>`;
+    svg += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">${esc(this._t("ef_axis"))}</text>`;
+    for (const [side, color, dash] of sides) {
+      const { points, loss } = eff[side];
+      if (loss && points.length > 1) {
+        const from = points[0][0], to = points[points.length - 1][0];
+        const d = [];
+        for (let i = 0; i <= 60; i++) {
+          const p = from * Math.pow(to / from, i / 60); // closer together where it bends
+          const lost = loss[0] + loss[1] * p + loss[2] * p * p;
+          d.push(`${r1(x(p))} ${r1(y(side === "charge" ? (100 * p) / (p + lost) : (100 * (p - lost)) / p))}`);
+        }
+        svg += `<path d="M${d.join("L")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${dash}"/>`;
+      }
+      svg += points.map(([p, v]) => {
+        const cx = r1(x(p)), cy = r1(y(v));
+        const text = `${this._t("ef_" + side)} ${this._num(p, 1)} kW: ${this._num(v, 0)} %`;
+        return `<g><title>${esc(text)}</title>${side === "charge" ? `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${color}"/>`
+          : `<path d="M${cx} ${r1(cy - 5.5)}l5.5 9.5h-11z" fill="${color}"/>`}</g>`;
+      }).join("");
+    }
+    const label = sides.map(([side]) => `${this._t("ef_" + side)}: ${eff[side].points.map(([p, v]) => `${this._num(p, 1)} kW ${this._num(v, 0)} %`).join(", ") || "\u2013"}`).join(". ");
+    return `<div class="ef-c"><small>${esc(this._t("ef_chart")(eff.nights))}</small><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg></div>`;
+  }
+
   _renderSettings(attrs, opt) {
     const root = this.shadowRoot;
     // never replace the field that's being typed in
@@ -3462,7 +3564,7 @@ class EssManagerStatusCard extends HTMLElement {
         rows += `<div class="st-row"><div class="st-n">${esc(this._t("st_test_last"))}${this._setNote("test_last", `${at} \u00b7 ${this._t("st_test_empty")(this._num(test.last.empty, 0))}`)}</div><button type="button" class="st-link" data-sttest>${esc(this._t("st_test_show"))}</button></div>`;
       }
       return rows ? `<div class="st-g"><div class="st-gt">${esc(this._t("st_g_" + group))}</div><div class="st-box">${rows}</div></div>` : "";
-    }).join("")]).filter(([, html]) => html);
+    }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt) : "")]).filter(([, html]) => html);
     const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
     const active = root.activeElement;
     const focus = active && ["data-sttab", "data-stsw", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
