@@ -32,9 +32,10 @@ ENGAGED_S = 300             # it had worked this long: "stopped" instead of "did
 SETPOINT_MIN_W = 1000.0     # setpoint and readback: at least this far apart ...
 SETPOINT_SHARE = 0.5        # ... and this share of what was sent
 ASKED_MIN_W = 1000.0        # a smaller setpoint isn't judged on power
-GRID_SHARE = 0.5            # less than this share at the grid isn't following
-BATTERY_SHARE = 0.5
-AT_MAX_SHARE = 0.7          # the battery at this share of its own maximum: it can't do more
+# (as of 2026.12.24.3) the power may stay this share behind what was asked (was half) ...
+POWER_MARGIN = 0.15
+POWER_MARGIN_MIN_W = 300.0  # ... and at least this much: a small setpoint varies more
+PARTIAL_SHARE = 0.5         # it did this share of it: "less than asked" instead of "didn't"
 # with only the battery's power: the house and the car take from the same
 # setpoint, so only a battery that does (almost) nothing says something
 BATTERY_ROOM_W = 1500.0
@@ -84,6 +85,10 @@ def judge(obs: dict[str, Any]) -> Optional[str]:
     return "power" if follows is False else None
 
 
+def _enough(power: float, asked: float) -> bool:
+    return power >= asked - max(POWER_MARGIN * asked, POWER_MARGIN_MIN_W)
+
+
 def _power_follows(obs: dict[str, Any], sign: int, asked: float, grid: Optional[float],
                    battery: Optional[float]) -> Optional[bool]:
     """True / False, or None when it can't or shouldn't be judged."""
@@ -96,14 +101,11 @@ def _power_follows(obs: dict[str, Any], sign: int, asked: float, grid: Optional[
         if sign < 0 and soc <= max(NEAR_EMPTY_SOC, (obs.get("min_soc") or 0.0) + NEAR_MIN_SOC):
             return None
     most = obs.get("max_charge_w" if sign > 0 else "max_discharge_w") or asked
-    if battery is not None and battery * sign >= AT_MAX_SHARE * most:
+    # the battery does what was asked, or its own maximum: it can't do more
+    if battery is not None and _enough(battery * sign, min(asked, most)):
         return True
     if grid is not None:
-        if grid * sign >= GRID_SHARE * asked:
-            return True
-        if battery is not None and battery * sign >= BATTERY_SHARE * min(asked, most):
-            return True
-        return False
+        return _enough(grid * sign, asked)
     if battery is None:
         return None
     # what the house (and the car) take of a charge, or add to a sale
@@ -220,6 +222,9 @@ class Follow:
         for key in ("asked_w", "readback_w", "grid_w", "battery_w"):
             if bad.get(key):
                 event[key[:-2] + "_kw"] = round(bad[key][0] / bad[key][1] / 1000.0, 1)
+        # it did charge or sell, only less than asked
+        event["partial"] = bool(bad["what"] == "power" and event.get("grid_kw") is not None and event.get("asked_kw")
+                                and event["grid_kw"] / event["asked_kw"] >= PARTIAL_SHARE)
 
     def _close(self, at: float) -> None:
         if self._bad and self._bad["event"] is not None and self._bad["event"]["to"] is None:

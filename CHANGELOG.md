@@ -12,6 +12,17 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.3] - 2026-12-29
+
+### Changed
+- **The plan check is stricter with the grid power sensor.** The orange triangle
+  now comes when the power at the grid stays more than 15 % (and at least 300 W)
+  below the setpoint for 10 minutes during a charge or sale - it was half. Not
+  when the battery is already at its own maximum speed, or nearly full or empty.
+  Without the grid power sensor nothing changes.
+- When it did charge or sell, only with less power, the popup says so: "Charged
+  less than asked".
+
 ## [2026.12.24.2] - 2026-12-29
 
 ### Added

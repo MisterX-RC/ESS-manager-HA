@@ -46,6 +46,7 @@ const I18N = {
     st_integration: "Integration", st_back: "Back", st_saved: "Saved", st_off: "off", st_days: "days", st_change: (n) => `Change ${n}`,
     // does the inverter follow the plan (as of 2026.12.24.1)
     vf_ok: "Plan followed", vf_problem: "The inverter didn't cooperate", vf_close: "Close", vf_got_it: "Got it",
+    vf_t_charge_less: "Charged less than asked", vf_t_sell_less: "Sold less than asked", vf_why_less: "The inverter got the setpoint, but stayed below it.",
     vf_t_charge_stopped: "Battery stopped charging", vf_t_charge_not: "Battery didn't charge",
     vf_t_sell_stopped: "Battery stopped selling", vf_t_sell_not: "Battery didn't sell", vf_t_other: "Setpoint not taken over",
     vf_a_charge: "Charging", vf_a_negative_price_charge: "Charging at a negative price", vf_a_discharge: "Selling", vf_a_spike_discharge: "Spike sale",
@@ -343,6 +344,7 @@ const I18N = {
     st_integration: "Integratie", st_back: "Terug", st_saved: "Opgeslagen", st_off: "uit", st_days: "dagen", st_change: (n) => `${n} aanpassen`,
     // volgt de omvormer de planning (vanaf 2026.12.24.1)
     vf_ok: "Planning goed gevolgd", vf_problem: "De omvormer werkte niet mee", vf_close: "Sluiten", vf_got_it: "Begrepen",
+    vf_t_charge_less: "Minder geladen dan gevraagd", vf_t_sell_less: "Minder verkocht dan gevraagd", vf_why_less: "De omvormer kreeg het setpoint, maar bleef eronder.",
     vf_t_charge_stopped: "Accu stopte met laden", vf_t_charge_not: "Accu laadde niet",
     vf_t_sell_stopped: "Accu stopte met verkopen", vf_t_sell_not: "Accu verkocht niet", vf_t_other: "Setpoint niet overgenomen",
     vf_a_charge: "Laden", vf_a_negative_price_charge: "Laden bij negatieve prijs", vf_a_discharge: "Verkopen", vf_a_spike_discharge: "Piekverkoop",
@@ -2492,7 +2494,7 @@ class EssManagerStatusCard extends HTMLElement {
       e.what === "setpoint" && has(e.readback_kw) ? row(this._t("vf_readback"), kw(e.readback_kw)) : ""}${
       has(e.grid_kw) ? row(this._t("vf_grid"), kw(e.grid_kw)) : ""}${
       has(e.battery_kw) || soc ? row(this._t("vf_battery"), [has(e.battery_kw) ? kw(e.battery_kw) : "", soc].filter(Boolean).join(" · ")) : ""}
-      <div class="dim" style="margin-top:6px">${esc(this._t("vf_why_" + e.what))}${open ? "" : ` ${esc(this._t("vf_over")(f.time(e.to * 1000)))}`}</div></div>`;
+      <div class="dim" style="margin-top:6px">${esc(this._t("vf_why_" + (e.partial ? "less" : e.what)))}${open ? "" : ` ${esc(this._t("vf_over")(f.time(e.to * 1000)))}`}</div></div>`;
   }
 
   _renderFollow() {
@@ -2528,7 +2530,7 @@ class EssManagerStatusCard extends HTMLElement {
     if (top.length) {
       const e = top[0];
       const side = { charge: "charge", negative_price_charge: "charge", discharge: "sell", spike_discharge: "sell" }[e.action];
-      title = this._t(side ? `vf_t_${side}_${e.stopped ? "stopped" : "not"}` : "vf_t_other");
+      title = this._t(side ? `vf_t_${side}_${e.partial ? "less" : e.stopped ? "stopped" : "not"}` : "vf_t_other");
     }
     const day = [
       ...events.filter((e) => !fresh(e)).map((e) => [e.from, this._followEvent(e, f)]),
