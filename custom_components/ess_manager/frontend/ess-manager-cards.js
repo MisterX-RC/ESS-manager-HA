@@ -87,8 +87,8 @@ const I18N = {
     vf_until_now: "now", vf_asked: "Asked at the grid", vf_grid: "Really at the grid", vf_readback: "Setpoint in the inverter", vf_battery: "Battery",
     vf_soc: (a, b) => (a === b ? `stays at ${a} %` : `from ${a} to ${b} %`),
     vf_why_setpoint: "The inverter didn't take over the setpoint.", vf_why_power: "The inverter got the setpoint, but the power didn't follow.",
-    vf_over: (t) => `It's been fine again since ${t}.`, vf_day: "Last 24 hours", vf_nothing: "No charges, sales or changes of the plan.",
-    vf_run: (a, b) => `As planned: battery from ${a} to ${b} %.`, vf_changed: "Plan changed",
+    vf_over: (t) => `It's been fine again since ${t}.`, vf_day: "Last 24 hours", vf_nothing: "No planned charges or sales, and the plan stayed the same.",
+    vf_run: (a, b) => `As planned: battery from ${a} to ${b} %.`, vf_running: (a, b) => `Going on now: battery from ${a} to ${b} % so far.`, vf_changed: "Plan changed",
     vf_c_buy_amount: (a, b) => `Charge to ${b} % instead of ${a} %`, vf_c_sell_amount: (a, b) => `Sell down to ${b} % instead of ${a} %`,
     vf_c_buy_moved: (a, b) => `Charge at ${b} instead of ${a}`, vf_c_sell_moved: (a, b) => `Sale at ${b} instead of ${a}`,
     vf_c_buy_dropped: (a) => `The charge of ${a} is off`, vf_c_sell_dropped: (a) => `The sale of ${a} is off`,
@@ -99,8 +99,8 @@ const I18N = {
     ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
     ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
-    sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Sends the diagnostics to the maker of ESS Manager once a day",
-    sh_what: "They hold your settings and measurements and the names of your sensors and cars, also when the car is home and what the house uses. The maker can only read along, not control anything.",
+    sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Every night the diagnostics file is shared with the secured server, to improve the software. There's no lasting connection, and the diagnostics server can't control anything.",
+    sh_what: "They hold your settings and measurements and the names of your sensors and cars, also when the car is home, and per hour what you use, generate, buy and sell - the first time of the past year.",
     sh_code: "Control code", sh_asking: "Sending the request\u2026", sh_pending: "Waiting for approval. Give the maker this code:",
     sh_approved: "Connected", sh_first: "The first one follows shortly", sh_sent: (t) => `Last sent ${t}`,
     sh_refused: "The request was refused.", sh_gone: "Not connected any more. Switch it off and on again to ask anew.",
@@ -438,8 +438,8 @@ const I18N = {
     vf_until_now: "nu", vf_asked: "Gevraagd op het net", vf_grid: "Echt op het net", vf_readback: "Setpoint in de omvormer", vf_battery: "Accu",
     vf_soc: (a, b) => (a === b ? `blijft op ${a} %` : `van ${a} naar ${b} %`),
     vf_why_setpoint: "De omvormer nam het setpoint niet over.", vf_why_power: "De omvormer kreeg het setpoint, maar het vermogen volgde niet.",
-    vf_over: (t) => `Sinds ${t} gaat het weer goed.`, vf_day: "Laatste 24 uur", vf_nothing: "Niet geladen of verkocht, en de planning bleef gelijk.",
-    vf_run: (a, b) => `Volgens plan: accu van ${a} naar ${b} %.`, vf_changed: "Planning aangepast",
+    vf_over: (t) => `Sinds ${t} gaat het weer goed.`, vf_day: "Laatste 24 uur", vf_nothing: "Geen geplande laadbeurt of verkoop, en de planning bleef gelijk.",
+    vf_run: (a, b) => `Volgens plan: accu van ${a} naar ${b} %.`, vf_running: (a, b) => `Nu bezig: accu tot nu toe van ${a} naar ${b} %.`, vf_changed: "Planning aangepast",
     vf_c_buy_amount: (a, b) => `Laden tot ${b} % in plaats van ${a} %`, vf_c_sell_amount: (a, b) => `Verkopen tot ${b} % in plaats van ${a} %`,
     vf_c_buy_moved: (a, b) => `Laden om ${b} in plaats van ${a}`, vf_c_sell_moved: (a, b) => `Verkopen om ${b} in plaats van ${a}`,
     vf_c_buy_dropped: (a) => `Laden van ${a} gaat niet door`, vf_c_sell_dropped: (a) => `Verkopen van ${a} gaat niet door`,
@@ -449,8 +449,8 @@ const I18N = {
     ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
     ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
-    sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Stuurt eens per dag de diagnose naar de maker van ESS Manager",
-    sh_what: "Daarin staan je instellingen en metingen en de namen van je sensoren en auto's, ook wanneer de auto thuis is en wat het huis verbruikt. De maker kan alleen meekijken, niets bedienen.",
+    sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Elke nacht wordt het diagnosebestand gedeeld met de beveiligde server, ter verbetering van de software. Er is geen blijvende verbinding en de diagnoseserver kan niets aansturen.",
+    sh_what: "Daarin staan je instellingen en metingen en de namen van je sensoren en auto's, ook wanneer de auto thuis is, en per uur wat je verbruikt, opwekt, inkoopt en verkoopt - de eerste keer van het afgelopen jaar.",
     sh_code: "Controlecode", sh_asking: "Aanvraag wordt verstuurd\u2026", sh_pending: "Wacht op goedkeuring. Geef deze code door aan de maker:",
     sh_approved: "Gekoppeld", sh_first: "De eerste volgt zo", sh_sent: (t) => `Laatst verstuurd ${t}`,
     sh_refused: "De aanvraag is afgewezen.", sh_gone: "Niet meer gekoppeld. Zet het uit en weer aan om het opnieuw te vragen.",
@@ -2803,8 +2803,9 @@ class EssManagerStatusCard extends HTMLElement {
         const what = c.what === "amount" ? [pct(c.soc0), pct(c.soc1)] : c.what === "moved" ? [at(c.start0), at(c.start1)] : [at(c.start0)];
         return [c.at, `<div class="vf-it"><b>${esc(`${f.time(c.at * 1000)} \u00b7 ${this._t("vf_changed")}`)}</b><div>${esc(this._t(`vf_c_${c.side}_${c.what}`)(...what))}</div><div class="dim">${esc(this._t("vf_w_" + c.why))}</div></div>`];
       }),
-      ...(follow.runs || []).map((r) => [r.from, `<div class="vf-it"><b>${esc(`${f.time(r.from * 1000)} \u2013 ${f.time(r.to * 1000)} \u00b7 ${this._t("vf_a_" + r.action)}`)}</b>${
-        r.soc0 == null || r.soc1 == null ? "" : `<div class="dim">${esc(this._t("vf_run")(pct(r.soc0), pct(r.soc1)))}</div>`}</div>`]),
+      // what's going on now (as of 2026.12.24.7) and what's done; without `to` it's still going on
+      ...[...(follow.now ? [follow.now] : []), ...(follow.runs || [])].map((r) => [r.from, `<div class="vf-it"><b>${esc(`${f.time(r.from * 1000)} \u2013 ${r.to ? f.time(r.to * 1000) : this._t("vf_until_now")} \u00b7 ${this._t("vf_a_" + r.action)}`)}</b>${
+        r.soc0 == null || r.soc1 == null ? "" : `<div class="dim">${esc(this._t(r.to ? "vf_run" : "vf_running")(pct(r.soc0), pct(r.soc1)))}</div>`}</div>`]),
     ].sort((a, b) => b[0] - a[0]).map(([, html]) => html).join("");
     const inner = `<div class="pp-sheet" role="dialog" aria-label="${esc(title)}">
       <div class="pp-grab"></div>

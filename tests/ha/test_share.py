@@ -125,7 +125,7 @@ async def test_from_request_to_daily(hass, freezer, server, hass_storage):
     key = hass_storage[f"ess_manager_{entry.entry_id}_share"]["data"]["key"]
     assert key not in json.dumps(content) and st.attributes["control_code"] not in json.dumps(content)
     assert hass.states.get(SWITCH).attributes["last_sent"]
-    # after that once a day, between 12:30 and 16:00
+    # after that every night, between 00:30 and 05:00
     sent = []
     for _ in range(3 * 24 * 12):
         n = len(server.got)
@@ -133,7 +133,7 @@ async def test_from_request_to_daily(hass, freezer, server, hass_storage):
         if len(server.got) > n:
             sent.append(dt_util.now())
     assert len(sent) == 3 and len({(t.hour, t.minute) for t in sent}) == 1
-    assert (12, 30) <= (sent[0].hour, sent[0].minute) <= (16, 5)
+    assert (0, 30) <= (sent[0].hour, sent[0].minute) <= (5, 5)
     seqs = [h["seq"] for h, _ in server.got]
     assert seqs == sorted(set(seqs))
     # a restart: still approved, nothing extra
@@ -220,7 +220,7 @@ async def test_a_lost_request_is_asked_again(hass, freezer, server):
 
 
 async def test_clock_and_too_big(hass, freezer, server):
-    freezer.move_to("2026-12-30 18:00:00+01:00")
+    freezer.move_to("2026-12-30 06:00:00+01:00")
     entry, co = await _start(hass)
     await _switch(hass, True)
     server.raw = '{"status": "clock", "now": 1}'
@@ -245,6 +245,49 @@ async def test_deleted_installation_says_goodbye(hass, freezer, server, hass_sto
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert server.kinds()[-1] == "stop" and f"ess_manager_{entry.entry_id}_share" not in hass_storage
+
+
+async def test_the_hours_go_along(hass, freezer, server, monkeypatch):
+    """(2026.12.33) a whole year the first time, then the last days; a failure never means sending again and again."""
+    asked, fail = [], []
+
+    async def hours(_hass, conf, known, now):
+        assert conf["battery_soc_entity"] == "sensor.soc"
+        if fail:
+            raise RuntimeError("recorder")
+        asked.append(known)
+        return {"start": 0, "solar": [1.0]}, int(now)
+
+    monkeypatch.setattr(sh, "async_energy_hours", hours)
+    freezer.move_to("2026-12-30 09:00:00+01:00")
+    entry, co = await _start(hass)
+    await _switch(hass, True)
+    server.state = "approved"
+    await _tick(hass, co, freezer, 5)
+    assert server.got[-1][1]["energy"] == {"start": 0, "solar": [1.0]} and asked == [None]
+    first = co.share.energy_to
+    await _tick(hass, co, freezer, 24 * 60)
+    assert asked == [None, first] and server.kinds().count("diagnosis") == 2
+    # it can't be read: the diagnosis goes without, once, and nothing is skipped the next time
+    reached = co.share.energy_to
+    fail.append(1)
+    await _tick(hass, co, freezer, 24 * 60)
+    assert "energy" not in server.got[-1][1] and co.share.energy_to == reached
+    # an installation of 2026.12.32 that already sent today: the hours follow at once, and only once
+    co.share.energy_to = None
+    co.share._tried = None
+    for _ in range(6):
+        await _tick(hass, co, freezer, 5)
+    assert server.kinds().count("diagnosis") == 4 and co.share.energy_to is None
+    fail.clear()
+    await _tick(hass, co, freezer, 24 * 60)
+    assert server.got[-1][1]["energy"] and co.share.energy_to
+    # disconnected and approved again there: from the start
+    server.state = "refused"
+    await _tick(hass, co, freezer, 24 * 60)
+    server.state = "approved"
+    await _tick(hass, co, freezer, 24 * 60)
+    assert asked[-1] is None
 
 
 async def test_on_the_card(hass, server):

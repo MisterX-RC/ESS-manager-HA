@@ -2,8 +2,9 @@
 
 Switched on ("Share diagnostics"), this installation asks the maker's server to
 take part. The maker compares the control code with the owner and approves;
-only then the diagnostics are sent, once a day after the efficiency measurement
-of noon, each installation at its own time. The packet is share_packet.py's.
+only then the diagnostics are sent, once every night (as of 2026.12.33, before
+in the afternoon) when yesterday has been worked out, each installation at its
+own time - with what came in and went out per hour (energy_hours.py). The packet is share_packet.py's.
 
 One way only: the server's answer is one word (`status`) out of a fixed list,
 and nothing else in it is read. Runs next to the cycle, not in it, so a
@@ -30,6 +31,7 @@ from homeassistant.util import dt as dt_util
 
 from . import share_packet as packet
 from .const import DOMAIN
+from .energy_hours import async_energy_hours
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,7 +39,7 @@ URL = "https://ess.homesweethome.top/in/v1"
 SERVER_KEY = "wD4syEr0el5v6fnOuwopATZRMePJUcsCicsIEQSwJlQ="      # the public half
 TICK = timedelta(minutes=5)
 TIMEOUT = 60
-FIRST_MINUTE, SPREAD_MINUTES = 12 * 60 + 30, 210         # sent between 12:30 and 16:00
+FIRST_MINUTE, SPREAD_MINUTES = 30, 270                   # sent between 00:30 and 05:00
 RETRY_S = (900, 1800, 3600, 7200, 14400)
 ASK_S, ASK_LATER_S = 300, 900                            # is it approved yet: the first hour, after that
 ASK_ENDED_S = 6 * 3600                                   # refused or gone: the maker can still change that
@@ -65,6 +67,7 @@ class Share:
         self.state: Optional[str] = None
         self.error: Optional[str] = None
         self.sent: Optional[float] = None       # the last diagnosis that arrived
+        self.energy_to: Optional[float] = None  # the hours of energy_hours.py the server has
         self.code: Optional[str] = None
         self.listener: Optional[Callable[[], None]] = None
         self._key: Optional[str] = None
@@ -84,14 +87,14 @@ class Share:
         self._key = data.get("key")
         self.on, self.state, self.sent = bool(data.get("on")), data.get("state"), data.get("sent")
         self._seq, self._asked = int(data.get("seq") or 0), float(data.get("asked") or 0)
-        self._stop_due = bool(data.get("stop_due"))
+        self._stop_due, self.energy_to = bool(data.get("stop_due")), data.get("energy_to")
         if self._key:
             self._identify()
 
     async def _async_save(self) -> None:
         await self.store.async_save({
             "key": self._key, "on": self.on, "state": self.state, "sent": self.sent, "seq": self._seq,
-            "asked": self._asked, "stop_due": self._stop_due,
+            "asked": self._asked, "stop_due": self._stop_due, "energy_to": self.energy_to,
         })
 
     def _identify(self) -> None:
@@ -124,7 +127,7 @@ class Share:
         self._stop_due = not on and self.state == APPROVED
         self.on = on
         if on:
-            self.sent = None        # the first one goes as soon as it's approved
+            self.sent = self.energy_to = None       # the first one goes as soon as it's approved, with a whole year
         self.state = ASKING if on else None
         self.error = None
         self._next, self._failures, self._tried = 0.0, 0, None
@@ -189,14 +192,17 @@ class Share:
                 self._next = now + ASK_ENDED_S
         else:
             slot = self.slot(dt_util.utcnow())
-            if (self.sent or 0) >= slot or self._tried == slot:
+            # (2026.12.33) shared before the hours went along: those follow at once
+            if (self.sent or 0) >= slot and self.energy_to or self._tried == slot:
                 return
-            answer = await self._async_send(packet.DIAGNOSIS, await self._async_diagnosis())
+            content, reaches = await self._async_diagnosis()
+            answer = await self._async_send(packet.DIAGNOSIS, content)
             if answer in ("invalid", "too_big"):        # the same again wouldn't help; tomorrow's may
                 self._tried, self.error = slot, FAILED
             else:
                 if answer in ("received", "old"):
-                    self.sent = time.time()
+                    self.sent, self.energy_to = time.time(), reaches or self.energy_to
+                    self._tried = slot      # also when the hours couldn't be read: they go along tomorrow
                 await self._async_answered(answer)
 
     async def _async_answered(self, answer: Optional[str]) -> None:
@@ -206,6 +212,8 @@ class Share:
         if state is None and answer not in ("received", "old"):
             self._failed(FAILED)
             return
+        if state == APPROVED and self.state != APPROVED:
+            self.energy_to = None           # maybe it was all deleted there
         self.state = state or self.state
         self.error, self._failures, self._next = None, 0, 0.0
         await self._async_save()
@@ -215,13 +223,22 @@ class Share:
         self._next = time.time() + RETRY_S[min(self._failures, len(RETRY_S) - 1)] - 10
         self._failures += 1
 
-    async def _async_diagnosis(self) -> dict[str, Any]:
-        """The same as the file from Download diagnostics."""
+    async def _async_diagnosis(self) -> tuple[dict[str, Any], Optional[int]]:
+        """The same as the file from Download diagnostics, and the energy per hour; what those hours reach to."""
         from .diagnostics import _jsonable, async_get_config_entry_diagnostics
 
         # a copy, made here: the packing happens in another thread
-        return {"home_assistant": {"version": HA_VERSION},
-                "data": _jsonable(await async_get_config_entry_diagnostics(self.hass, self.entry))}
+        content = {"home_assistant": {"version": HA_VERSION},
+                   "data": _jsonable(await async_get_config_entry_diagnostics(self.hass, self.entry))}
+        try:
+            hours, reaches = await async_energy_hours(self.hass, {**self.entry.data, **self.entry.options}, self.energy_to, time.time())
+        except Exception as err:  # noqa: BLE001 - the diagnosis goes anyway, the hours along with the next one
+            _LOGGER.warning("ESS Manager (%s): the energy per hour couldn't be read for sharing: %s", self.entry.title, type(err).__name__)
+            _LOGGER.debug("Energy per hour failed", exc_info=True)
+            return content, None
+        if hours:
+            content["energy"] = hours
+        return content, reaches
 
     async def _async_send(self, kind: str, content: dict[str, Any]) -> Optional[str]:
         """The server's answer; None when it can't be reached or the answer isn't its own."""

@@ -12,6 +12,21 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.33] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.7 (the check mark's popup also lists the
+charge or sale going on now) together with the capacity test and sharing the
+diagnostics, which are still being tried out. For daily use there's 2026.12.24.7.
+
+### Changed
+- **Share diagnostics: every night instead of in the afternoon** (between 00:30
+  and 05:00), so yesterday is complete in it. The text on the card says better
+  what it does.
+- **Share diagnostics: the energy per hour goes along** - bought, sold, solar,
+  into and out of the battery and the battery level, from the meters of the Energy
+  dashboard. The first time of the past year, right after the update when sharing
+  is already on; after that of the last days.
+
 ## [2026.12.32] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.6 together with the capacity test and the
@@ -95,6 +110,12 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+## [2026.12.24.7] - 2026-12-30
+
+### Fixed
+- **The green check mark said nothing was charged or sold during a charge.** The
+  popup only listed charges and sales that were done. The one going on now is
+  listed too, with how far the battery is. The check itself did look at it.
 
 ## [2026.12.24.6] - 2026-12-29
 

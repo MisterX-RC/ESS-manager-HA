@@ -218,3 +218,23 @@ async def test_in_the_cycle(hass, freezer):
     co.controller.enabled = False
     await co.async_refresh()
     assert co.data["follow"] is None
+
+
+def test_the_charge_going_on_now():
+    """(2026.12.24.7) during a charge the popup said nothing was charged: only a finished one was listed."""
+    f = Follow()
+    good, bad = {**OBS, "grid_w": 7000, "battery_w": 6500}, {**OBS, "grid_w": 600, "battery_w": 0}
+    f.step(60, {**OBS, "action": "idle", "asked_w": 0, "readback_w": 0}, True)
+    assert f.attribute()["now"] is None
+    t = _run(f, 60, 1, good)
+    assert f.attribute()["now"] == {"action": "charge", "from": 120, "soc0": 50.0, "soc1": 50.0}
+    t = _run(f, t, 30, {**good, "soc": 62.0})
+    assert f.attribute()["now"]["soc1"] == 62.0 and not f.attribute()["runs"]
+    f.step(t + 60, {**OBS, "action": "idle", "asked_w": 0, "readback_w": 0}, True)     # done: listed once
+    assert f.attribute()["now"] is None and len(f.attribute()["runs"]) == 1
+    t = _run(f, t + 60, 12, good)                                       # shortly after: the same one, going on again
+    assert f.attribute()["now"]["from"] == 120 and not f.attribute()["runs"]
+    t = _run(f, t, 12, bad)                                             # it went wrong: an event, not "going on"
+    assert f.attribute()["now"] is None and f.attribute()["state"] == "problem"
+    f.step(t + 60, good, False)
+    assert f.attribute() is None

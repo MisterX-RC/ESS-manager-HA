@@ -343,5 +343,8 @@ class Follow:
         if not self.usable:
             return None
         problem = any(e["to"] is None or not e["seen"] for e in self.events)
-        return {"state": "problem" if problem else "ok", "events": [dict(e) for e in self.events],
+        run = self._run
+        # (as of 2026.12.24.7) the charge or sale that's going on now; one that went wrong is an event
+        now = {k: run.get(k) for k in ("action", "from", "soc0", "soc1")} if run and not run["bad"] else None
+        return {"state": "problem" if problem else "ok", "now": now, "events": [dict(e) for e in self.events],
                 "runs": [dict(r) for r in self.runs], "changes": [dict(c) for c in self.changes]}

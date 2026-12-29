@@ -74,6 +74,14 @@ async def async_fetch_hourly_sums(
     return result
 
 
+async def async_fetch_hourly_change(hass: HomeAssistant, ids: Iterable[str], start: datetime, end: datetime) -> dict[str, dict[int, float]]:
+    """Each energy statistic's `change` (kWh) per hour between start and end, keyed by the hour's start (2026.12.33)."""
+    raw = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, start, end, set(ids), "hour", {"energy": "kWh"}, {"change"}
+    )
+    return {sid: {int(row["start"]): float(row["change"]) for row in rows if row.get("change") is not None} for sid, rows in raw.items()}
+
+
 async def async_fetch_hourly_means(
     hass: HomeAssistant,
     entity_ids: Iterable[str],
