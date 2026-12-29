@@ -46,7 +46,7 @@ from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
 from . import follow
-from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, night as efficiency_night, total as power_total
+from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, known_levels, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
 from . import sensor_watch as sw
 from . import price_incl as pi
@@ -3724,12 +3724,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             soc: list[Optional[float]] = [None, None]
             both = sorted(set(charged) & set(discharged))
             if both and soc_id:
-                hour = timedelta(hours=1)
-                first = dt_util.utc_from_timestamp(both[0])
-                for i, (a, b) in enumerate(((first, first + 3 * hour), (end - 3 * hour, end))):
-                    values = (await async_fetch_hourly_means(self.hass, [soc_id], a, b)).get(soc_id) or {}
-                    if values:
-                        soc[i] = values[min(values)] if i == 0 else values[max(values)]
+                levels = (await async_fetch_hourly_means(
+                    self.hass, [soc_id], dt_util.utc_from_timestamp(both[0]), end)).get(soc_id) or {}
+
+                def midnight_after(t: int) -> int:
+                    day = dt_util.as_local(dt_util.utc_from_timestamp(t))
+                    return int(datetime.combine(day.date() + timedelta(days=1), day.time(), end.tzinfo).timestamp())
+
+                known = await self.hass.async_add_executor_job(known_levels, {t: midnight_after(t) for t in both}, levels)
+                if known:
+                    first, last, *soc = known
+                    charged, discharged = ({t: v for t, v in m.items() if first <= t <= last} for m in (charged, discharged))
             result = battery_round_trip(charged, discharged, {t: v * sign for t, v in (days.get(battery) or {}).items()},
                                         soc[0], soc[1], self.get_number(NUM_BATTERY_CAPACITY_KWH, 30.0))
         if measured.sources == sources:
