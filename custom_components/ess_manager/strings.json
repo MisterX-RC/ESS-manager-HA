@@ -59,12 +59,16 @@
           "night_limit_enabled": "Limit the charge/discharge speed at night (22:00-07:00)",
           "battery_power_entity": "Battery power (sensor, optional) - for the house from the grid and solar export",
           "battery_power_sign": "Direction of that sensor",
-          "grid_power_entity": "Total grid power (sensor, optional) - to check whether the inverter follows the setpoint",
-          "grid_power_sign": "Direction of that sensor"
+          "grid_power_entity": "Grid meter: total grid power (sensor, optional) - the meter the Multi steers on for the grid setpoint",
+          "grid_power_sign": "Direction of the grid meter",
+          "inverter_ac_in_entities": "Inverters themselves: AC-in power (sensors, optional) - pick one per inverter or phase, they're added up",
+          "inverter_ac_out_entities": "Inverters themselves: AC-out power (sensors, optional) - pick one per inverter or phase, they're added up"
         },
         "data_description": {
           "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent.",
-          "grid_power_entity": "Optional. With it the check mark on the status card also compares the real power at the grid connection (all phases together) with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate."
+          "grid_power_entity": "Optional. The meter at your grid connection that the inverter uses to hold the grid setpoint - one sensor with all phases together. Not an inverter's own AC-in; those go below. With it the check mark on the status card compares the real power at the grid with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate.",
+          "inverter_ac_in_entities": "Optional. The inverters' own meters at the grid side, positive = from the grid. Three inverters: pick all three sensors (and not a total next to them). Only used to measure the inverters' efficiency, together with AC-out and the battery power above; the outcome is in the diagnostics.",
+          "inverter_ac_out_entities": "Optional. The inverters' own meters at the side of the house or the backup loads, positive = to the house. Leave it empty only when nothing is connected to AC-out."
         }
       },
       "plans": {
@@ -321,12 +325,16 @@
           "night_limit_enabled": "Limit the charge/discharge speed at night (22:00-07:00)",
           "battery_power_entity": "Battery power (sensor, optional) - for the house from the grid and solar export",
           "battery_power_sign": "Direction of that sensor",
-          "grid_power_entity": "Total grid power (sensor, optional) - to check whether the inverter follows the setpoint",
-          "grid_power_sign": "Direction of that sensor"
+          "grid_power_entity": "Grid meter: total grid power (sensor, optional) - the meter the Multi steers on for the grid setpoint",
+          "grid_power_sign": "Direction of the grid meter",
+          "inverter_ac_in_entities": "Inverters themselves: AC-in power (sensors, optional) - pick one per inverter or phase, they're added up",
+          "inverter_ac_out_entities": "Inverters themselves: AC-out power (sensors, optional) - pick one per inverter or phase, they're added up"
         },
         "data_description": {
           "night_limit_enabled": "On: the next page asks for a night charge and discharge speed. Between 22:00 and 07:00 those limit every other speed - normal, negative-price, spike and full charge. With the battery power sensor set (house from the grid) they limit the battery itself: the setpoint follows the battery's power so it charges and gives at most those speeds, more comes from the grid. Without it they limit the setpoint sent.",
-          "grid_power_entity": "Optional. With it the check mark on the status card also compares the real power at the grid connection (all phases together) with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate."
+          "grid_power_entity": "Optional. The meter at your grid connection that the inverter uses to hold the grid setpoint - one sensor with all phases together. Not an inverter's own AC-in; those go below. With it the check mark on the status card compares the real power at the grid with the setpoint, so a car or a busy house isn't mistaken for an inverter that doesn't cooperate.",
+          "inverter_ac_in_entities": "Optional. The inverters' own meters at the grid side, positive = from the grid. Three inverters: pick all three sensors (and not a total next to them). Only used to measure the inverters' efficiency, together with AC-out and the battery power above; the outcome is in the diagnostics.",
+          "inverter_ac_out_entities": "Optional. The inverters' own meters at the side of the house or the backup loads, positive = to the house. Leave it empty only when nothing is connected to AC-out."
         }
       },
       "plans": {

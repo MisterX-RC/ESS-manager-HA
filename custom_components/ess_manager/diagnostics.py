@@ -22,7 +22,7 @@ only hands it to whoever clicks the button.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Optional
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import __version__ as HA_VERSION
@@ -46,6 +46,8 @@ from .const import (
     CONF_FLOOR_SETPOINT_ENTITY,
     CONF_FLOOR_SLAB_ENTITY,
     CONF_FLOOR_SUPPLY_ENTITY,
+    CONF_CHARGE_EFFICIENCY_PERCENT,
+    CONF_DISCHARGE_EFFICIENCY_PERCENT,
     CONF_PRICE_ENTITY,
     CONF_PRICE_FORECAST,
     CONF_SOLAR_FORECAST_ENTITIES,
@@ -142,6 +144,14 @@ def _entity_snapshot(hass: HomeAssistant, entity_id: str, conf: dict[str, Any]) 
     return out
 
 
+def _inverter_efficiency(coordinator: Any, conf: dict[str, Any]) -> Optional[dict[str, Any]]:
+    measured = coordinator.inverter_efficiency.as_dict()
+    if measured is None:
+        return None
+    return {**measured, "set": {"charge": conf.get(CONF_CHARGE_EFFICIENCY_PERCENT),
+                                "discharge": conf.get(CONF_DISCHARGE_EFFICIENCY_PERCENT)}}
+
+
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     integration = await async_get_integration(hass, DOMAIN)
     conf = {**entry.data, **entry.options}
@@ -181,6 +191,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "loop_timing": coordinator.loop_timing(),
         # sensors that stopped updating (as of 2026.10.44): which report regularly, which are stuck
         "sensor_watch": coordinator.watch.as_dict(),
+        # (2026.12.24.4) the inverter's efficiency, measured with its own AC meters and the battery's
+        # power; `set` is what the plans count with - that's with the battery's own losses
+        "inverter_efficiency": _inverter_efficiency(coordinator, conf),
         # (2026.12.24.1) does the inverter follow the setpoint: per minute of a charge or sale
         # [time, action, sent W, readback W, grid W, battery W, SOC, what's wrong]
         "follow": {**coordinator.follow.as_store(), "usable": coordinator.follow.usable,

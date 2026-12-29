@@ -56,6 +56,8 @@ from .const import (
     CONF_GRID_POWER_SIGN,
     GRID_POWER_EXPORT_POSITIVE,
     GRID_POWER_IMPORT_POSITIVE,
+    CONF_INVERTER_AC_IN_ENTITIES,
+    CONF_INVERTER_AC_OUT_ENTITIES,
     CONF_EV_CARS,
     CONF_EV_CHARGER,
     CONF_EV_NOTIFY,
@@ -462,6 +464,14 @@ def _system_schema(defaults: dict[str, Any], seed_values: bool) -> vol.Schema:
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=GRID_POWER_SIGN_OPTIONS, mode=selector.SelectSelectorMode.LIST)
             ),
+            # (as of 2026.12.24.4) the inverters' own meters, one per inverter / phase:
+            # only to measure their efficiency
+            vol.Optional(
+                CONF_INVERTER_AC_IN_ENTITIES, default=list(defaults.get(CONF_INVERTER_AC_IN_ENTITIES) or [])
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
+            vol.Optional(
+                CONF_INVERTER_AC_OUT_ENTITIES, default=list(defaults.get(CONF_INVERTER_AC_OUT_ENTITIES) or [])
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
         }
     )
     if seed_values:

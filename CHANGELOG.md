@@ -12,6 +12,21 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.4] - 2026-12-29
+
+### Added
+- **The inverters' real efficiency in the diagnostics (optional).** In Configure,
+  on the page with the battery's power, pick the inverters' own AC-in and AC-out
+  power sensors - one per inverter or phase, ESS Manager adds them up. Once a day
+  it works out from the past night what share reaches the battery when charging,
+  and what comes out of it when discharging, also per power. The first time it
+  uses the nights Home Assistant still has. Nothing in the planning changes. See
+  [Setup](docs/setup.md).
+
+### Changed
+- In Configure it's clearer that **Total grid power** is the grid meter the
+  inverter steers on for the grid setpoint, not an inverter's own meter.
+
 ## [2026.12.24.3] - 2026-12-29
 
 ### Changed

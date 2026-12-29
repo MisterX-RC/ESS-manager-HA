@@ -16,10 +16,12 @@ import zlib
 from collections import deque
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 import aiohttp
+from astral import Observer
+from astral.sun import elevation
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -44,6 +46,7 @@ from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
 from . import follow
+from .inverter_efficiency import InverterEfficiency, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
 from . import sensor_watch as sw
 from . import price_incl as pi
@@ -191,6 +194,8 @@ from .const import (
     CONF_GRID_POWER_ENTITY,
     CONF_GRID_POWER_SIGN,
     GRID_POWER_EXPORT_POSITIVE,
+    CONF_INVERTER_AC_IN_ENTITIES,
+    CONF_INVERTER_AC_OUT_ENTITIES,
     CONF_PRICE_FORECAST,
     CONF_PRICE_INCL_MODE,
     CONF_PRICE_INCL_ENTITY,
@@ -205,7 +210,7 @@ from .controller import ControlSettings, EssController
 from .energy_source import async_get_energy_prefs
 from . import house_rc
 from .statistics_source import async_fetch_hourly_means, async_fetch_state_changes, async_fetch_hourly_sums, async_last_recorded_state
-from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_numeric_states, recorder_keep_days
+from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_5min_stats, async_fetch_numeric_states, recorder_keep_days
 from .usage_forecast import (
     SHORT_HOURS,
     _as_list,
@@ -337,6 +342,16 @@ def _report_times(hass: HomeAssistant, entity_id: Optional[str]) -> tuple[Option
     updated = state.last_updated.timestamp()
     reported = getattr(state, "last_reported", None)
     return (reported.timestamp() if reported is not None else updated), updated
+
+
+def _noon_before(noon: datetime, days: int = 1) -> datetime:
+    """The local noon `days` earlier - 23 or 25 hours when the clock changes."""
+    return datetime.combine(noon.date() - timedelta(days=days), noon.time(), noon.tzinfo)
+
+
+def _is_dark(latitude: float, longitude: float, ts: float) -> bool:
+    """The sun is far enough down for no solar power."""
+    return elevation(Observer(latitude, longitude), datetime.fromtimestamp(ts, timezone.utc)) < -3.0
 
 
 def _efficiency(percent: Any) -> float:
@@ -594,6 +609,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._price_sensor: dict[str, Any] = {}     # what the price sensor gave this cycle
         # Does the inverter follow the setpoint (as of 2026.12.24.1) - follow.py.
         self.follow = follow.Follow()
+        # (as of 2026.12.24.4) the inverter's measured efficiency, for the diagnostics
+        self.inverter_efficiency = InverterEfficiency()
+        self._efficiency_task: Optional[asyncio.Task] = None
+        self._efficiency_tried = 0.0
         # Sensors that stop updating (as of 2026.10.44) - sensor_watch.py.
         self.watch = sw.SensorWatch()
         # Floor control (as of 2026.10.23) - floor_control.py; the "Floor
@@ -850,6 +869,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.acc.restore(data.get("accuracy"))
             self.floor.restore(data.get("floor"))
             self.follow.restore(data.get("follow"))
+            self.inverter_efficiency.restore(data.get("inverter_efficiency"))
             if data.get("ev_manual_source") in evm.SOURCES:
                 self.ev_manual_source = data["ev_manual_source"]
             if "solar_mode" not in data:
@@ -1635,6 +1655,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "accuracy": self.acc.as_store(),
                 "floor": self.floor.as_store(),
                 "follow": self.follow.as_store(),
+                "inverter_efficiency": self.inverter_efficiency.as_store(),
                 "ev_manual_source": self.ev_manual_source,
             }
         )
@@ -3626,6 +3647,62 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         end = dt_util.start_of_local_day(now.date() + timedelta(days=3)).timestamp()
         return forecast.attribute(buy_of, int((end - forecast.start) // pf.UNIT))
 
+    def _maybe_measure_efficiency(self, conf: dict[str, Any], now: datetime) -> None:
+        """Once a day, after noon: the inverter's efficiency of the nights
+        since the last time, in the background (as of 2026.12.24.4)."""
+        ac_in, ac_out = list(conf.get(CONF_INVERTER_AC_IN_ENTITIES) or []), list(conf.get(CONF_INVERTER_AC_OUT_ENTITIES) or [])
+        battery = conf.get(CONF_BATTERY_POWER_ENTITY)
+        measured = self.inverter_efficiency
+        if not ac_in or not battery:
+            measured.use(None)
+            return
+        measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or ""])
+        local = dt_util.as_local(now)
+        noon = local.replace(hour=12, minute=0, second=0, microsecond=0)
+        if local < noon + timedelta(minutes=10):        # the last 5 minutes have to be in the statistics
+            noon = _noon_before(noon)
+        if (measured.until >= noon.timestamp() or now.timestamp() - self._efficiency_tried < 3600
+                or (self._efficiency_task is not None and not self._efficiency_task.done())):
+            return
+        self._efficiency_tried = now.timestamp()
+        self._efficiency_task = self.entry.async_create_background_task(
+            self.hass, self._async_measure_efficiency(ac_in, ac_out, battery, conf, noon), f"{DOMAIN}_inverter_efficiency")
+
+    async def _async_measure_efficiency(self, ac_in: list[str], ac_out: list[str], battery: str, conf: dict[str, Any],
+                                        noon: datetime) -> None:
+        """Night by night, so the main loop never has much to do at once."""
+        measured, sources = self.inverter_efficiency, self.inverter_efficiency.sources
+        sign = -1.0 if conf.get(CONF_BATTERY_POWER_SIGN) == BATTERY_POWER_DISCHARGE_POSITIVE else 1.0
+        starts = [_noon_before(noon)]
+        while len(starts) < max(recorder_keep_days(self.hass), 1) and starts[-1].timestamp() > measured.until:
+            starts.append(_noon_before(starts[-1]))
+        latitude, longitude = self.hass.config.latitude, self.hass.config.longitude
+        try:
+            for start in reversed(starts):
+                end = _noon_before(start, -1)
+                if end.timestamp() <= measured.until:
+                    continue
+                ids = [*ac_in, *ac_out, battery]
+                stats = await async_fetch_5min_stats(self.hass, ids, start, end, ("mean",))
+                series = {i: (stats.get(i) or {}).get("mean") or {} for i in ids}
+
+                def work() -> dict[str, Any]:
+                    return efficiency_night(
+                        power_total([series[i] for i in ac_in]), power_total([series[i] for i in ac_out]) if ac_out else None,
+                        {t: v * sign for t, v in series[battery].items()}, lambda t: _is_dark(latitude, longitude, t + 150))
+
+                result = await self.hass.async_add_executor_job(work)
+                if measured.sources != sources:         # Configure changed them meanwhile
+                    return
+                measured.missing = [i for i in ids if not series[i]]
+                measured.add(int(start.timestamp()), int(end.timestamp()), result)
+            measured.error = None
+        except Exception as err:  # noqa: BLE001 - only for the diagnostics; tried again within the hour
+            measured.error = f"{type(err).__name__}: {err}"
+            _LOGGER.debug("ESS Manager (%s): the inverter's efficiency couldn't be measured", self.entry.title, exc_info=True)
+            return
+        await self.async_persist_state()
+
     def _maybe_fetch_price_forecast(self, now: datetime) -> None:
         """Fetch the price forecast in the background, when something new can
         be expected (as of 2026.12.21 - price_schedule.py; the last try is
@@ -5198,6 +5275,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         control_attr = self.controller.as_attribute(control_settings, control_action, control_power_kw)
         control_attr["manual"] = self._manual_setpoint_attr(conf, control_settings)
         self._report_control_problem(now)
+        self._maybe_measure_efficiency(conf, now)
         follow_attr = self._follow_step(
             conf, now, followed, soc_now_percent, low_threshold_kwh / capacity_kwh * 100.0 if capacity_kwh else 0.0,
             usage_forecast, card_plans, len(all_price))
