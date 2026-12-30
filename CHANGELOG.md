@@ -12,6 +12,15 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.10] - 2026-12-30
+
+### Fixed
+- **The diagnostics lost what ESS Manager did before a restart of Home Assistant.**
+  The decisions of the last 24 hours were only kept in memory. They are kept over
+  a restart or an update now, with the time it was down as `stopped`. After a power
+  cut the last five minutes can be missing. The decision that was going on 24 hours
+  ago is in the list too, however old it is.
+
 ## [2026.12.24.9] - 2026-12-30
 
 ### Fixed

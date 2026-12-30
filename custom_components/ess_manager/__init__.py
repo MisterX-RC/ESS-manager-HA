@@ -314,6 +314,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Direct control: nobody supervises the battery while Home Assistant
         # is down, so don't leave a charge/discharge command running.
         await coordinator.controller.async_idle(coordinator.control_settings(), "Home Assistant stopping")
+        await coordinator.async_close_decisions("Home Assistant stopping")
         # floor control: the return setpoint back as it was, heat demand as the thermostat had it
         await coordinator.async_floor_release()
 
@@ -337,6 +338,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator: EssManagerCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("coordinator")
     if coordinator is not None:
         await coordinator.controller.async_idle(coordinator.control_settings(), "integration unloaded")
+        await coordinator.async_close_decisions("integration unloaded")
         # floor control (2026.10.23): the heat pump back to the thermostat
         await coordinator.async_floor_release()
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -348,6 +350,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         if not [v for v in hass.data[DOMAIN].values() if isinstance(v, dict) and "coordinator" in v]:
             async_unload_services(hass)
+    elif coordinator is not None:
+        coordinator.reopen_decisions()
     return unload_ok
 
 

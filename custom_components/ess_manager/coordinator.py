@@ -187,6 +187,8 @@ from .const import (
     UPDATE_INTERVAL_SECONDS,
     DECISION_HISTORY_HOURS,
     DECISION_HISTORY_MAX,
+    DECISION_SAVE_S,
+    DECISION_STOPPED,
     USAGE_SOURCE_CONSUMPTION_SENSOR,
     USAGE_SOURCE_ENERGY_DASHBOARD,
     CONF_ENABLE_GRID_USE_PLAN,
@@ -484,6 +486,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # only the moments the action, setpoint, status or control error
         # changed, kept for 24 hours (in memory - starts empty after a restart).
         self._decisions: deque[dict[str, Any]] = deque(maxlen=DECISION_HISTORY_MAX)
+        # (as of 2026.12.24.10) kept over a restart; not in the state above, that's written every minute
+        self.decision_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_decisions")
+        self._decisions_pending = False     # a write is on its way
+        self._decisions_closed = False      # stopped: nothing after it
         self._last_solar_mode: Optional[str] = None
         # the emergency reserve (as of 2026.12.14): until when it may be
         # refilled in the cheapest quarters, and the most it asks for in the
@@ -817,22 +823,67 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _record_decision(self, entry: dict[str, Any]) -> None:
         """Keep `entry` when what it decides differs from the previous one;
         drop what's older than DECISION_HISTORY_HOURS."""
+        if self._decisions_closed:
+            return
         now = dt_util.now()
         last = self._decisions[-1] if self._decisions else None
         if last is None or any(last.get(k) != entry.get(k) for k in self._DECISION_KEYS):
             self._decisions.append({"time": now.isoformat(timespec="seconds"), **entry})
+            # before the restore nothing is written: that would wipe what was kept
+            if self._restored and not self._decisions_pending:
+                self._decisions_pending = True
+                self.decision_store.async_delay_save(self._decisions_as_store, DECISION_SAVE_S)
         self._prune_decisions(now)
 
+    def _decisions_as_store(self) -> dict[str, Any]:
+        self._decisions_pending = False
+        return {"decisions": list(self._decisions)}
+
+    def _restore_decisions(self, stored: Any, seen: Any) -> None:
+        """The decisions from before a restart, in front of those since.
+        After a power cut the last one didn't go on until now: `seen` is when
+        the last cycle ran."""
+        now = dt_util.now()
+        kept = []
+        for row in (stored.get("decisions") if isinstance(stored, dict) else None) or []:
+            at = dt_util.parse_datetime(row["time"]) if isinstance(row, dict) and isinstance(row.get("time"), str) else None
+            if at is not None and at.tzinfo is not None and at <= now:
+                kept.append((at, row))
+        if not kept:
+            return
+        last, row = kept[-1]
+        if row.get("action") != DECISION_STOPPED:
+            until = dt_util.parse_datetime(seen) if isinstance(seen, str) else None
+            until = max(until, last) if until is not None and until.tzinfo is not None and until <= now else last
+            kept.append((until, {"time": until.isoformat(timespec="seconds"), "action": DECISION_STOPPED, "status": "stopped without notice"}))
+        self._decisions = deque([*(row for _, row in kept), *self._decisions], maxlen=DECISION_HISTORY_MAX)
+        self._prune_decisions(now)
+
+    async def async_close_decisions(self, reason: str) -> None:
+        """Home Assistant stops or the integration is unloaded: nothing is
+        decided until it's back, and what was decided is written now."""
+        if self._decisions_closed or not self._restored:
+            return
+        self._record_decision({"action": DECISION_STOPPED, "status": reason})
+        self._decisions_closed = True
+        await self.decision_store.async_save(self._decisions_as_store())
+
+    def reopen_decisions(self) -> None:
+        self._decisions_closed = False
+
     def _prune_decisions(self, now: datetime) -> None:
+        # the one that was going on 24 hours ago stays, however old it is: without
+        # it nobody knows what was done from there to the next one
         cutoff = now - timedelta(hours=DECISION_HISTORY_HOURS)
-        while self._decisions:
-            ts = dt_util.parse_datetime(self._decisions[0]["time"])
-            if ts is not None and ts >= cutoff:
+        while len(self._decisions) > 1:
+            ts = dt_util.parse_datetime(self._decisions[1]["time"])
+            if ts is not None and ts > cutoff:
                 break
             self._decisions.popleft()
 
     def decision_history(self) -> list[dict[str, Any]]:
-        """The last 24 hours of decisions, oldest first."""
+        """The last 24 hours of decisions, oldest first; the first is the one
+        that was going on when they began."""
         self._prune_decisions(dt_util.now())
         return list(self._decisions)
 
@@ -857,6 +908,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.price_model.restore(prices)
             self._price_incl_entity = prices.get("entity")
         data = await self.store.async_load()
+        self._restore_decisions(await self.decision_store.async_load(), (data or {}).get("decided_at"))
         if data:
             self._negative_price_plan = data.get("negative_price_plan")
             self._spike_plan = data.get("spike_plan")
@@ -1647,6 +1699,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_persist(self) -> None:
         await self.store.async_save(
             {
+                "decided_at": dt_util.now().isoformat(timespec="seconds"),
                 "negative_price_plan": self._negative_price_plan,
                 "spike_plan": self._spike_plan,
                 "low_charge_plan": self._low_charge_plan,
