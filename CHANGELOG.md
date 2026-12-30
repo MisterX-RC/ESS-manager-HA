@@ -12,6 +12,16 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.24.9] - 2026-12-30
+
+### Fixed
+- **No more false "the inverter didn't follow" while the house runs from the
+  grid**: when the setpoint readback stayed on the value of the charge before it,
+  the status card showed the orange triangle although the battery was resting as
+  planned. Now the battery power is looked at too: resting, or only taking what
+  the sun has left, is fine. A charge or sale that really goes on is still
+  reported. Without a battery power sensor nothing changes.
+
 ## [2026.12.24.8] - 2026-12-30
 
 ### Added

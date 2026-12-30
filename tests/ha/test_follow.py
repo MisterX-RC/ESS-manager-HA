@@ -47,6 +47,22 @@ def test_what_counts_for_a_charge(change, want):
 
 
 @pytest.mark.parametrize("change,want", [
+    ({"grid_w": 700, "battery_w": 200}, None),                          # the readback stayed behind, the battery rests
+    ({"grid_w": 700, "battery_w": -250}, None),
+    ({"battery_w": 0}, None),
+    ({"grid_w": 100, "battery_w": 1500}, None),                         # only what the sun has left
+    ({"grid_w": 6900, "battery_w": 6000}, "setpoint"),                  # the charge just goes on
+    ({"grid_w": 0, "battery_w": -700}, "setpoint"),                     # the battery runs the house
+    ({"battery_w": 1500}, "setpoint"),                                  # from the sun or the grid: not known
+    ({"grid_w": 700}, "setpoint"),
+    ({"readback_w": 0, "grid_w": 0, "battery_w": -700}, None),          # as before
+    ({"action": "idle", "grid_w": 700, "battery_w": 0}, "setpoint"),
+])
+def test_what_counts_for_the_house_from_the_grid(change, want):
+    assert judge({**OBS, "action": "grid_use", "asked_w": 0, **change}) == want
+
+
+@pytest.mark.parametrize("change,want", [
     ({"grid_w": -6800, "battery_w": -7300}, None),
     ({"grid_w": 300, "battery_w": -200}, "power"),
     ({"grid_w": -6000, "battery_w": -6000}, None),
@@ -93,6 +109,16 @@ def test_stopped_and_over_again():
     f.events[0]["seen"] = False
     f.step(t + 86400 + 60, good, True)
     assert not f.events
+
+
+def test_a_readback_that_stays_behind_after_a_charge():
+    f, house = Follow(), {**OBS, "action": "grid_use", "asked_w": 0, "grid_w": 700, "battery_w": 200}
+    t = _run(f, 0, 60, {**OBS, "grid_w": 6900, "battery_w": 6000})
+    t = _run(f, t, 30, house)
+    assert f.attribute()["state"] == "ok" and not f.events
+    # the charge that really goes on is still told
+    _run(f, t, 30, {**house, "grid_w": 6900, "battery_w": 6000})
+    assert f.attribute()["state"] == "problem" and f.events[0]["what"] == "setpoint"
 
 
 def test_less_than_asked():
