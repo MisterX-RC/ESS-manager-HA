@@ -22,6 +22,8 @@ QUARTER_REFRESH_SECOND = 2
 # changes of the last 24 hours, at most this many entries.
 DECISION_HISTORY_HOURS = 24
 DECISION_HISTORY_MAX = 1500
+DECISION_SAVE_S = 300  # written at most this often; at a stop right away
+DECISION_STOPPED = "stopped"  # Home Assistant went down or the integration was unloaded
 
 # ---------------------------------------------------------------------------
 # Config entry keys (set once during the config flow / options flow)
