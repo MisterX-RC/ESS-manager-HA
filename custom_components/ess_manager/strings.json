@@ -641,6 +641,10 @@
           "name": "Counted",
           "description": "Whether the session counts in the planning."
         },
+        "declined": {
+          "name": "Declined",
+          "description": "Whether a predicted session is declined: it goes away for that day."
+        },
         "deadline": {
           "name": "Full by",
           "description": "For mode deadline: the time the car should be full."

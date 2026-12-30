@@ -641,6 +641,10 @@
           "name": "Telt mee",
           "description": "Of de sessie meetelt in de planning."
         },
+        "declined": {
+          "name": "Afgewezen",
+          "description": "Of een voorspelde sessie is afgewezen: hij verdwijnt voor die dag."
+        },
         "deadline": {
           "name": "Vol om",
           "description": "Voor modus deadline: het tijdstip waarop de auto vol moet zijn."

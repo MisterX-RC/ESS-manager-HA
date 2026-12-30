@@ -45,6 +45,14 @@ known with the Energy dashboard as usage source) it's predicted as a solar
 session, with a red border on the card. With prediction off the list
 starts empty and every session is added by hand.
 
+**A prediction counts once you take it over** (as of 2026.12.24.11). Up to then
+it's a proposal on the card, not in the planning: nothing is bought for it and
+the battery isn't kept for it. **Take over** puts it in the planning as it is
+then - it stays, also when the history changes. **Decline** makes it go away for
+that day only; the same day next week can bring a new proposal. Plugging in the
+car while a proposal is open counts as taking it over (a declined one is never
+taken over). Sessions you had edited or switched off before the update keep that.
+
 **Cars.** With **one** car, every session (predicted ones too) is that car's
 and - with a battery size - shown in %: the start SOC is worked back from
 the target and the energy, and changing it changes the energy and the
@@ -282,7 +290,8 @@ then: only the question, and the charger isn't started.
 
 **09:00 on a day with a planned session** (predicted or added on the
 card): "A charging session is planned today at 18:00 - still right?"
-**No** switches it off (it stays on the card with its tick off); **Yes**
+For a proposal the question is whether to take it over: **No** declines it.
+Otherwise **No** switches it off (it stays on the card with its tick off); **Yes**
 asks the expected state of charge (or kWh), which then sets the session's
 energy. This question also comes without a charger of its own (energy and power
 sensors only), on the phones picked under **Phones to ask on**.

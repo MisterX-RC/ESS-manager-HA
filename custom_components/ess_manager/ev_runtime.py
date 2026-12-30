@@ -274,7 +274,9 @@ class _VictronMixin:
         expected = None
         adopt = None
         covered: list[str] = []
-        for s in sorted(sessions, key=lambda x: abs(int(x["start"]) - now_epoch)):
+        # (as of 2026.12.24.11) plugging in is the answer to an open proposal too,
+        # after the sessions that are in the planning already
+        for s in sorted(sessions, key=lambda x: (bool(x.get("proposed")), abs(int(x["start"]) - now_epoch))):
             if s.get("running"):
                 continue
             start = int(s["start"])
@@ -966,10 +968,11 @@ class _VictronMixin:
             if datetime.fromtimestamp(start, tz).date() != local.date():
                 continue
             token = _token()
-            self.morning[s["id"]] = {"token": token, "step": "confirm", "start": start}
+            proposed = bool(s.get("proposed"))
+            self.morning[s["id"]] = {"token": token, "step": "confirm", "start": start, "proposed": proposed}
             when = evn.clock(start, tz, now_epoch, lg)
             entry = self.ctx["entry_id"]
-            self._send(self._t("morning", time=when, kwh=f"{float(s.get('kwh') or 0):g}"), evn.buttons(entry, token, [
+            self._send(self._t("morning_proposal" if proposed else "morning", time=when, kwh=f"{float(s.get('kwh') or 0):g}"), evn.buttons(entry, token, [
                 (f"m_yes={s['id']}", self._t("yes")), (f"m_no={s['id']}", self._t("no")),
             ]), sid=s["id"])
 
@@ -985,14 +988,19 @@ class _VictronMixin:
         if key == "m_no":
             # switched off, not removed (as of 2026.10.37): it stays on the
             # card with its tick off, so it can be switched on again
+            # (as of 2026.12.24.11) a proposal is declined, unless it was taken over since
+            declined = bool((session or {}).get("proposed"))
             try:
-                self.save(sid, {"enabled": False}, now_epoch)  # type: ignore[attr-defined]
-            except KeyError:
+                self.save(sid, {"declined": True} if declined else {"enabled": False}, now_epoch)  # type: ignore[attr-defined]
+            except (KeyError, ValueError):
                 return False
             self.morning.pop(sid, None)
-            self._send(self._t("morning_removed", time=when), sid=sid)
+            self._send(self._t("morning_declined" if declined else "morning_removed", time=when), sid=sid)
             return True
         if key == "m_yes":
+            if (session or {}).get("proposed"):
+                # yes takes the proposal over, also when the next question stays open
+                self.save(sid, {"enabled": True}, now_epoch)  # type: ignore[attr-defined]
             ask["step"] = "value"
             use_soc = bool(car and car.get("capacity_kwh"))
             ask["soc"] = use_soc
@@ -1024,7 +1032,8 @@ class _VictronMixin:
 
 
 class EvRuntime(_VictronMixin):
-    """Stored state: `overrides` (predicted id -> edited fields), `manual`
+    """Stored state: `overrides` (predicted id -> your answer: `accepted` or
+    `declined`, the prediction then as `base`, and edited fields), `manual`
     (sessions added on the card, or a charge that matched no session),
     `running` ({id, energy_start, low_since}) and `done` (id -> epoch).
     `history` is the car's hourly energy (and solar surplus) from the
@@ -1037,6 +1046,7 @@ class EvRuntime(_VictronMixin):
         self.done: dict[str, int] = {}
         self.history: Optional[tuple[dict[int, float], Optional[dict[int, float]]]] = None
         self.last_sessions: list[dict[str, Any]] = []
+        self.predicted: dict[str, dict[str, Any]] = {}   # this cycle's predictions, not stored
         # the Victron charger (as of 2026.10.27): the plugged-in car's
         # conversation and plan, the morning questions, and the
         # notifications to send this cycle (not stored)
@@ -1087,8 +1097,16 @@ class EvRuntime(_VictronMixin):
     # -- card edits ----------------------------------------------------------
     def save(self, session_id: Optional[str], fields: dict[str, Any], now_epoch: int) -> str:
         """Create (no id) or change a session; returns its id. A running
-        session keeps its day and start time."""
+        session keeps its day and start time. Any change to a proposal takes
+        it over, `declined` makes it go away (as of 2026.12.24.11)."""
         edit = _clean_edit(fields)
+        if fields.get("declined"):
+            if not session_id or not session_id.startswith("h:"):
+                raise ValueError("only a predicted session can be declined")
+            if self.running and session_id == self.running.get("id"):
+                raise ValueError("this session is charging now")
+            self.overrides[session_id] = {"declined": True, **self._base(session_id)}
+            return session_id
         if self.running and session_id == self.running.get("id"):
             edit.pop("start", None)
         if not session_id:
@@ -1111,7 +1129,10 @@ class EvRuntime(_VictronMixin):
             )
             return session_id
         if session_id.startswith("h:"):
-            self.overrides[session_id] = {**self.overrides.get(session_id, {}), **edit}
+            before = self.overrides.get(session_id)
+            if before is None or before.get("declined"):
+                before = {"accepted": True, **self._base(session_id)}
+            self.overrides[session_id] = {**before, **edit}
             return session_id
         for s in self.manual:
             if s["id"] == session_id:
@@ -1119,11 +1140,19 @@ class EvRuntime(_VictronMixin):
                 return session_id
         raise KeyError(session_id)
 
+    def _base(self, session_id: str) -> dict[str, Any]:
+        """The prediction as it is now, kept with your answer to it."""
+        found = self.predicted.get(session_id)
+        return {"base": {k: v for k, v in found.items() if k not in ("id", "label")}} if found else {}
+
     def remove(self, session_id: str) -> None:
-        """A manual session is deleted; a predicted one goes back to the
-        average (its edit is dropped)."""
+        """A manual session is deleted; a predicted one is a proposal again
+        (your answer and edit are dropped)."""
         if session_id.startswith("h:"):
-            self.overrides.pop(session_id, None)
+            before = self.overrides.pop(session_id, None)
+            if before and before.get("base") and session_id == (self.running or {}).get("id"):
+                # charging: only the edit goes
+                self.overrides[session_id] = {"accepted": True, "base": before["base"]}
             return
         if self.flow and self.flow.get("sid") == session_id:
             # (as of 2026.10.28) it comes back as long as the car is plugged in
@@ -1157,7 +1186,7 @@ class EvRuntime(_VictronMixin):
         ]
         keep = {}
         for sid, o in self.overrides.items():
-            start = o.get("start")
+            start = o.get("start") or (o.get("base") or {}).get("start")
             if start is None:
                 try:
                     start = int(datetime.strptime(sid[2:], "%Y-%m-%dT%H").timestamp())
@@ -1206,10 +1235,13 @@ class EvRuntime(_VictronMixin):
             return False
         # the session this charge belongs to: started around its start
         match = None
-        for s in sessions:
+        # (as of 2026.12.24.11) sessions in the planning go before open proposals
+        for s in sorted(sessions, key=lambda x: bool(x.get("proposed"))):
             if s["id"] in self.done:
                 continue
             if int(s["start"]) - EARLY <= now_epoch < int(s["start"]) + ev.START_GRACE:
+                if s.get("proposed") and match is not None and not match.get("proposed"):
+                    break
                 if match is None or abs(int(s["start"]) - now_epoch) < abs(int(match["start"]) - now_epoch):
                     match = s
         hour = _floor_hour(now_epoch)
@@ -1234,6 +1266,8 @@ class EvRuntime(_VictronMixin):
         if int(match["start"]) > now_epoch:
             # started early: the session starts now
             self.save(match["id"], {"start": hour}, now_epoch)
+        elif match.get("proposed"):
+            self.save(match["id"], {"enabled": True}, now_epoch)
         self.running = {"id": match["id"], "energy_start": energy_kwh, "low_since": None}
         return True
 
@@ -1294,7 +1328,7 @@ class EvRuntime(_VictronMixin):
             predicted = ev.detect_sessions(
                 self.history[0], self.history[1], midnights, lookback_weeks, phases, min_a, max_a, tz
             )
-        by_pred = {p["id"]: p for p in predicted}
+        by_pred = self.predicted = {p["id"]: p for p in predicted}
         typical = sorted(p["kwh"] for p in predicted)
         typical_kwh = typical[len(typical) // 2] if typical else round(ev.power_kw(max_a, phases) * 2, 1)
 
@@ -1383,7 +1417,7 @@ class EvRuntime(_VictronMixin):
             if flow and s["id"] == flow["sid"]:
                 flow_seen = True
                 flow_end = next((int(i["end"]) for i in info if i.get("end") is not None), None)
-            if s.get("enabled", True):
+            if ev.counts(s):
                 total = [round(a + b, 4) for a, b in zip(total, part)]
                 net_left = [round(n - p, 4) for n, p in zip(net_left, part)]
                 # (as of 2026.11.24) its grid part only when it counts: a switched-off "full by"
@@ -1415,7 +1449,9 @@ class EvRuntime(_VictronMixin):
                 "car_name": car_names.get(s.get("car")),
                 "start_soc": s.get("start_soc"),
                 "target_soc": s.get("target_soc"),
-                "enabled": bool(s.get("enabled", True)),
+                # in the planning; a proposal isn't until it's taken over (as of 2026.12.24.11)
+                "enabled": ev.counts(s),
+                "proposed": bool(s.get("proposed")),
                 "label": s.get("label"),
                 "solar_history": bool(s.get("solar_history")) and s.get("mode") == ev.MODE_SOLAR,
                 # (as of 2026.10.29) "full by" and where a prediction comes from
@@ -1489,7 +1525,7 @@ class EvRuntime(_VictronMixin):
             "predict": predict,
             "days": days,
             "power_w": power_w,
-            "total_kwh": round(sum(s["charged_kwh"] or 0.0 for s in out if s.get("enabled", True)), 2),
+            "total_kwh": round(sum(s["charged_kwh"] or 0.0 for s in out if ev.counts(s)), 2),
             "forecast_120h": total,
             "house_net_120h": list(house_net),
             "grid_120h": grid_total,

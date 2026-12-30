@@ -57,6 +57,9 @@ ev_session_save:
     enabled:
       selector:
         boolean:
+    declined:
+      selector:
+        boolean:
 ev_session_remove:
   fields:
     entity_id:

@@ -3411,8 +3411,12 @@ _rt = ev_runtime.EvRuntime()
 _rt.history = (_evh, _sur)
 _conf1 = {"phases": 3, "min_current": 6, "max_current": 16, "predict": True, "cars": [_car]}
 _n1 = datetime(2026, 10, 12, 14, 20, tzinfo=_tz)
+_tot0, _a0 = _rt.update(_conf1, _n1, _tz, 6, [0.0] * 121, 0.0, 100.0)
+check("ev runtime: predictions are proposals first, not in the forecast (as of 2026.12.24.11)",
+      sum(_tot0) == 0 and _a0["total_kwh"] == 0 and all(s["proposed"] and not s["enabled"] for s in _a0["sessions"]))
+_rt.save("h:2026-10-12T18", {"enabled": True}, int(_n1.timestamp()))
 _tot1, _a1 = _rt.update(_conf1, _n1, _tz, 6, [0.0] * 121, 0.0, 100.0)
-check("ev runtime: predicted sessions with the single car, in %, and the evening session in the forecast",
+check("ev runtime: predicted sessions, one taken over, with the single car, in %, and the evening session in the forecast",
       [s["id"] for s in _a1["sessions"]][:2] == ["h:2026-10-12T18", "h:2026-10-14T11"]
       and _a1["sessions"][0]["car"] == "c1" and _a1["sessions"][0]["target_soc"] == 80
       and abs(sum(_tot1) - _a1["total_kwh"]) < 0.01 and _tot1[4] > 0)
