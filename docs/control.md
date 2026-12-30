@@ -233,7 +233,10 @@ the check more certain; without it, it stays silent when in doubt.
 
 It doesn't count: a charge from 95 %, a sale at or below 10 % or within 3 % of
 the minimum SOC, a battery that's already at its own maximum speed (within
-the same 15 %), a setpoint below 1 kW, and the power while the night limit follows the battery. The measurements per minute are
+the same 15 %), a setpoint below 1 kW, and the power while the night limit follows the battery.
+While the house runs from the grid, a readback that stays behind doesn't count either
+(as of 2026.12.24.9) as long as the battery rests (within 300 W), or only takes what the
+sun has left; this needs the battery power sensor. The measurements per minute are
 in the diagnostics (`coordinator.follow`).
 
 The **Got it** button is also there as the service

@@ -14,7 +14,9 @@ Rather silent than wrong - only a deviation that's large and lasts CONFIRM_S
 counts, and never:
 - near full (NEAR_FULL_SOC) for a charge, near the minimum for a sale;
 - when the battery already does what its own maximum speed allows;
-- while the setpoint follows the battery's power (night limit).
+- while the setpoint follows the battery's power (night limit);
+- when the house runs from the grid and the battery rests, whatever the
+  readback says (as of 2026.12.24.9).
 """
 from __future__ import annotations
 
@@ -81,8 +83,16 @@ def judge(obs: dict[str, Any]) -> Optional[str]:
     readback = obs.get("readback_w")
     if readback is not None and abs(asked - readback) > max(SETPOINT_MIN_W, SETPOINT_SHARE * abs(asked)):
         # the power does what was asked: then it's the readback that's behind
-        return None if follows else "setpoint"
+        return None if follows or action == "grid_use" and _rests(grid, battery) else "setpoint"
     return "power" if follows is False else None
+
+
+def _rests(grid: Optional[float], battery: Optional[float]) -> bool:
+    """House from the grid: the battery does nothing, or only takes what the
+    sun has left. An own automation may do that without the setpoint."""
+    if battery is None:
+        return False
+    return abs(battery) <= BATTERY_IDLE_W or battery > 0 and grid is not None and grid <= BATTERY_IDLE_W
 
 
 def _enough(power: float, asked: float) -> bool:

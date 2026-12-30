@@ -12,6 +12,15 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.37] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.9 (no false alarm about the setpoint while
+the house runs from the grid) together with the capacity test, which is still
+being tried out. For daily use there's 2026.12.24.9.
+
+The action `ess_manager.share_history` of 2026.12.35 is gone again, see
+2026.12.36.
+
 ## [2026.12.36] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.8 together with the capacity test, which is
@@ -137,6 +146,16 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+## [2026.12.24.9] - 2026-12-30
+
+### Fixed
+- **No more false "the inverter didn't follow" while the house runs from the
+  grid**: when the setpoint readback stayed on the value of the charge before it,
+  the status card showed the orange triangle although the battery was resting as
+  planned. Now the battery power is looked at too: resting, or only taking what
+  the sun has left, is fine. A charge or sale that really goes on is still
+  reported. Without a battery power sensor nothing changes.
+
 ## [2026.12.24.8] - 2026-12-30
 
 ### Added
