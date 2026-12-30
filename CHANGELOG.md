@@ -12,6 +12,18 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.35] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.8 together with the capacity test, and one
+thing for once. For daily use there's 2026.12.24.8.
+
+### Added
+- **The whole energy history to the maker's server, once** and only by hand: the
+  action `ess_manager.share_history` (admins, with Share diagnostics on and
+  approved) sends everything the Energy dashboard's meters ever measured per
+  hour, and the costs per day. Nothing of it goes by itself, and it goes away
+  again in a later version.
+
 ## [2026.12.34] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.8 (sharing the diagnostics is now in the

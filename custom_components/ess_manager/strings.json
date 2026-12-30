@@ -800,6 +800,16 @@
           "description": "The Status sensor of the installation (may be left out with one installation)."
         }
       }
+    },
+    "share_history": {
+      "name": "Share the whole energy history (once)",
+      "description": "Sends everything the Energy dashboard's meters ever measured per hour, and the costs per day, to the maker's server - once, by hand. Share diagnostics has to be on and approved.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The Status sensor of the installation (may be left out with one installation)."
+        }
+      }
     }
   }
 }
