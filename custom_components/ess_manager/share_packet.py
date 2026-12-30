@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 MAGIC = b"ESSD1"
 CONTEXT = b"ess-diag-v1 packet\0"
 INFO = b"ess-diag-v1 content"
-ENROLL, DIAGNOSIS, STOP, HISTORY = "enroll", "diagnosis", "stop", "history"
+ENROLL, DIAGNOSIS, STOP = "enroll", "diagnosis", "stop"
 _CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no I, O, 0, 1
 
 

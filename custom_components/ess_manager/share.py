@@ -31,8 +31,7 @@ from homeassistant.util import dt as dt_util
 
 from . import share_packet as packet
 from .const import DOMAIN
-from .energy_history import async_energy_history
-from .energy_hours import FIELDS, async_energy_hours
+from .energy_hours import async_energy_hours
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,30 +143,6 @@ class Share:
         self._now, self._next = True, 0.0
         await self.async_tick()
         return not self._now and self.error is None
-
-    async def async_send_history(self) -> dict[str, Any]:
-        """(2026.12.35, pre-release only) once, by hand: all hours of the Energy dashboard's meters. What was sent."""
-        if not self.on or self.state != APPROVED:
-            raise ValueError("Sharing the diagnostics isn't on, or not approved yet")
-        done: dict[str, Any] = {"from": None, "to": None, "hours": 0, "days_with_costs": 0, "packets": 0}
-        async with self._lock:
-            was = (self.error, self._next, self._failures)
-            try:
-                async for part in async_energy_history(self.hass, {**self.entry.data, **self.entry.options}, time.time()):
-                    answer = await self._async_send(packet.HISTORY, part)
-                    if answer == "invalid":
-                        raise ValueError("The server doesn't know this yet: update ESS-dashboard to 0.5.0 first")
-                    if answer != "received":
-                        raise RuntimeError(f"The server didn't take it ({answer or 'not reached'}) after {done['packets']} packets; try again, nothing counts double")
-                    hours, n = part["energy"], max(len(part["energy"][f] or []) for f in (*FIELDS, "soc"))
-                    done["from"] = done["from"] or dt_util.utc_from_timestamp(hours["start"]).isoformat()
-                    done["to"] = dt_util.utc_from_timestamp(hours["start"] + n * 3600).isoformat()
-                    done["hours"] += n
-                    done["days_with_costs"] += len(part["costs"])
-                    done["packets"] += 1
-            finally:
-                self.error, self._next, self._failures = was        # the nightly one is another matter
-        return done
 
     @callback
     def start(self, _now: Optional[datetime] = None) -> None:

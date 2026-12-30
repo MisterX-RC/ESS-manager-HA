@@ -65,11 +65,7 @@ async def async_energy_hours(hass: HomeAssistant, conf: dict[str, Any], known: O
     ids = {sid for field in FIELDS for sid in sources.get(field) or []}
     if not ids:
         return None, end
-    return await async_read_hours(hass, sources, conf.get(CONF_BATTERY_SOC_ENTITY), start, end), end
-
-
-async def async_read_hours(hass: HomeAssistant, sources: dict[str, list[str]], soc: Optional[str], start: int, end: int) -> dict[str, Any]:
-    ids = {sid for field in FIELDS for sid in sources.get(field) or []}
+    soc = conf.get(CONF_BATTERY_SOC_ENTITY)
     changes: dict[str, dict[int, float]] = {}
     levels: dict[int, float] = {}
     at, last = (datetime.fromtimestamp(t, timezone.utc) for t in (start, end))
@@ -80,4 +76,4 @@ async def async_read_hours(hass: HomeAssistant, sources: dict[str, list[str]], s
         if soc:
             levels.update((await async_fetch_hourly_means(hass, [soc], at, stop)).get(soc) or {})
         at = stop
-    return await hass.async_add_executor_job(columns, sources, changes, levels, start, end)
+    return await hass.async_add_executor_job(columns, sources, changes, levels, start, end), end

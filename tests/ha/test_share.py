@@ -292,39 +292,6 @@ async def test_the_hours_go_along(hass, freezer, server, monkeypatch):
     assert asked[-1] is None
 
 
-async def test_share_history(hass, freezer, server, monkeypatch, hass_read_only_user):
-    parts = [{"energy": {"start": 7200 + i * 36000, "step": 3600, "import": [1.0] * 10, "export": None, "solar": None, "battery_charge": None,
-                         "battery_discharge": None, "soc": None}, "costs": [["2020-01-01", 1.0, 0.5]] if i == 0 else []} for i in range(3)]
-
-    async def history(_hass, conf, now):
-        for part in parts:
-            yield part
-
-    async def share(**kw):
-        return await hass.services.async_call("ess_manager", "share_history", {}, blocking=True, return_response=True, **kw)
-
-    monkeypatch.setattr(sh, "async_energy_history", history)
-    entry, co = await _start(hass)
-    with pytest.raises(ServiceValidationError):
-        await share()
-    await _switch(hass, True)
-    server.state = "approved"
-    await _tick(hass, co, freezer, 5)
-    sent = co.share.sent
-    assert await share() == {"from": "1970-01-01T02:00:00+00:00", "to": "1970-01-02T08:00:00+00:00", "hours": 30, "days_with_costs": 1, "packets": 3}
-    assert server.kinds()[-3:] == ["history"] * 3 and [c for _, c in server.got[-3:]] == parts
-    assert len({h["seq"] for h, _ in server.got}) == len(server.got) and co.share.sent == sent
-    # an older server, no server: it's told, and the nightly one doesn't notice
-    for raw, err in (('{"status": "invalid"}', ServiceValidationError), ("<html>", HomeAssistantError)):
-        server.raw = raw
-        with pytest.raises(err):
-            await share()
-        assert co.share.error is None and co.share._next <= dt_util.utcnow().timestamp()
-    server.raw = None
-    with pytest.raises(Unauthorized):
-        await share(context=Context(user_id=hass_read_only_user.id))
-
-
 async def test_on_the_card(hass, server):
     entry, co = await _start(hass)
     await co.async_refresh()

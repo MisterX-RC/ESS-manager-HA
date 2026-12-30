@@ -800,16 +800,6 @@
           "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
         }
       }
-    },
-    "share_history": {
-      "name": "Hele energiegeschiedenis delen (eenmalig)",
-      "description": "Stuurt alles wat de meters van het Energie-dashboard ooit per uur gemeten hebben, en de kosten per dag, naar de server van de maker - eenmalig, met de hand. Diagnose delen moet aan staan en goedgekeurd zijn.",
-      "fields": {
-        "entity_id": {
-          "name": "Statussensor",
-          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
-        }
-      }
     }
   }
 }

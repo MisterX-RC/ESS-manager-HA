@@ -12,6 +12,15 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.36] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.8 together with the capacity test, which is
+still being tried out. For daily use there's 2026.12.24.8.
+
+### Removed
+- The action `ess_manager.share_history` of 2026.12.35: it was there for once.
+  Sharing the diagnostics itself stays as it is.
+
 ## [2026.12.35] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.8 together with the capacity test, and one
