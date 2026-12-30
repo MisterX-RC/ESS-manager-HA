@@ -49,6 +49,7 @@ SAVE_SCHEMA = vol.Schema(
         vol.Optional("start_soc"): _NUMBER,
         vol.Optional("target_soc"): _NUMBER,
         vol.Optional("enabled"): cv.boolean,
+        vol.Optional("declined"): cv.boolean,
     }
 )
 

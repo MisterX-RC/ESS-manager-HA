@@ -12,6 +12,12 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.39] - 2026-12-30
+
+Pre-release: everything of 2026.12.24.11 (a predicted charging session only
+counts after you take it over) together with the capacity test, which is still
+being tried out. For daily use there's 2026.12.24.11.
+
 ## [2026.12.38] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.10 (the diagnostics keep what was decided
@@ -152,6 +158,22 @@ For daily use there's 2026.12.24.1.
 
 ### Changed
 - The Battery capacity setting goes in steps of 0.1 kWh (was 0.5).
+## [2026.12.24.11] - 2026-12-30
+
+### Changed
+- **IMPORTANT for the electric car: a predicted charging session only counts after
+  you take it over.** Up to now predictions were in the planning by themselves. They
+  are proposals now, on top of the electric car card, with **Take over** and
+  **Decline**. As long as you don't choose, nothing is bought for that session
+  and the battery isn't kept for it. After this update every prediction you hadn't
+  edited or switched off waits for your choice.
+  - Plugging in the car while a proposal is open takes it over, as before, with the
+    question on your phone whether it's right.
+  - Declining is for that one day; the same day next week can bring a new proposal.
+  - A session you took over stays as it was, also when the history changes.
+  - The question on your phone at 09:00 also asks about a proposal for that day: Yes takes it
+    over, No declines it.
+
 ## [2026.12.24.10] - 2026-12-30
 
 ### Fixed

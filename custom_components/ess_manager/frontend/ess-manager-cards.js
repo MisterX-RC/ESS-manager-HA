@@ -194,7 +194,7 @@ const I18N = {
     ev_waits: "waits for the plugged-in car - counts once it's done", ev_waits_until: (t) => `waits for the plugged-in car - counts from ${t}`,
     ev_corr: "State-of-charge correction", ev_corr_n: (n) => `${n} charge${n === 1 ? "" : "s"}`, ev_corr_wait: (n, m) => `${n} of ${m} charges measured`,
     ev_corr_tip: "What really went into the car against what its state of charge and charge efficiency said, on charges it finished while plugged in - the state-of-charge sums are multiplied by this, on top of the charge efficiency",
-    ev_add: "Add manual session", ev_label_history: "predicted", ev_label_edited: "edited", ev_label_manual: "manual", ev_label_done: "completed",
+    ev_add: "Add manual session", ev_label_history: "predicted", ev_label_accepted: "taken over", ev_label_edited: "edited", ev_label_manual: "manual", ev_label_done: "completed",
     ev_mode_solar_hist: "solar surplus (history)", ev_mode_solar: "solar surplus", ev_charging_now: "charging now",
     ev_vc_waiting: "waiting for the answer on the phone \u00b7 ESS Manager leaves the charger alone", ev_vc_asap: "as fast as possible",
     ev_vc_external: "started on the charger itself \u00b7 charging now at its current, left alone",
@@ -216,7 +216,8 @@ const I18N = {
     ev_solar_hint: (lo, hi) => `Charges on what the sun has left after the house, from ${lo} up to ${hi}.`,
     ev_hist_hint: "From history this session charged on the sun - switch to a fixed current to make it independent of the sun.",
     ev_hist_mark: (p) => `dash = expected battery at start according to history (${p}%)`,
-    ev_back_average: "Back to prediction", ev_remove: "Delete", ev_cancel: "Cancel", ev_save: "Save",
+    ev_back_average: "Back to proposal",
+    ev_props: "Proposals", ev_props_note: "not counted yet", ev_take: "Take over", ev_decline: "Decline", ev_declined: (w) => `${w} declined`, ev_undo: "Undo", ev_remove: "Delete", ev_cancel: "Cancel", ev_save: "Save",
     ev_left: (k) => `${k} to go`, ev_at: "done at", ev_in_plan: (k) => `${k} in the planning`,
     // the EV card as of 2026.10.29: one session model, one panel
     // (as of 2026.11.52) EV charger control and manual charging
@@ -539,7 +540,7 @@ const I18N = {
     ev_waits: "wacht op de aangesloten auto - telt mee als die klaar is", ev_waits_until: (t) => `wacht op de aangesloten auto - telt mee vanaf ${t}`,
     ev_corr: "Laadstandcorrectie", ev_corr_n: (n) => `${n} laadbeurt${n === 1 ? "" : "en"}`, ev_corr_wait: (n, m) => `${n} van ${m} laadbeurten gemeten`,
     ev_corr_tip: "Wat er werkelijk in de auto ging tegenover wat de laadstand en het laadrendement zeiden, gemeten op laadbeurten die de auto afmaakte terwijl hij aangesloten was - de laadstandsommen worden hiermee vermenigvuldigd, bovenop het laadrendement",
-    ev_add: "Handmatige sessie toevoegen", ev_label_history: "voorspeld", ev_label_edited: "aangepast", ev_label_manual: "handmatig", ev_label_done: "voltooid",
+    ev_add: "Handmatige sessie toevoegen", ev_label_history: "voorspeld", ev_label_accepted: "overgenomen", ev_label_edited: "aangepast", ev_label_manual: "handmatig", ev_label_done: "voltooid",
     ev_mode_solar_hist: "zon-overschot (historie)", ev_mode_solar: "zon-overschot", ev_charging_now: "laadt nu",
     ev_vc_waiting: "wacht op het antwoord op de telefoon \u00b7 ESS Manager laat de lader met rust", ev_vc_asap: "zo snel mogelijk",
     ev_vc_external: "door de lader zelf gestart \u00b7 laadt nu op zijn eigen stroom, ESS Manager laat hem met rust",
@@ -561,7 +562,8 @@ const I18N = {
     ev_solar_hint: (lo, hi) => `Laadt op wat de zon na het huis overhoudt, van ${lo} tot ${hi}.`,
     ev_hist_hint: "Volgens de historie laadde deze sessie op de zon - kies vast vermogen om hem los van de zon te maken.",
     ev_hist_mark: (p) => `streepje = verwachte stand bij start volgens historie (${p}%)`,
-    ev_back_average: "Terug naar voorspelling", ev_remove: "Verwijderen", ev_cancel: "Annuleren", ev_save: "Opslaan",
+    ev_back_average: "Terug naar voorstel",
+    ev_props: "Voorstellen", ev_props_note: "tellen nog niet mee", ev_take: "Overnemen", ev_decline: "Afwijzen", ev_declined: (w) => `${w} afgewezen`, ev_undo: "Ongedaan maken", ev_remove: "Verwijderen", ev_cancel: "Annuleren", ev_save: "Opslaan",
     ev_left: (k) => `Nog ${k}`, ev_at: "klaar om", ev_in_plan: (k) => `${k} in de planning`,
     // (as of 2026.11.52) EV-laderbesturing en handmatig laden
     ev_ctl: "Automatisch laden", ev_ctl_tip: "Aan: de lader volgt de planning. Uit: met de knoppen met de hand sturen.",
@@ -3726,7 +3728,8 @@ class EssManagerStatusCard extends HTMLElement {
 // sun / full by), then its progress and plan (a timeline of the grid windows
 // for "full by"), "Change" opens the same panel with a current slider; or a
 // running session of a plain charger. "Planned": the sessions predicted from
-// history ("average"), edited or added - tap one to edit it in the same kind
+// history once you took them over (up to then "Proposals", as of
+// 2026.12.24.11), edited or added - tap one to edit it in the same kind
 // of panel (day, plug-in time, fast / slow / on the sun, SOCs); a checkbox per
 // session decides whether it counts. A solar session predicted from history
 // has a red border: it depends on the sun.
@@ -3800,6 +3803,12 @@ const EV_CSS = `
   .ev-list { display: flex; flex-direction: column; gap: 6px; }
   .ev-row { display: flex; align-items: center; gap: 4px; padding: 8px 4px 8px 12px; border-radius: 10px; background: rgba(127,127,127,.12); }
   .ev-row.off { opacity: .55; }
+  .ev-row.prop { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 12px; background: transparent; outline: 1px dashed rgba(127,127,127,.7); outline-offset: -1px; }
+  .ev-row.prop.hist { outline: 2px dashed ${EV_HIST_BORDER}; outline-offset: -2px; }
+  .ev-row.prop.sel { outline: 2px solid var(--ev); outline-offset: -2px; }
+  .ev-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ev-answer .btn { min-height: 44px; }
+  .ev-undone { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--secondary-text-color, #a0a0a0); }
   .ev-row.done { opacity: .75; }
   .ev-row.done .chip.done { background: rgba(111,207,151,.2); color: #6fcf97; }
   .ev-row.hist { outline: 2px solid ${EV_HIST_BORDER}; outline-offset: -2px; }
@@ -4550,7 +4559,8 @@ class EssManagerEvCard extends EssChartCard {
       target_soc: s.target_soc != null ? Number(s.target_soc) : car ? Number(car.target_soc) || 80 : null,
       how,
       current_a: Number(s.current_a) || ev.max_current,
-      enabled: s.enabled !== false,
+      // saving a proposal takes it over (as of 2026.12.24.11)
+      enabled: s.proposed || s.enabled !== false,
       delivered: Number(s.delivered_kwh) || 0,
       dl: s.deadline ? this._hhmm(Date.parse(s.deadline)) : "07:00",
       // the "full by" day (as of 2026.10.32); null = the first time after the start
@@ -4876,7 +4886,7 @@ class EssManagerEvCard extends EssChartCard {
     out += `<div data-k="result">${this._result(ev, e)}</div>`;
     if (this._error) out += `<div class="err">${esc(this._error)}</div>`;
     let extra = "";
-    if (e.id && e.label === "edited") extra = `<button type="button" class="btn link" data-act="average">${esc(this._t("ev_back_average"))}</button>`;
+    if (e.id && (e.label === "edited" || (e.label === "accepted" && !e.running))) extra = `<button type="button" class="btn link" data-act="average">${esc(this._t("ev_back_average"))}</button>`;
     else if (e.id && e.label === "manual" && !e.running) extra = `<button type="button" class="btn link" data-act="remove">${esc(this._t("ev_remove"))}</button>`;
     if (extra) out += `<div style="margin:-6px 0 -8px -6px">${extra}</div>`;
     out += `<div class="actions"><div class="grow"></div>
@@ -4900,7 +4910,7 @@ class EssManagerEvCard extends EssChartCard {
     const car = this._car(ev, s.car);
     const solar = s.mode === "solar";
     const sel = this._edit && this._edit.id === s.id;
-    const cls = ["ev-row", s.enabled ? "" : "off", sel ? "sel" : s.solar_history ? "hist" : ""].join(" ");
+    const cls = ["ev-row", s.proposed ? "prop" : s.enabled ? "" : "off", sel ? "sel" : s.solar_history ? "hist" : ""].join(" ");
     const stop = end ? `${solar ? "\u00b1 " : ""}${this._time(end)}` : "\u2014";
     // a planned "full by": the line shows the planned start (as of 2026.11.21 -
     // from 2026.11.5 to .20 its first charge window), the charging's own
@@ -4917,7 +4927,7 @@ class EssManagerEvCard extends EssChartCard {
           : ` \u00b7 ${this._t("ev_pl_blocks")(ws.length)}`;
       }
     }
-    const chip = { history: "ev_label_history", edited: "ev_label_edited", manual: "ev_label_manual" }[s.label] || "ev_label_manual";
+    const chip = { history: "ev_label_history", edited: "ev_label_edited", accepted: "ev_label_accepted", manual: "ev_label_manual" }[s.label] || "ev_label_manual";
     const how = this._howOf(ev, s);
     let warn = "";
     if (s.mode === "deadline" && s.warning === "short") warn = `<div class="ev-warn" style="color:#ff7b72">${esc(this._t("ev_r_tight_t")(s.deadline ? this._when(Date.parse(s.deadline)) : "\u2014"))}</div>`;
@@ -4936,7 +4946,10 @@ class EssManagerEvCard extends EssChartCard {
           </div>
           ${warn}
         </button>
-        <label class="ev-check"><input type="checkbox" data-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""} aria-label="${esc(this._t("ev_count"))}"></label>
+        ${s.proposed ? `<div class="ev-answer">
+          <button type="button" class="btn primary" data-take="${esc(s.id)}" aria-label="${esc(this._t("ev_take"))}: ${esc(this._day(start))} ${esc(this._time(start))}">${esc(this._t("ev_take"))}</button>
+          <button type="button" class="btn" data-decline="${esc(s.id)}" aria-label="${esc(this._t("ev_decline"))}: ${esc(this._day(start))} ${esc(this._time(start))}">${esc(this._t("ev_decline"))}</button>
+        </div>` : `<label class="ev-check"><input type="checkbox" data-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""} aria-label="${esc(this._t("ev_count"))}"></label>`}
       </div>`;
   }
 
@@ -5032,7 +5045,18 @@ class EssManagerEvCard extends EssChartCard {
     if (this._edit && this._edit.id && !sessions.some((s) => s.id === this._edit.id)) this._edit = null;
     const nu = this._nu(ev);
     if (this._plan && (!nu || !nu.cs || nu.cs.id !== this._plan.sid)) this._plan = null;
-    const planned = sessions.filter((s) => !nu || !nu.s || s.id !== nu.s.id);
+    const ahead = sessions.filter((s) => !nu || !nu.s || s.id !== nu.s.id);
+    // (as of 2026.12.24.11) predicted sessions wait for your answer
+    let proposals = ahead.filter((s) => s.proposed);
+    const planned = ahead.filter((s) => !s.proposed);
+    if (this._declined && Date.now() - this._declined.at > 600000) this._declined = null; // Undo for ten minutes
+    if (this._declined) {
+      // back again (undone elsewhere)? Up to the first update without it, it's only hidden
+      const back = proposals.some((s) => s.id === this._declined.id);
+      if (!back) this._declined.gone = true;
+      else if (this._declined.gone) this._declined = null;
+      else proposals = proposals.filter((s) => s.id !== this._declined.id);
+    }
     const cars = ev.cars || [];
     const counted = sessions.filter((s) => s.enabled);
     const total = counted.reduce((a, s) => a + (Number(s.charged_kwh) || 0), 0);
@@ -5056,14 +5080,17 @@ class EssManagerEvCard extends EssChartCard {
     const np = manual ? `<span class="np">${esc(this._t("ev_not_active"))}</span>` : "";
     if (manual) html += this._manBlock(ev, nu) + `<div class="paused" inert aria-disabled="true">`;
     if (nu) html += `<div class="sec">${esc(this._t("ev_now"))}${np}</div>${this._nuBlock(ev, nu)}`;
-    html += `<div class="sec">${esc(this._t("ev_planned"))}${np}</div><div class="ev-list">`;
-    if (!planned.length) html += `<div class="ev-empty">${esc(this._t(ev.predict ? "ev_none" : "ev_none_manual"))}</div>`;
-    for (const s of planned) {
-      html += this._row(ev, s);
-      if (this._edit && this._edit.id === s.id) html += `<div class="ev-edit">${this._editPanel(ev)}</div>`;
+    const rows = (list) => list.map((s) => this._row(ev, s)
+      + (this._edit && this._edit.id === s.id ? `<div class="ev-edit">${this._editPanel(ev)}</div>` : "")).join("");
+    if (proposals.length || this._declined) {
+      html += `<div class="sec">${esc(this._t("ev_props"))}${proposals.length ? ` <span class="dim" style="font-size:12px;font-weight:400;letter-spacing:0;text-transform:none">\u00b7 ${esc(this._t("ev_props_note"))}</span>` : ""}</div><div class="ev-list">${rows(proposals)}`;
+      if (this._declined) html += `<div class="ev-undone" role="status"><span>${esc(this._t("ev_declined")(this._declined.when))}</span><button type="button" class="btn link" data-act="undecline">${esc(this._t("ev_undo"))}</button></div>`;
+      html += "</div>";
     }
-    html += "</div>";
-    if (planned.some((s) => s.solar_history)) html += `<div class="legend-hist"><span></span>${esc(this._t("ev_hist_legend"))}</div>`;
+    html += `<div class="sec">${esc(this._t("ev_planned"))}${np}</div><div class="ev-list">`;
+    if (!planned.length) html += `<div class="ev-empty">${esc(this._t(ev.predict && !proposals.length ? "ev_none" : "ev_none_manual"))}</div>`;
+    html += `${rows(planned)}</div>`;
+    if (ahead.some((s) => s.solar_history)) html += `<div class="legend-hist"><span></span>${esc(this._t("ev_hist_legend"))}</div>`;
     if (this._edit && !this._edit.id) html += `<div class="ev-edit"><div class="head"><span>${esc(this._t("ev_new"))}</span></div>${this._editPanel(ev)}</div>`;
     else html += `<button type="button" class="ev-add" data-act="add">${ICON_PLUS}${esc(this._t("ev_plan_add"))}</button>`;
     // the state-of-charge correction per car (as of 2026.10.35): measured on
@@ -5138,10 +5165,28 @@ class EssManagerEvCard extends EssChartCard {
     root.querySelectorAll("[data-toggle]").forEach((el) =>
       el.addEventListener("change", () => this._call("ev_session_save", { id: el.getAttribute("data-toggle"), enabled: el.checked }))
     );
+    root.querySelectorAll("[data-take]").forEach((el) =>
+      el.addEventListener("click", () => this._call("ev_session_save", { id: el.getAttribute("data-take"), enabled: true }, true))
+    );
+    root.querySelectorAll("[data-decline]").forEach((el) =>
+      el.addEventListener("click", async () => {
+        const s = (ev.sessions || []).find((x) => x.id === el.getAttribute("data-decline"));
+        if (!s) return;
+        await this._call("ev_session_save", { id: s.id, declined: true }, true);
+        if (this._error) return;
+        this._declined = { id: s.id, at: Date.now(), when: `${this._day(Date.parse(s.start))} ${this._time(Date.parse(s.start))}` };
+        this._rerender();
+      })
+    );
     const act = (name, fn) => {
       const el = root.querySelector(`[data-act="${name}"]`);
       if (el) el.addEventListener("click", fn);
     };
+    act("undecline", async () => {
+      await this._call("ev_session_remove", { id: this._declined.id }, true);
+      if (!this._error) this._declined = null;
+      this._rerender();
+    });
     // (as of 2026.11.52) the EV charger control switch and the manual buttons
     act("ctl", () => this._setCtl(ev));
     root.querySelectorAll("[data-man]").forEach((el) =>

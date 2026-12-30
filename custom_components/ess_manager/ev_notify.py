@@ -59,6 +59,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "plan_unknown_end": "not known yet",
         "windows": " ({list})",
         "morning": "A charging session is planned today at {time} ({kwh} kWh). Still right?",
+        "morning_proposal": "A charging session is predicted today at {time} ({kwh} kWh). It isn't in the planning yet - take it over?",
+        "morning_declined": "The predicted session at {time} is declined.",
         "adopted": "{car} is plugged in - the planned session is taken over: {plan}, {kwh} kWh. Is that right?",
         # (as of 2026.11.21) with a battery size: the state of charge now asked right away
         "adopted_soc": "{car} is plugged in - the planned session is taken over: {plan}, from {soc} % to {target} %. Is it at {soc} %? Tap Yes, or fill in its state of charge.",
@@ -114,6 +116,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "plan_unknown_end": "nog niet bekend",
         "windows": " ({list})",
         "morning": "Er staat vandaag om {time} een laadsessie gepland ({kwh} kWh). Klopt dat nog?",
+        "morning_proposal": "Er wordt vandaag om {time} een laadsessie voorspeld ({kwh} kWh). Die telt nog niet mee - overnemen?",
+        "morning_declined": "De voorspelde sessie van {time} is afgewezen.",
         "adopted": "{car} is aangesloten - de geplande sessie is overgenomen: {plan}, {kwh} kWh. Klopt dat?",
         "adopted_soc": "{car} is aangesloten - de geplande sessie is overgenomen: {plan}, van {soc} % naar {target} %. Staat hij op {soc} %? Tik op Ja, of vul de laadstand in.",
         "adopted_soc_ask": "{car} is aangesloten - de geplande sessie is overgenomen: {plan}, tot {target} %. Wat is de laadstand nu?",

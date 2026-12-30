@@ -140,6 +140,7 @@ FINISHED_SHOW = 6 * HOUR
 
 LABEL_HISTORY = "history"
 LABEL_EDITED = "edited"
+LABEL_ACCEPTED = "accepted"   # a proposal you took over as it is (as of 2026.12.24.11)
 LABEL_MANUAL = "manual"
 WARNING_NO_SURPLUS = "no_surplus"
 WARNING_SHORT = "short"
@@ -459,6 +460,45 @@ def apply_car(session: dict[str, Any], car: Optional[dict[str, Any]]) -> dict[st
     return s
 
 
+# What an answer to a proposal stores besides the edited fields (as of 2026.12.24.11):
+# `accepted` / `declined`, and `base` - the prediction as it was then.
+_ANSWER_KEYS = ("id", "accepted", "declined", "base")
+# A new prediction this close to one you answered that isn't predicted any more
+# is the same one, moved by the fresh history: not asked again.
+SAME_PROPOSAL = 3 * HOUR
+
+
+def counts(session: dict[str, Any]) -> bool:
+    """Whether a session is in the planning: switched on, and - a predicted
+    one - taken over (as of 2026.12.24.11)."""
+    return bool(session.get("enabled", True)) and not session.get("proposed")
+
+
+def _with_answers(predicted: list[dict[str, Any]], overrides: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The predicted sessions with your answers (as of 2026.12.24.11): one
+    without an answer is a proposal (`proposed`: shown, not counted), a
+    declined one is gone, one taken over keeps what it was then - also when
+    the history doesn't predict it any more."""
+    ids = {s["id"] for s in predicted}
+    moved = [int(o["base"]["start"]) for sid, o in overrides.items() if o.get("base") and sid not in ids]
+    out: list[dict[str, Any]] = []
+    for s in predicted:
+        if s["id"] in overrides:
+            continue
+        if any(abs(int(s["start"]) - t) <= SAME_PROPOSAL for t in moved):
+            continue
+        out.append({**s, "proposed": True})
+    by_id = {s["id"]: s for s in predicted}
+    for sid, o in overrides.items():
+        base = o.get("base") or by_id.get(sid)
+        if o.get("declined") or base is None:
+            continue
+        edit = {k: v for k, v in o.items() if k not in _ANSWER_KEYS}
+        label = LABEL_EDITED if set(edit) - {"enabled"} else LABEL_ACCEPTED
+        out.append({**base, **edit, "id": sid, "label": label})
+    return out
+
+
 def build_sessions(
     predicted: list[dict[str, Any]],
     overrides: dict[str, dict[str, Any]],
@@ -471,8 +511,8 @@ def build_sessions(
     keep_from: Optional[int] = None,
     finished: Optional[dict[str, dict[str, Any]]] = None,
 ) -> list[dict[str, Any]]:
-    """The card's session list: predicted sessions with their override (an
-    edit: label "edited"), plus the manual ones (label "manual"), sorted by
+    """The card's session list: predicted sessions with your answer (a
+    proposal without one, "accepted", or "edited"; see _with_answers), plus the manual ones (label "manual"), sorted by
     start. Gone: finished ones (`done`), ones past their start by more than
     START_GRACE without charging, and ones starting after `end_epoch`.
     `keep_from` (as of 2026.10.36, while a car is plugged in: the hour it was
@@ -485,12 +525,7 @@ def build_sessions(
     by_id = {c.get("id"): c for c in cars}
     only = cars[0] if len(cars) == 1 else None
     out: list[dict[str, Any]] = []
-    candidates: list[dict[str, Any]] = []
-    for s in predicted:
-        o = overrides.get(s["id"])
-        if o:
-            s = {**s, **{k: v for k, v in o.items() if k != "id"}, "id": s["id"], "label": LABEL_EDITED}
-        candidates.append(s)
+    candidates: list[dict[str, Any]] = _with_answers(predicted, overrides)
     for s in manual:
         candidates.append({**s, "label": LABEL_MANUAL})
     finished = finished or {}
@@ -512,6 +547,8 @@ def build_sessions(
         car = by_id.get(s.get("car")) if s.get("car") else only
         s = apply_car({**s, "car": car.get("id") if car else None}, car)
         s["running"] = running
+        if running:
+            s.pop("proposed", None)  # charging is the answer (also over the update to 2026.12.24.11)
         out.append(s)
     out.sort(key=lambda s: (s["start"], s["id"]))
     return out
@@ -613,7 +650,7 @@ def ev_forecast(
         profile, info = session_profile(
             s, now_epoch, hour0_epoch, hours, net, phases, min_a, max_a, day_end, delivered.get(s["id"], 0.0), share
         )
-        if s.get("enabled", True):
+        if counts(s):
             total = [round(a + b, 4) for a, b in zip(total, profile)]
         out.append({**s, "end": info["end"], "charged_kwh": info["kwh"], "warning": info["warning"]})
     return total, out
