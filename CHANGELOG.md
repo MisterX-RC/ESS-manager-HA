@@ -15,6 +15,8 @@ version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13 versions
 
 ## [2026.12.45] - 2026-12-31
 
+**This is the last release of this year. Happy New Year! 🎆**
+
 ### Added
 - **How long balancing the cells takes** is kept from now on, when full-charge balancing is on:
   from the moment the battery reaches the full-charge voltage until the cells are balanced, with
