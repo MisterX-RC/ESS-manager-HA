@@ -10,7 +10,28 @@ what lets HACS reliably tell installed instances an update exists, since
 Versions are **year.month.release**, like Home Assistant's own (as of
 2026.10.0): the year and month the release is made, then a number counting
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
-`2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
+`2026.11.0`. A pre-release has the number of the
+version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13
+versions went up by 0.0.1 per release.
+
+## [2027.1.0-b1] - 2026-12-31
+
+Pre-release. For daily use there's 2026.12.43.
+
+- Everything of 2026.12.43, next to the capacity test and the dynamic speeds.
+- **New numbering**: a pre-release now has the number of the normal version it's
+  going to be, with `-b1`, `-b2`, ... behind it.
+
+## [2026.12.43] - 2026-12-31
+
+### Fixed
+- **A sensor that doesn't measure power isn't used as one any more.** With, say, the energy in
+  the battery (kWh) picked as the battery's power, 14.8 kWh was read as 14.8 W: the Status card
+  then said the inverter didn't cooperate while the battery was charging fine.
+  - Configure now says so under the field, for every setting that asks for a power: battery,
+    grid, AC in and AC out, charger and heat pump.
+  - Was it already picked? Then a notice in **Settings > Repairs** names the sensor and its unit.
+  - A sensor without a unit still counts as W.
 
 ## [2026.12.42] - 2026-12-31
 

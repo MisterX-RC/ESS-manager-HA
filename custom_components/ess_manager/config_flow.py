@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, selector
 
 from .const import (
@@ -175,6 +175,7 @@ from .const import (
     USAGE_SOURCE_LABELS,
 )
 from .control import SIGN_CHARGE_POSITIVE, SIGN_DISCHARGE_POSITIVE, UNIT_KW, UNIT_W
+from .problems import POWER_KEYS, wrong_unit
 from .energy_source import async_get_energy_prefs
 from .price_source import SOURCE_JEROEN, SOURCE_MAIN, SOURCE_NONE
 from .price_source import chosen as price_source_chosen
@@ -251,6 +252,12 @@ FULL_CHARGE_TRACKING_SOURCE_OPTIONS = [
         value=FULL_CHARGE_TRACKING_EXTERNAL_SENSOR, label="Use an external \"days since full charge\" sensor"
     ),
 ]
+
+
+def _not_power(hass: HomeAssistant, chosen: dict[str, Any]) -> dict[str, str]:
+    """An error under each field that asks for a power sensor and got one that
+    measures something else (as of 2026.12.43)."""
+    return {key: "not_power" for key in POWER_KEYS if key in chosen and wrong_unit(hass, chosen[key])}
 
 
 def _optional_entity_selector(domain: str | list[str] = "sensor") -> vol.Maybe:
@@ -1080,6 +1087,8 @@ class _EssManagerSteps:
             # (as of 2026.11.22) the night limit works on the battery itself: its power is needed
             if cleaned.get(CONF_NIGHT_LIMIT_ENABLED) and not cleaned.get(CONF_BATTERY_POWER_ENTITY):
                 errors["base"] = "battery_power_required_night"
+            elif wrong := _not_power(self.hass, cleaned):
+                errors.update(wrong)
             else:
                 self._data.update(cleaned)
                 if user_input.get(CONF_NIGHT_LIMIT_ENABLED):
@@ -1123,6 +1132,8 @@ class _EssManagerSteps:
             cleaned = _clean(user_input)
             if not cleaned.get(CONF_BATTERY_POWER_ENTITY):
                 errors["base"] = "battery_power_required"
+            elif wrong := _not_power(self.hass, cleaned):
+                errors.update(wrong)
             else:
                 self._data.update(cleaned)
                 return await self._async_after_grid_use()
@@ -1165,6 +1176,8 @@ class _EssManagerSteps:
                 errors["base"] = "ev_entities_required"
             elif float(cleaned[CONF_EV_MIN_CURRENT]) > float(cleaned[CONF_EV_MAX_CURRENT]):
                 errors["base"] = "ev_current_range"
+            elif wrong := _not_power(self.hass, cleaned):
+                errors.update(wrong)
             else:
                 cleaned[CONF_EV_PHASES] = int(cleaned[CONF_EV_PHASES])
                 cleaned[CONF_EV_MIN_CURRENT] = int(cleaned[CONF_EV_MIN_CURRENT])
@@ -1285,6 +1298,8 @@ class _EssManagerSteps:
                 errors["base"] = "floor_entities_required"
             elif cleaned.get(CONF_FLOOR_HELPER_ENTITY) == cleaned.get(CONF_FLOOR_DEMAND_ENTITY):
                 errors["base"] = "floor_helper_same"
+            elif wrong := _not_power(self.hass, cleaned):
+                errors.update(wrong)
             else:
                 self._data.update(cleaned)
                 return await self.async_step_control()
