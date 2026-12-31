@@ -16,11 +16,15 @@ versions went up by 0.0.1 per release.
 
 ## [2027.1.0-b4] - 2026-12-31
 
+**This is the last release of this year. Happy New Year! 🎆**
+
 Pre-release. For daily use there's 2026.12.45.
 
 - Everything of 2026.12.45, next to the capacity test and the dynamic speeds.
 
 ## [2026.12.45] - 2026-12-31
+
+**This is the last release of this year. Happy New Year! 🎆**
 
 ### Added
 - **How long balancing the cells takes** is kept from now on, when full-charge balancing is on:
