@@ -13,6 +13,14 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. A pre-release has the number of the
 version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.44] - 2026-12-31
+
+### Changed
+- **Shared diagnostics without gaps.** When a diagnosis can't be sent, ESS Manager holds on to
+  what the battery did, the plan check, the changed plans and the prices since the last one that
+  arrived, for at most 7 days. It all goes along with the next one, and after that it's 24 hours
+  again. Nothing changes when sharing is off, and the status card keeps showing the last 24 hours.
+
 ## [2026.12.43] - 2026-12-31
 
 ### Fixed

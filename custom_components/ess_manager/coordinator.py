@@ -215,7 +215,7 @@ from . import house_rc
 from .statistics_source import async_fetch_hourly_means, async_fetch_state_changes, async_fetch_hourly_sums, async_last_recorded_state
 from .statistics_source import async_fetch_5min_changes, async_fetch_5min_soc, async_fetch_5min_stats, async_fetch_numeric_states, recorder_keep_days
 from .statistics_source import async_fetch_daily
-from .share import Share
+from .share import APPROVED as SHARE_APPROVED, Share
 from .usage_forecast import (
     SHORT_HOURS,
     _as_list,
@@ -495,7 +495,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Decision history for the diagnostics download (as of 2026.10.22):
         # only the moments the action, setpoint, status or control error
         # changed, kept for 24 hours (in memory - starts empty after a restart).
-        self._decisions: deque[dict[str, Any]] = deque(maxlen=DECISION_HISTORY_MAX)
+        self._decisions: deque[dict[str, Any]] = deque(maxlen=DECISION_HISTORY_MAX * follow.KEEP_DAYS)
+        # (2026.12.44) the prices of the days the maker's server misses: {day: {start, step, sell, buy, incl}}
+        self._price_days: dict[str, dict[str, Any]] = {}
         # (as of 2026.12.24.10) kept over a restart; not in the state above, that's written every minute
         self.decision_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_decisions")
         self._decisions_pending = False     # a write is on its way
@@ -812,6 +814,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Never in the way of the control: an error here is only logged."""
         try:
             ts = now.timestamp()
+            self.follow.keep_from = self.share.keep_from(ts)
             self.follow.step(ts, {
                 **obs, "soc": soc, "min_soc": min_soc,
                 "max_charge_w": float(conf.get(CONF_MAX_BATTERY_CHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_CHARGE_SPEED_KW)) * 1000,
@@ -842,21 +845,52 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         last = self._decisions[-1] if self._decisions else None
         if last is None or any(last.get(k) != entry.get(k) for k in self._DECISION_KEYS):
             self._decisions.append({"time": now.isoformat(timespec="seconds"), **entry})
-            # before the restore nothing is written: that would wipe what was kept
-            if self._restored and not self._decisions_pending:
-                self._decisions_pending = True
-                self.decision_store.async_delay_save(self._decisions_as_store, DECISION_SAVE_S)
+            self._save_decisions()
         self._prune_decisions(now)
+
+    def _save_decisions(self) -> None:
+        # before the restore nothing is written: that would wipe what was kept
+        if self._restored and not self._decisions_pending:
+            self._decisions_pending = True
+            # a longer list less often: not more to write in a day than usual
+            self.decision_store.async_delay_save(
+                self._decisions_as_store, DECISION_SAVE_S * (1 + len(self._decisions) // DECISION_HISTORY_MAX))
+
+    def _note_price_day(self, now: datetime, today_n: int, sell: list, buy: list, incl: Optional[list]) -> None:
+        """Hold on to the prices of a day until the server has them (as of 2026.12.44): a diagnosis has today's
+        and tomorrow's, so only a day without any would be missed."""
+        sent, share, today = self.share.sent, self.share, now.date()
+        if not share.on or share.state != SHARE_APPROVED or not sent:
+            self._price_days = {}
+            return
+        had = dt_util.as_local(dt_util.utc_from_timestamp(sent)).date()
+        oldest = max(had, today - timedelta(days=follow.KEEP_DAYS + 1))
+        self._price_days = {d: v for d, v in self._price_days.items() if oldest.isoformat() < d <= today.isoformat()}
+        size = pc.day_units(today, now.tzinfo)
+        if had >= today or today_n not in (size, size // 4):
+            return
+        entry = {"start": int(dt_util.start_of_local_day(today).timestamp()), "step": 900 if today_n == size else 3600,
+                 "sell": list(sell[:today_n]), "buy": list(buy[:today_n]), "incl": list(incl[:today_n]) if incl else None}
+        if self._price_days.get(today.isoformat()) != entry:
+            self._price_days[today.isoformat()] = entry
+            self._save_decisions()
+
+    def price_days(self) -> list[dict[str, Any]]:
+        """For the diagnostics: the days before today the server hasn't had."""
+        today = dt_util.now().date().isoformat()
+        return [v for d, v in sorted(self._price_days.items()) if d < today]
 
     def _decisions_as_store(self) -> dict[str, Any]:
         self._decisions_pending = False
-        return {"decisions": list(self._decisions)}
+        return {"decisions": list(self._decisions), **({"price_days": self._price_days} if self._price_days else {})}
 
     def _restore_decisions(self, stored: Any, seen: Any) -> None:
         """The decisions from before a restart, in front of those since.
         After a power cut the last one didn't go on until now: `seen` is when
         the last cycle ran."""
         now = dt_util.now()
+        days = stored.get("price_days") if isinstance(stored, dict) else None
+        self._price_days = {d: v for d, v in days.items() if isinstance(v, dict)} if isinstance(days, dict) else {}
         kept = []
         for row in (stored.get("decisions") if isinstance(stored, dict) else None) or []:
             at = dt_util.parse_datetime(row["time"]) if isinstance(row, dict) and isinstance(row.get("time"), str) else None
@@ -869,7 +903,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             until = dt_util.parse_datetime(seen) if isinstance(seen, str) else None
             until = max(until, last) if until is not None and until.tzinfo is not None and until <= now else last
             kept.append((until, {"time": until.isoformat(timespec="seconds"), "action": DECISION_STOPPED, "status": "stopped without notice"}))
-        self._decisions = deque([*(row for _, row in kept), *self._decisions], maxlen=DECISION_HISTORY_MAX)
+        self._decisions = deque([*(row for _, row in kept), *self._decisions], maxlen=self._decisions.maxlen)
         self._prune_decisions(now)
 
     async def async_close_decisions(self, reason: str) -> None:
@@ -887,7 +921,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _prune_decisions(self, now: datetime) -> None:
         # the one that was going on 24 hours ago stays, however old it is: without
         # it nobody knows what was done from there to the next one
-        cutoff = now - timedelta(hours=DECISION_HISTORY_HOURS)
+        cutoff = min(now - timedelta(hours=DECISION_HISTORY_HOURS), dt_util.utc_from_timestamp(self.share.keep_from(now.timestamp())))
         while len(self._decisions) > 1:
             ts = dt_util.parse_datetime(self._decisions[1]["time"])
             if ts is not None and ts > cutoff:
@@ -895,8 +929,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._decisions.popleft()
 
     def decision_history(self) -> list[dict[str, Any]]:
-        """The last 24 hours of decisions, oldest first; the first is the one
-        that was going on when they began."""
+        """The last 24 hours of decisions (or since the last diagnosis the
+        server got), oldest first; the first is the one that was going on when
+        they began."""
         self._prune_decisions(dt_util.now())
         return list(self._decisions)
 
@@ -5391,6 +5426,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         control_attr = self.controller.as_attribute(control_settings, control_action, control_power_kw)
         control_attr["manual"] = self._manual_setpoint_attr(conf, control_settings)
         self._report_control_problem(now)
+        self._note_price_day(now, len(today_price), all_price, buy_price, price_incl["all_buy_price_incl"])
         self._maybe_measure_efficiency(conf, now)
         follow_attr = self._follow_step(
             conf, now, followed, soc_now_percent, low_threshold_kwh / capacity_kwh * 100.0 if capacity_kwh else 0.0,

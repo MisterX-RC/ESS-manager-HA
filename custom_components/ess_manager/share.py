@@ -42,6 +42,9 @@ TIMEOUT = 60
 FIRST_MINUTE, SPREAD_MINUTES = 30, 270                   # sent between 00:30 and 05:00
 RETRY_S = (900, 1800, 3600, 7200, 14400)
 ASK_S, ASK_LATER_S = 300, 900                            # is it approved yet: the first hour, after that
+DAY_S = 86400
+KEEP_S = 7 * DAY_S                                       # a diagnosis that didn't arrive: what's of after the last one stays, this long
+KEEP_MARGIN_S = 600                                      # it was made a bit before it arrived
 ASK_ENDED_S = 6 * 3600                                   # refused or gone: the maker can still change that
 
 ASKING = "asking"           # switched on, the request hasn't arrived yet
@@ -76,6 +79,7 @@ class Share:
         self._asked = 0.0
         self._stop_due = False                  # switched off, the server doesn't know yet
         self._tried: Optional[float] = None     # the diagnosis of this slot isn't tried again
+        self._too_big = False                   # the last one was: the next one goes without what was held on to
         self._now = False                       # Share now was pressed, and it hasn't arrived yet
         self._next = 0.0
         self._failures = 0
@@ -111,6 +115,14 @@ class Share:
             "last_sent": dt_util.utc_from_timestamp(self.sent).isoformat(timespec="seconds") if self.sent else None,
             "error": self.error if self.on else None,
         }
+
+    def keep_from(self, now: float) -> float:
+        """What's of after this moment (epoch s) isn't thrown away yet (as of 2026.12.44): the last 24 hours, and
+        while the server misses a diagnosis everything since the last one that arrived, at most KEEP_S."""
+        day = now - DAY_S
+        if not self.on or self.state != APPROVED or not self.sent or self._too_big:
+            return day
+        return max(min(day, self.sent - KEEP_MARGIN_S), now - KEEP_S)
 
     @callback
     def _changed(self) -> None:
@@ -208,11 +220,13 @@ class Share:
             answer = await self._async_send(packet.DIAGNOSIS, content)
             if answer in ("invalid", "too_big"):        # the same again wouldn't help; tomorrow's may
                 self._tried, self.error, self._now = slot, FAILED, False
+                self._too_big = answer == "too_big"
             else:
                 if answer is not None:
                     self._now = False       # not arrived: it stays due, and is tried again
                 if answer in ("received", "old"):
                     self.sent, self.energy_to = time.time(), reaches or self.energy_to
+                    self._too_big = False
                     self._tried = slot      # also when the hours couldn't be read: they go along tomorrow
                 await self._async_answered(answer)
 
