@@ -18,7 +18,8 @@ so daylight counts as well (as of 2026.12.24.5). Not with DC solar: a solar
 charger (MPPT) charges the battery past the inverter. Dark and daylight are kept
 apart, so that setting can change, and daylight that contradicts the dark is
 left out (_daylight). For the diagnostics and the chart in the settings
-screen: nothing plans with it.
+screen, and as of 2026.12.40 for the speed per charge (pace.py) when that's
+switched on.
 
 The battery's own round trip comes from the Energy dashboard's battery meters
 over the last months (battery_round_trip); together they compare with the
@@ -324,7 +325,7 @@ class InverterEfficiency:
                 half = (self.battery or {}).get("percent")
                 percent = found["percent"] if found else None
                 out[side] = {
-                    "percent": percent, "points": [[b["mean_kw"], b["percent"]] for b in rows], "loss": fit_loss(points),
+                    "percent": percent, "days": found["days"] if found else 0, "points": [[b["mean_kw"], b["percent"]] for b in rows], "loss": fit_loss(points),
                     "together": round(percent * (half / 100) ** 0.5, 1) if percent is not None and half else None,
                 }
             odd = self._odd(True, daylight == "used")

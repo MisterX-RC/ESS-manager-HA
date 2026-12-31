@@ -12,6 +12,30 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.40] - 2026-12-31
+
+Pre-release: new things that build on the measured efficiency of the inverters,
+to be tried out next to the capacity test. For daily use there's 2026.12.24.11.
+Everything here is off until you switch it on, on the settings screen of the
+status card. It needs the AC-in and battery power sensors of the measurement.
+
+- **Use the measured efficiency.** Once the inverters are measured on 7 days and
+  the battery's own efficiency is known, there's a button under Upkeep that puts
+  the measured percentages in the settings. Nothing changes until you press it.
+- **Dynamic charging and dynamic discharging** (under Power). A normal charge, or
+  a sale of surplus, then takes the speed that's cheapest: slower loses less in
+  the inverter, but takes more quarters, which can be dearer. The speeds you've
+  set are the highest. Possible once three powers are measured, up to your own
+  speed; a difference of less than 1 % counts as none. The night limit stays,
+  and the full charge, spike and negative price plans keep their own speed.
+- **Try missing powers** (under Upkeep). Half an hour of a planned charge or sale
+  then goes at a power that isn't measured yet, so the chart gets complete by
+  itself: only in the dark, slower than the set speed, ready in time, and only
+  when moving that energy costs at most 0.05.
+- New action `ess_manager.adopt_efficiency` (the button; for administrators) and
+  three switches: Dynamic charge speed, Dynamic discharge speed and Measure
+  missing powers.
+
 ## [2026.12.39] - 2026-12-30
 
 Pre-release: everything of 2026.12.24.11 (a predicted charging session only

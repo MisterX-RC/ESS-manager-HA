@@ -804,6 +804,16 @@
           "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
         }
       }
+    },
+    "adopt_efficiency": {
+      "name": "Gemeten rendement overnemen",
+      "description": "Zet het gemeten laad- en ontlaadrendement (omvormer en accu samen) in de instellingen. Kan pas als er genoeg gemeten is. Voor beheerders.",
+      "fields": {
+        "entity_id": {
+          "name": "Statussensor",
+          "description": "De Status-sensor van de installatie (mag leeg met één installatie)."
+        }
+      }
     }
   }
 }

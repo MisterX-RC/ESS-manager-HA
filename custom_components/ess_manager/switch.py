@@ -40,6 +40,7 @@ async def async_setup_entry(
         EssManagerEvChargerControlSwitch(coordinator, entry, device_info),
         EssManagerCapacityTestSwitch(coordinator, entry, device_info),
         EssManagerShareSwitch(coordinator, entry, device_info),
+        *(EssManagerSpeedSwitch(coordinator, entry, device_info, key) for key in SPEED_SWITCHES),
     ])
 
 
@@ -226,6 +227,56 @@ class EssManagerCapacityTestSwitch(SwitchEntity, RestoreEntity):
         self._attr_is_on = on
         self._coordinator.set_capacity_test(on)
         self.async_write_ha_state()
+        await self._coordinator.async_request_refresh()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+
+# (as of 2026.12.40) pace.py
+SPEED_SWITCHES = {
+    "dynamic_charge": ("Dynamic charge speed", "mdi:battery-charging-medium"),
+    "dynamic_discharge": ("Dynamic discharge speed", "mdi:battery-arrow-down-outline"),
+    "try_powers": ("Measure missing powers", "mdi:chart-bell-curve"),
+}
+
+
+class EssManagerSpeedSwitch(SwitchEntity, RestoreEntity):
+    """What builds on the measured efficiency (as of 2026.12.40), off by
+    default, on the status card's settings screen: a normal charge or a sale
+    of surplus on the speed that's cheapest, with the set speed as the
+    highest - without enough measured powers it stays at the set speed; and
+    half an hour of a planned charge or sale on a power not measured yet."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: EssManagerCoordinator, entry: ConfigEntry, device_info: DeviceInfo, key: str) -> None:
+        self._coordinator, self._key = coordinator, key
+        self._attr_name, self._attr_icon = SPEED_SWITCHES[key]
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = device_info
+        self._attr_is_on = False
+
+    def _use(self, on: bool) -> None:
+        self._attr_is_on = on
+        if self._key == "try_powers":
+            self._coordinator.try_powers = on
+        else:
+            self._coordinator.dynamic_speed[self._key.removeprefix("dynamic_")] = on
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        self._use(last_state is not None and last_state.state == "on")
+
+    async def _async_set(self, on: bool) -> None:
+        self._use(on)
+        self.async_write_ha_state()
+        # a running charge or sale is planned again, at the speed that goes with it
+        self._coordinator.request_replan()
         await self._coordinator.async_request_refresh()
 
     async def async_turn_on(self, **kwargs: Any) -> None:

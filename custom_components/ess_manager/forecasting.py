@@ -468,8 +468,12 @@ def grid_charge_rates(
     night_kw: Optional[float] = None,
     house_efficiency: Optional[tuple[float, float]] = None,
     night_battery: bool = False,
+    night_efficiency: Optional[float] = None,
 ) -> list[float]:
-    """Per 15-minute unit (index = units from today's midnight, like the
+    """`night_efficiency` (as of 2026.12.40): the charge efficiency between
+    22:00 and 07:00, when that's another speed (pace.py).
+
+    Per 15-minute unit (index = units from today's midnight, like the
     prices), how much a grid charge at `speed_kw` really adds to the battery
     on top of the forecast (battery side, kWh) - as of 2026.10.4.
 
@@ -508,7 +512,9 @@ def grid_charge_rates(
     def base(x: float) -> float:
         return min(x * fce, cap) if x > 0 else x / fde
 
-    def with_grid(s: float, x: float) -> float:
+    day_ce, night_ce = ce, night_efficiency or ce
+
+    def with_grid(s: float, x: float, ce: float) -> float:
         if x >= 0:
             return min(x * fce + s * ce, cap)
         if s >= -x:
@@ -523,10 +529,11 @@ def grid_charge_rates(
         x = float(net[h]) if h < len(net) and net[h] is not None else 0.0
         is_night = night is not None and unit_is_night(u, now)
         s = night if is_night else speed
+        ce = night_ce if is_night else day_ce
         if is_night and night_battery:
             out[u] = round(max(min(s, cap) * ce - base(x), 0.0) / 4, 4) if s > 0 else 0.0
             continue
-        out[u] = round(max(with_grid(s, x) - base(x), 0.0) / 4, 4) if s > 0 else 0.0
+        out[u] = round(max(with_grid(s, x, ce) - base(x), 0.0) / 4, 4) if s > 0 else 0.0
     return out
 
 
@@ -540,6 +547,7 @@ def grid_charge_imports(
     net: Optional[list[float]] = None,
     max_charge_kw: Optional[float] = None,
     house_efficiency: Optional[tuple[float, float]] = None,
+    night_efficiency: Optional[float] = None,
 ) -> list[float]:
     """Per 15-minute unit (like grid_charge_rates), what the grid imports
     while a grid charge runs (kWh) - as of 2026.11.25.
@@ -567,8 +575,10 @@ def grid_charge_imports(
     fce = house_efficiency[0] if house_efficiency and house_efficiency[0] > 0 else ce
     hour0 = units.price_unit(now) - now.minute // 15
     out: list[float] = []
+    day_ce, night_ce = ce, night_efficiency or ce
     for u, rate in enumerate(rates):
         is_night = night is not None and unit_is_night(u, now)
+        ce = night_ce if is_night else day_ce
         if is_night and night_battery:
             out.append(round(rate / ce, 4))
             continue

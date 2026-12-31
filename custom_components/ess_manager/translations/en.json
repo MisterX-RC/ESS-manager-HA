@@ -804,6 +804,16 @@
           "description": "The Status sensor of the installation (may be left out with one installation)."
         }
       }
+    },
+    "adopt_efficiency": {
+      "name": "Use the measured efficiency",
+      "description": "Puts the measured charge and discharge efficiency (inverter and battery together) in the settings. Only once enough has been measured. For administrators.",
+      "fields": {
+        "entity_id": {
+          "name": "Status sensor",
+          "description": "The Status sensor of the installation (may be left out with one installation)."
+        }
+      }
     }
   }
 }

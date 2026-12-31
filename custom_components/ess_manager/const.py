@@ -310,6 +310,7 @@ SERVICE_MANUAL_SETPOINT = "manual_setpoint"
 SERVICE_CAPACITY_TEST = "capacity_test"
 SERVICE_FOLLOW_SEEN = "plan_check_seen"
 SERVICE_SHARE_NOW = "share_now"
+SERVICE_ADOPT_EFFICIENCY = "adopt_efficiency"
 SERVICE_HP_OVERRIDE = "heat_pump_override"
 SERVICE_HP_OVERRIDE_END = "heat_pump_override_end"
 

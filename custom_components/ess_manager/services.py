@@ -17,6 +17,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from . import capacity_test
 from .const import (
     DOMAIN,
+    SERVICE_ADOPT_EFFICIENCY,
     SERVICE_CAPACITY_TEST,
     SERVICE_EV_CHARGE_PLAN,
     SERVICE_EV_MANUAL,
@@ -214,6 +215,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
     # like the settings screen it's on: for admins
     async_register_admin_service(hass, DOMAIN, SERVICE_SHARE_NOW, _share_now, schema=OVERRIDE_END_SCHEMA)
 
+    async def _adopt_efficiency(call: ServiceCall) -> None:
+        try:
+            await _coordinator(hass, call).async_adopt_efficiency()
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    async_register_admin_service(hass, DOMAIN, SERVICE_ADOPT_EFFICIENCY, _adopt_efficiency, schema=OVERRIDE_END_SCHEMA)
+
     async def _override(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call)
         await coordinator.async_hp_override(call.data["temperature"], call.data.get("until"))
@@ -229,5 +238,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
 def async_unload_services(hass: HomeAssistant) -> None:
     for service in (SERVICE_EV_SESSION_SAVE, SERVICE_EV_SESSION_REMOVE, SERVICE_EV_CHARGE_PLAN, SERVICE_EV_MANUAL,
                     SERVICE_MANUAL_SETPOINT, SERVICE_CAPACITY_TEST, SERVICE_FOLLOW_SEEN, SERVICE_SHARE_NOW,
+                    SERVICE_ADOPT_EFFICIENCY,
                     SERVICE_HP_OVERRIDE, SERVICE_HP_OVERRIDE_END):
         hass.services.async_remove(DOMAIN, service)

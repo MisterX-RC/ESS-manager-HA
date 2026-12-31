@@ -98,6 +98,14 @@ const I18N = {
     // the measured efficiency (as of 2026.12.24.4)
     ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
     ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
+    ad_take: "Use these", ad_done: "In use", ad_days: (n) => `Can be used after ${n} more ${n === 1 ? "day" : "days"} of measuring`,
+    pw_title: "Powers measured", pw_ok: "measured", pw_open: "not measured yet", pw_now: "being tried",
+    pw_try: "Try missing powers", pw_try_d: "Half an hour at a time, in the dark, during a planned charge or sale",
+    pw_night: "A missing power is above your night limit, so only in the dark before 22:00 or after 07:00",
+    st_dynamic_charge: "Dynamic charging", st_dynamic_discharge: "Dynamic discharging", dy_charge: "Slower when that's cheaper", dy_discharge: "Slower when that earns more",
+    dy_even: "Hardly any difference measured, so the set speed is used", dy_when: (s) => `Once ${s} kW is measured as well`,
+    dy_paused: (s) => `Set speed for now: ${s} kW isn't measured`, dy_small: "There's too little to choose from at this speed",
+    st_charge_speed_kw_max: "Charging, highest", st_discharge_speed_kw_max: "Discharging, highest",
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
     sh_now: "Share now", sh_busy: "Sharing\u2026", sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Every night the diagnostics file is shared with the secured server, to improve the software. There's no lasting connection, and the diagnostics server can't control anything.",
     sh_what: "It holds your settings and measurements and the names of your sensors and cars, also when the car is home, and per hour what you use, generate, buy and sell - the first time of the past year.",
@@ -449,6 +457,14 @@ const I18N = {
     st_tab_battery: "Accu", st_tab_power: "Vermogen", st_tab_prices: "Prijzen", st_tab_care: "Onderhoud",
     ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
     ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
+    ad_take: "Overnemen", ad_done: "Overgenomen", ad_days: (n) => `Overnemen kan na nog ${n} ${n === 1 ? "dag" : "dagen"} meten`,
+    pw_title: "Gemeten vermogens", pw_ok: "gemeten", pw_open: "nog niet gemeten", pw_now: "wordt geprobeerd",
+    pw_try: "Ontbrekende vermogens proberen", pw_try_d: "Een half uur per keer, in het donker, tijdens een geplande lading of verkoop",
+    pw_night: "Een ontbrekend vermogen ligt boven je nachtlimiet, dus alleen in het donker v\u00f3\u00f3r 22:00 of na 07:00",
+    st_dynamic_charge: "Dynamisch laden", st_dynamic_discharge: "Dynamisch ontladen", dy_charge: "Rustiger als dat goedkoper is", dy_discharge: "Rustiger als dat meer oplevert",
+    dy_even: "Bijna geen verschil gemeten, dus op de ingestelde snelheid", dy_when: (s) => `Kan zodra ook ${s} kW is gemeten`,
+    dy_paused: (s) => `Nu op de ingestelde snelheid: ${s} kW is niet gemeten`, dy_small: "Bij deze snelheid valt er te weinig te kiezen",
+    st_charge_speed_kw_max: "Laden, maximaal", st_discharge_speed_kw_max: "Ontladen, maximaal",
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
     sh_now: "Nu delen", sh_busy: "Wordt gedeeld\u2026", sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Elke nacht wordt het diagnosebestand gedeeld met de beveiligde server, ter verbetering van de software. Er is geen blijvende verbinding en de diagnoseserver kan niets aansturen.",
     sh_what: "Daarin staan je instellingen en metingen en de namen van je sensoren en auto's, ook wanneer de auto thuis is, en per uur wat je verbruikt, opwekt, inkoopt en verkoopt - de eerste keer van het afgelopen jaar.",
@@ -2517,7 +2533,7 @@ const SETTINGS_TABS = [
     ["battery", ["battery_capacity_kwh"]],
   ]],
   ["power", [
-    ["speed", ["charge_speed_kw", "discharge_speed_kw", "negative_price_charge_speed_kw", "spike_discharge_speed_kw"]],
+    ["speed", ["charge_speed_kw", "dynamic_charge", "discharge_speed_kw", "dynamic_discharge", "negative_price_charge_speed_kw", "spike_discharge_speed_kw"]],
     ["smallest", ["minimum_charge_target_kwh", "minimum_charge_minutes"]],
   ]],
   ["prices", [
@@ -2560,6 +2576,12 @@ const SETTINGS_CSS = `
   .ef-r.h svg { margin-right: 4px; }
   .ef-r.s b, .ef-r.s span { font-weight: 600; }
   .sh { font-size: 13px; line-height: 1.45; padding: 0 0 12px; }
+  .ad small, .pw small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); padding: 4px 0; }
+  .ad small.ok { color: var(--success-color, #43a047); } .ad small.err { color: var(--error-color, #ef5350); }
+  .pw { border-top: 1px solid rgba(127,127,127,.2); margin-top: 6px; padding: 8px 0; }
+  .pw-r { display: grid; grid-template-columns: 72px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; font-size: 13px; margin-top: 4px; }
+  .pw-r b { font-weight: 400; font-size: 12px; text-align: center; white-space: nowrap; padding: 6px 2px; border-radius: 8px; border: 1px dashed rgba(127,127,127,.5); color: var(--secondary-text-color, #a0a0a0); }
+  .pw-r b.ok { border-style: solid; color: var(--primary-text-color, #e8e8e8); } .pw-r b.now { border: 1px solid var(--st-c); color: var(--primary-text-color, #e8e8e8); }
   .sh-now { display: block; border: none; border-radius: 999px; padding: 8px 14px; margin: 8px 0 4px; background: var(--st-c); color: #ffffff; font-size: 13px; font-weight: 600; }
   .sh-now:disabled { opacity: .5; cursor: default; }
   .sh b { display: block; font: 600 22px/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; margin-top: 6px; }
@@ -3473,8 +3495,11 @@ class EssManagerStatusCard extends HTMLElement {
   }
 
   _setRow(key, ids, buffer) {
-    const name = this._t("st_" + key);
+    // on a dynamic speed the set one is the highest (as of 2026.12.40)
+    const top = (key === "charge_speed_kw" && this._dynOn("charge", ids)) || (key === "discharge_speed_kw" && this._dynOn("discharge", ids));
+    const name = this._t(`st_${key}${top ? "_max" : ""}`);
     const about = I18N.en[`st_${key}_d`] ? this._t(`st_${key}_d`) : "";
+    if (key === "dynamic_charge" || key === "dynamic_discharge") return this._dynRow(key, ids);
     if (key === "automatic_safety_buffer" || key === "capacity_test") {
       const st = this._hass.states[ids[key]];
       if (!st) return "";
@@ -3506,10 +3531,63 @@ class EssManagerStatusCard extends HTMLElement {
     return `<div class="st-row${locked ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, note)}</div>${pm(-1, "\u2212", info.min)}${field}${pm(1, "+", info.max)}</div>`;
   }
 
+  // -- the speed per charge and sale (as of 2026.12.40) - pace.py --
+  _dynOn(side, ids) {
+    const st = this._hass.states[ids["dynamic_" + side]];
+    const speeds = ((this._setEff || {}).speeds || {})[side];
+    return !!st && st.state === "on" && !!speeds && speeds.ready;
+  }
+
+  _swRow(key, name, on, note, off) {
+    return `<div class="st-row${off ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, note)}</div><button type="button" class="st-sw" role="switch" aria-checked="${on}" aria-label="${esc(name)}" data-stsw="${key}"${off ? " disabled" : ""}><span></span></button></div>`;
+  }
+
+  // only where something is measured; it can be switched on once the powers are
+  _dynRow(key, ids) {
+    const side = key.slice(8), eff = this._setEff;
+    const st = this._hass.states[ids[key]];
+    const speeds = eff && (eff.speeds || {})[side];
+    const on = !!st && st.state === "on";
+    if (!st || !speeds || !(on || eff[side].points.length)) return "";
+    const open = speeds.bands.filter((b) => !b[2]).map(([a, b]) => `${this._num(a, a % 1 ? 1 : 0)}\u2013${this._num(b, b % 1 ? 1 : 0)}`);
+    const note = speeds.ready ? this._t(speeds.even ? "dy_even" : key === "dynamic_charge" ? "dy_charge" : "dy_discharge")
+      : open.length ? this._t(on ? "dy_paused" : "dy_when")(open.join(", ")) : this._t("dy_small");
+    return this._swRow(key, this._t("st_" + key), on, note, !speeds.ready && !on);
+  }
+
+  // which powers are measured, and trying the ones that aren't
+  _powersBox(eff, ids) {
+    const speeds = eff.speeds || {};
+    const st = this._hass.states[ids.try_powers];
+    const rows = ["charge", "discharge"].filter((side) => speeds[side] && speeds[side].bands.length);
+    if (!rows.length || !st) return "";
+    const on = st.state === "on";
+    const n = (v) => this._num(v, v % 1 ? 1 : 0);
+    let late = false, open = false;
+    const html = rows.map((side) => `<div class="pw-r"><span>${esc(this._t("ef_" + side))}</span>${speeds[side].bands.map(([a, b, ok]) => {
+      const now = !ok && (eff.trials || {})[side] > a && (eff.trials || {})[side] < b;
+      if (!ok) open = true;
+      if (!ok && eff.night && (a + b) / 2 > eff.night[side === "charge" ? 0 : 1]) late = true;
+      const word = this._t(ok ? "pw_ok" : now ? "pw_now" : "pw_open");
+      return `<b class="${ok ? "ok" : now ? "now" : ""}" title="${esc(word)}" aria-label="${n(a)}\u2013${n(b)} kW: ${esc(word)}">${ok ? "\u2713 " : now ? "\u25d4 " : ""}${n(a)}\u2013${n(b)} kW</b>`;
+    }).join("")}</div>`).join("");
+    return `<div class="pw"><small>${esc(this._t("pw_title"))}</small>${html}</div>
+      ${open || on ? this._swRow("try_powers", this._t("pw_try"), on, this._t(on && open && late ? "pw_night" : "pw_try_d")) : ""}`;
+  }
+
+  _adoptRow(eff) {
+    const a = eff.adopt || {};
+    if (a.days) return `<div class="ad"><small>${esc(this._t("ad_days")(a.days))}</small></div>`;
+    if (a.charge === undefined) return "";
+    if (a.charge === eff.set[0] && a.discharge === eff.set[1]) return `<div class="ad"><small class="ok">\u2713 ${esc(this._t("ad_done"))}</small></div>`;
+    const err = (this._setErr || {}).adopt;
+    return `<div class="ad"><button type="button" class="sh-now" data-adopt>${esc(this._t("ad_take"))}</button>${err ? `<small class="err">${esc(err)}</small>` : ""}</div>`;
+  }
+
   // The measured efficiency per power (as of 2026.12.24.4): what's measured as
   // points, the loss line through them only as far as there are measurements,
   // and under it the inverters and the battery together next to what's set.
-  _effBox(eff, opt) {
+  _effBox(eff, opt, ids) {
     if (!eff) return "";
     const has = (v) => v !== null && v !== undefined;
     const sides = [["charge", opt.buy_color, ""], ["discharge", opt.sell_color, "5 4"]];
@@ -3529,6 +3607,8 @@ class EssManagerStatusCard extends HTMLElement {
       ${row("ef_battery", note, pct(half), pct(half))}
       ${row("ef_together", "", pct(eff.odd ? null : eff.charge.together), pct(eff.odd ? null : eff.discharge.together), true)}
       ${row("ef_set", this._t("ef_set_d"), pct(eff.set[0]), pct(eff.set[1]))}
+      ${this._adoptRow(eff)}
+      ${this._powersBox(eff, ids)}
     </div></div>`;
   }
 
@@ -3595,6 +3675,7 @@ class EssManagerStatusCard extends HTMLElement {
     const ids = (this._setIds = (attrs.card_entities || {}).settings || {});
     const info = (attrs.forecast_check || {}).buffer || {};
     const test = (this._setTest = attrs.capacity_test || {});
+    this._setEff = attrs.efficiency;
     const sw = this._hass.states[ids.automatic_safety_buffer];
     const buffer = { on: !!sw && sw.state === "on", active: !!info.auto_active, effective: info.effective };
     const tabs = SETTINGS_TABS.map(([tab, groups]) => [tab, groups.map(([group, keys]) => {
@@ -3604,10 +3685,10 @@ class EssManagerStatusCard extends HTMLElement {
         rows += `<div class="st-row"><div class="st-n">${esc(this._t("st_test_last"))}${this._setNote("test_last", `${at} \u00b7 ${this._t("st_test_empty")(this._num(test.last.empty, 0))}`)}</div><button type="button" class="st-link" data-sttest>${esc(this._t("st_test_show"))}</button></div>`;
       }
       return rows ? `<div class="st-g"><div class="st-gt">${esc(this._t("st_g_" + group))}</div><div class="st-box">${rows}</div></div>` : "";
-    }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt) + this._shareBox(ids.share_diagnostics) : "")]).filter(([, html]) => html);
+    }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt, ids) + this._shareBox(ids.share_diagnostics) : "")]).filter(([, html]) => html);
     const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
     const active = root.activeElement;
-    const focus = active && ["data-sttab", "data-stsw", "data-shnow", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
+    const focus = active && ["data-sttab", "data-stsw", "data-shnow", "data-adopt", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
       ? `[${n}="${active.getAttribute(n)}"]${n === "data-std" ? `[data-stkey="${active.getAttribute("data-stkey")}"]` : ""}` : "").find(Boolean);
     const changed = setCardContent(this, BASE_CSS + SETTINGS_CSS, `
       <div class="top"><button type="button" class="st-back" aria-label="${esc(this._t("st_back"))}" title="${esc(this._t("st_back"))}">${icon("back", "currentColor", 18)}</button><span class="title">${esc(this._t("settings"))}</span>
@@ -3656,6 +3737,19 @@ class EssManagerStatusCard extends HTMLElement {
       }
       this._setDone(key, error);
     }));
+    const adopt = root.querySelector("[data-adopt]");
+    if (adopt) adopt.addEventListener("click", async () => {
+      this._setCommit();
+      adopt.disabled = true;
+      let error = null;
+      try {
+        await this._hass.callService(ESS_DOMAIN, "adopt_efficiency", { entity_id: this._config.entity });
+      } catch (err) {
+        error = (err && err.message) || String(err);
+      }
+      if (error) this._essInner = null; // the button works again
+      this._setDone("adopt", error);
+    });
     const now = root.querySelector("[data-shnow]");
     if (now) now.addEventListener("click", async () => {
       if (this._shBusy) return;

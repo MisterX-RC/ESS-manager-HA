@@ -284,6 +284,10 @@ class EssManagerStatusSensor(CoordinatorEntity[EssManagerCoordinator], SensorEnt
         switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{self._entry_id}_share_diagnostics")
         if switch_id:
             found["share_diagnostics"] = switch_id
+        for key in ("dynamic_charge", "dynamic_discharge", "try_powers"):
+            switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{self._entry_id}_{key}")
+            if switch_id:
+                found[key] = switch_id
         return found
 
 

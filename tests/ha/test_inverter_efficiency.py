@@ -224,7 +224,7 @@ def test_for_the_card():
     m = InverterEfficiency()
     assert m.card() is None
     m.use(["a"])
-    assert m.card()["charge"] == {"percent": None, "points": [], "loss": None, "together": None}
+    assert m.card()["charge"] == {"percent": None, "days": 0, "points": [], "loss": None, "together": None}
     m.add(1, 2, {"charge": {"3": [6, 1.5 / 0.93, 1.5], "4": [6, 3 / 0.94, 3.0], "5": [6, 4 / 0.93, 4.0], "1": [2, 1.0, 0.5]},
                  "discharge": {"1": [6, 0.3, 0.35]}, "odd": 0})
     m.take_battery(2, {"days": 90, "percent": 96.0})

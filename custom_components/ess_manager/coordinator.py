@@ -47,6 +47,7 @@ from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum
 from . import follow
+from . import pace
 from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, known_levels, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
 from . import sensor_watch as sw
@@ -630,6 +631,10 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.follow = follow.Follow()
         # (as of 2026.12.24.4) the inverter's measured efficiency, for the diagnostics
         self.inverter_efficiency = InverterEfficiency()
+        # (as of 2026.12.40) the speed per charge and sale - pace.py; the switches set these
+        self.dynamic_speed = {"charge": False, "discharge": False}
+        self.try_powers = False
+        self._tried_powers: dict[str, float] = {}       # "side:kW" -> not again before
         self._efficiency_task: Optional[asyncio.Task] = None
         self._efficiency_tried = 0.0
         # Sensors that stop updating (as of 2026.10.44) - sensor_watch.py.
@@ -946,6 +951,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.ctest.restore(data.get("capacity_test"))
             self.follow.restore(data.get("follow"))
             self.inverter_efficiency.restore(data.get("inverter_efficiency"))
+            self._tried_powers = dict(data.get("tried_powers") or {})
             if data.get("ev_manual_source") in evm.SOURCES:
                 self.ev_manual_source = data["ev_manual_source"]
             if "solar_mode" not in data:
@@ -1235,7 +1241,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             power_kw = self._ctest_setpoint_kw(fast["conf"], settings)
         elif fast.get("night"):
             power_kw, extra_kw = self._night_battery_kw(fast["conf"], settings, fast["action"], fast["night"]["base_kw"],
-                                                        fast["night"]["discharge_kw"])
+                                                        fast["night"]["discharge_kw"], fast["night"].get("limits"))
         elif fast["action"] == control.ACTION_GRID_USE:
             power_kw = self._grid_use_setpoint_kw(fast["conf"], settings)
         else:
@@ -1255,8 +1261,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.controller.async_apply(settings, fast["action"], power_kw, fast["status"],
                                           offset_kw=fast["offset_kw"] + extra_kw)
 
+    def _other_plan_now(self, unit: int) -> bool:
+        """Whether the charge or sale now is the full charge's, the negative
+        price plan's or the spike plan's: those keep their own speed."""
+        full, neg, spike = self._full_charge_plan or {}, self._negative_price_plan or {}, self._spike_plan or {}
+        return bool((full.get("active") and full.get("phase") in ("charging", "holding"))
+                    or (neg.get("active") and unit < neg.get("charge_end_unit", -1))
+                    or (spike.get("active") and spike.get("charge_start_unit", -1) <= unit < spike.get("charge_end_unit", -1)))
+
     def _night_battery_kw(self, conf: dict[str, Any], control_settings: ControlSettings, action: str,
-                          base_kw: float, discharge_limit_kw: float) -> tuple[float, float]:
+                          base_kw: float, discharge_limit_kw: float,
+                          limits: Optional[tuple[float, float]] = None) -> tuple[float, float]:
         """The night limit on the battery (as of 2026.11.22): (setpoint kW,
         extra kW on top of idle) so the battery's measured power stays at the
         night speeds - the limits as if they were the inverter's own, held
@@ -1265,6 +1280,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         the battery gives `base_kw` (negative), the house's part first, the
         rest to the grid. Idle: the battery covers the house up to the night
         discharge speed, the grid the rest (and back to idle when it's less).
+        `limits` (as of 2026.12.40): the lowest and highest grid setpoint, for
+        a charge or sale slower than the set speed (pace.py).
         Each step like the house from the grid (_loop_next). Without a
         battery power reading: the old meaning (`base_kw` as the setpoint)."""
         power_w = _state_in_unit(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY), ("kW",), 1000.0)
@@ -1277,7 +1294,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if action in (control.ACTION_CHARGE, control.ACTION_NEGATIVE_PRICE_CHARGE, control.ACTION_DISCHARGE,
                       control.ACTION_SPIKE_DISCHARGE) and base_kw != 0:
             value = last["kw"] if last else base_kw
-            value = self._loop_next(control_settings, value, base_kw * 1000.0 - charge_w, -GRID_USE_MAX_KW, GRID_USE_MAX_KW)
+            lo_kw, hi_kw = limits or (-GRID_USE_MAX_KW, GRID_USE_MAX_KW)
+            value = self._loop_next(control_settings, value, base_kw * 1000.0 - charge_w, lo_kw, hi_kw)
             self._night_loop = {"action": action, "kw": value}
             self._watch_loop_step(conf, last["kw"] if last else base_kw, value, power_w)
             return value, 0.0
@@ -1975,6 +1993,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "capacity_test": self.ctest.as_store(),
                 "follow": self.follow.as_store(),
                 "inverter_efficiency": self.inverter_efficiency.as_store(),
+                "tried_powers": self._tried_powers,
                 "ev_manual_source": self.ev_manual_source,
             }
         )
@@ -4060,9 +4079,76 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _efficiency_attr(self, conf: dict[str, Any]) -> Optional[dict[str, Any]]:
         """The measured efficiency next to the settings, for the settings screen."""
         card = self.inverter_efficiency.card()
-        return None if card is None else {**card, "set": [
+        if card is None:
+            return None
+        curves = self._speed_curves(conf)
+        night = conf.get(CONF_NIGHT_LIMIT_ENABLED)
+        trials = {}
+        for side, plan in (("charge", self._low_charge_plan), ("discharge", self._high_discharge_plan)):
+            trial = (plan or {}).get("trial") if (plan or {}).get("active") else None
+            if trial:
+                trials[side] = trial["kw"]
+        return {**card, "set": [
             conf.get(CONF_CHARGE_EFFICIENCY_PERCENT, DEFAULT_CHARGE_EFFICIENCY_PERCENT),
-            conf.get(CONF_DISCHARGE_EFFICIENCY_PERCENT, DEFAULT_DISCHARGE_EFFICIENCY_PERCENT)]}
+            conf.get(CONF_DISCHARGE_EFFICIENCY_PERCENT, DEFAULT_DISCHARGE_EFFICIENCY_PERCENT)],
+            "adopt": pace.adoptable(card), "speeds": {side: c.as_dict() for side, c in curves.items()}, "trials": trials,
+            "night": [float(conf.get(CONF_NIGHT_CHARGE_SPEED_KW, DEFAULT_NIGHT_CHARGE_SPEED_KW)),
+                      float(conf.get(CONF_NIGHT_DISCHARGE_SPEED_KW, DEFAULT_NIGHT_DISCHARGE_SPEED_KW))] if night else None}
+
+    def _speed_curves(self, conf: dict[str, Any]) -> dict[str, pace.Curve]:
+        """Per side the measured loss up to the set speed (as of 2026.12.40)."""
+        card = self.inverter_efficiency.card() or {}
+        usable = not card.get("odd") and not card.get("missing")
+        percent = (card.get("battery") or {}).get("percent")
+        full = {
+            "charge": min(float(conf.get(CONF_MAX_BATTERY_CHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_CHARGE_SPEED_KW)),
+                          self.get_number(NUM_CHARGE_SPEED_KW, 7.0)),
+            "discharge": min(float(conf.get(CONF_MAX_BATTERY_DISCHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_DISCHARGE_SPEED_KW)),
+                             self.get_number(NUM_DISCHARGE_SPEED_KW, 10.0)),
+        }
+        return {side: pace.Curve(side, card.get(side), kw, percent, usable) for side, kw in full.items()}
+
+    async def async_adopt_efficiency(self) -> None:
+        """The measured percentages into the settings (as of 2026.12.40)."""
+        found = pace.adoptable(self.inverter_efficiency.card())
+        if "charge" not in found:
+            raise ValueError("The efficiency isn't measured well enough yet")
+        self.hass.config_entries.async_update_entry(self.entry, options={
+            **self.entry.options, CONF_CHARGE_EFFICIENCY_PERCENT: found["charge"],
+            CONF_DISCHARGE_EFFICIENCY_PERCENT: found["discharge"]})
+
+    def _with_trial(self, plan: dict[str, Any], side: str, curve: pace.Curve, now: datetime, cur_unit: int,
+                    prices: list[float], night_kw: Optional[float], busy: set[int]) -> dict[str, Any]:
+        """As a planned charge or sale starts: half an hour of it on a power
+        that isn't measured yet, when that suits (as of 2026.12.40). Looked at
+        once per block, and not again within a day and a half of it."""
+        trial = plan.get("trial")
+        if plan.get("active") and trial and trial["start_unit"] <= cur_unit < trial["end_unit"]:
+            self._tried_powers[f"{side}:{trial['kw']:g}"] = now.timestamp() + pace.TRIAL_AGAIN_S
+        if (not self.try_powers or "trial" in plan or not plan.get("active") or plan.get("target_reached")
+                or not plan.get("start_unit", -1) <= cur_unit < plan.get("end_unit", -1)):
+            return plan
+        now_ts = now.timestamp()
+        self._tried_powers = {k: t for k, t in self._tried_powers.items() if t > now_ts}
+        powers = [kw for kw in pace.missing_powers(curve) if f"{side}:{kw:g}" not in self._tried_powers]
+        quarter = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0).timestamp()
+        latitude, longitude = self.hass.config.latitude, self.hass.config.longitude
+        own = float(plan.get("battery_kw") or curve.full_kw)
+
+        def dark(u: int) -> bool:
+            at = quarter + (u - cur_unit) * 900
+            return _is_dark(latitude, longitude, at) and _is_dark(latitude, longitude, at + 900)
+
+        def speed_at(u: int) -> float:
+            return forecasting.night_limit(own, night_kw) if night_kw is not None and forecasting.unit_is_night(u, now) else own
+
+        found = pace.plan_trial(plan, side, powers, cur_unit, cur_unit + (1 if now.minute % 15 > 2 else 0), speed_at, dark,
+                                prices, lambda u: u in busy, curve.efficiency(own) if curve.loss else 0.9) if powers else None
+        if found is None:
+            return {**plan, "trial": None}
+        _LOGGER.info("ESS Manager (%s): half an hour of this %s at %s kW, to measure the efficiency there",
+                     self.entry.title, side, found["trial"]["kw"])
+        return found
 
     def _maybe_fetch_price_forecast(self, now: datetime) -> None:
         """Fetch the price forecast in the background, when something new can
@@ -5028,6 +5114,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (the cycle is awaited), and a setting changed meanwhile is counted
         # by _replan_requested, settled below on the event loop.
         ctest_busy = self.ctest.busy
+        # (as of 2026.12.40) the slower speeds a charge or a sale may take - pace.py
+        curves = self._speed_curves(conf) if conf.get(CONF_BATTERY_POWER_ENTITY) else {}
+        slower = {side: curves[side].speeds() if side in curves and self.dynamic_speed[side] else [] for side in pace.SIDES}
 
         def _plans() -> dict[str, Any]:
             if conf.get(CONF_ENABLE_FULL_CHARGE_PLAN, False):
@@ -5205,7 +5294,44 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     now, known_hours_left,
                     price_reference.hours_below(forecast_for_low[0 : planning_horizon_hours + 1], low_threshold_kwh))
 
+                # (as of 2026.12.40) the same charge at a slower speed: what it
+                # loses less against the dearer quarters it takes. A running
+                # block keeps the speed it started with.
+                charge_options: dict[Optional[float], tuple] = {None: (charge_efficiency, low_charge_rates, charge_imports)}
+                if slower["charge"] and charge_rates is not None:
+                    for option in (None, *slower["charge"]):
+                        kw = option or curves["charge"].full_kw
+                        by_day = curves["charge"].efficiency(kw)
+                        by_night = (curves["charge"].efficiency(forecasting.night_limit(kw, night_charge_kw))
+                                    if night_charge_kw else None)
+                        most = max_battery_charge_speed_kw if option is None else min(option, max_battery_charge_speed_kw)
+                        rates = forecasting.grid_charge_rates(
+                            net_energy, now, charge_speed_kw, most, rate_units, by_day, discharge_efficiency,
+                            night_kw=night_charge_kw, house_efficiency=(house_ce, house_de), night_battery=night_battery,
+                            night_efficiency=by_night)
+                        imports = forecasting.grid_charge_imports(
+                            rates, now, charge_speed_kw, by_day, night_kw=night_charge_kw, night_battery=night_battery,
+                            net=net_energy, max_charge_kw=most, house_efficiency=(house_ce, house_de), night_efficiency=by_night)
+                        charge_options[option] = (
+                            by_day, [0.0 if u in full_quarters else r for u, r in enumerate(rates)], imports)
+
                 def _low_plan(price_ref: Optional[float]) -> dict:
+                    if len(charge_options) == 1:
+                        return _low_plan_at(price_ref, None)
+                    was = prev_low_plan or {}
+                    if (not replan and was.get("active")
+                            and was.get("start_unit", -1) <= current_price_unit < was.get("end_unit", -1)):
+                        return _low_plan_at(price_ref, None)        # it's kept as it is
+                    made = {kw: _low_plan_at(price_ref, kw) for kw in charge_options}
+                    costs = [pace.charge_cost(p, charge_options[kw][2], plan_buy, discharge_efficiency) for kw, p in made.items()]
+                    best = pace.pick_charge(costs[0], costs[1:])
+                    if best is None:
+                        return made[None]
+                    kw = slower["charge"][best]
+                    return {**made[kw], "battery_kw": kw}
+
+                def _low_plan_at(price_ref: Optional[float], kw: Optional[float]) -> dict:
+                    option_ce, option_rates, option_imports = charge_options[kw]
                     return plans.compute_low_charge_plan(
                         prev_low_plan,
                         current_price_unit,
@@ -5221,13 +5347,13 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         battery_now_kwh,
                         high_threshold_kwh=high_threshold_kwh,
                         buy_price=plan_buy,
-                        charge_efficiency=charge_efficiency,
+                        charge_efficiency=option_ce,
                         discharge_efficiency=discharge_efficiency,
                         replan=replan,
                         floor_kwh=low_floor_kwh,
                         floor_by_hour=reserve_plan,
                         peak_kwh=horizon_peak_kwh,
-                        charge_rates=low_charge_rates,
+                        charge_rates=option_rates,
                         # (the full charge's own quarters too, as of 2026.12.8: not
                         # for the house from the grid either - it charges there)
                         blocked_units=(spike_quarters | set(full_quarters)) or None,
@@ -5240,7 +5366,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         min_charge_units=min_charge_units,
                         hold_rates=grid_use_rates,
                         hold_factor=discharge_efficiency,
-                        charge_imports=charge_imports,
+                        charge_imports=option_imports,
                         # cheap quarters from the grid on price alone with a deficit (2026.11.40)
                         deficit=solar_mode["mode"] == forecasting.SOLAR_MODE_DEFICIT,
                         # the high side of the solar forecast for a block's stop
@@ -5298,33 +5424,67 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             full_peak_not_yet_reached = full_relying_on_peak_unit is not None and current_price_unit < full_relying_on_peak_unit
             suppress_high_discharge = bool(full_charging_or_holding or full_peak_not_yet_reached)
 
-            self._high_discharge_plan = forecasting.night_discharge_plan(lambda kw: plans.compute_high_discharge_plan(
-                self._high_discharge_plan,
-                current_price_unit,
-                forecast_with_spike,
-                now,
-                kw,
-                high_threshold_kwh,
-                low_threshold_kwh,
-                usage_forecast,
-                plan_sell,
-                planning_horizon_hours,
-                battery_now_kwh,
-                suppress_high_discharge,
-                floor_by_hour=reserve_floors,
-                safety_buffer_kwh=safety_buffer_kwh,
-                # A sale triggered by the max-SOC threshold brings the peak down
-                # to 100% (as of v0.3.2), not to just under the threshold.
-                sale_target_kwh=upper_limit_kwh,
-                discharge_efficiency=discharge_efficiency,
-                replan=replan,
-                # a sale before an overflow has to beat the overflow's own price
-                # (as of 2026.10.10)
-                capacity_kwh=upper_limit_kwh,
-                # sales in blocks too, no shorter than a charge block (2026.10.10)
-                min_sale_units=min_charge_units,
-                max_discharge_kw=max_battery_discharge_speed_kw,
-            ), discharge_speed_kw, night_sell_kw, now=now)
+            taken = plans.spike_charge_units(self._spike_plan, current_price_unit) | set(
+                plans.full_charge_units(self._full_charge_plan, current_price_unit))
+            if "charge" in curves:
+                self._low_charge_plan = self._with_trial(
+                    self._low_charge_plan, "charge", curves["charge"], now, current_price_unit, plan_buy, night_charge_kw, taken)
+
+            prev_high_plan = self._high_discharge_plan
+
+            def sale_at(speed_kw: float) -> dict[str, Any]:
+                return forecasting.night_discharge_plan(lambda kw: plans.compute_high_discharge_plan(
+                    prev_high_plan,
+                    current_price_unit,
+                    forecast_with_spike,
+                    now,
+                    kw,
+                    high_threshold_kwh,
+                    low_threshold_kwh,
+                    usage_forecast,
+                    plan_sell,
+                    planning_horizon_hours,
+                    battery_now_kwh,
+                    suppress_high_discharge,
+                    floor_by_hour=reserve_floors,
+                    safety_buffer_kwh=safety_buffer_kwh,
+                    # A sale triggered by the max-SOC threshold brings the peak down
+                    # to 100% (as of v0.3.2), not to just under the threshold.
+                    sale_target_kwh=upper_limit_kwh,
+                    discharge_efficiency=discharge_efficiency,
+                    replan=replan,
+                    # a sale before an overflow has to beat the overflow's own price
+                    # (as of 2026.10.10)
+                    capacity_kwh=upper_limit_kwh,
+                    # sales in blocks too, no shorter than a charge block (2026.10.10)
+                    min_sale_units=min_charge_units,
+                    max_discharge_kw=max_battery_discharge_speed_kw,
+                ), speed_kw, night_sell_kw, now=now)
+
+            self._high_discharge_plan = sale_at(discharge_speed_kw)
+            sale = self._high_discharge_plan
+            sale_running = bool(prev_high_plan) and not replan and prev_high_plan.get("active") and (
+                prev_high_plan.get("start_unit", -1) <= current_price_unit < prev_high_plan.get("end_unit", -1))
+            if slower["discharge"] and sale.get("active") and not sale_running:
+                # (as of 2026.12.40) the same sale with the battery giving less:
+                # the house's part comes first, the rest goes to the grid
+                curve = curves["discharge"]
+                house_kw = sum(max(-float(n or 0.0), 0.0) for n in net_energy[:24]) / max(len(net_energy[:24]), 1)
+                options = []
+                for kw in slower["discharge"]:
+                    grid_kw = kw * discharge_efficiency - house_kw
+                    if grid_kw >= 0.3:
+                        found = sale_at(min(grid_kw, discharge_speed_kw))
+                        options.append((kw, found, pace.sale_value(found, plan_sell, curve.efficiency(kw, house_kw))))
+                full_kw = min(discharge_speed_kw + house_kw, max_battery_discharge_speed_kw)
+                best = pace.pick_sale(sale, pace.sale_value(sale, plan_sell, curve.efficiency(full_kw, house_kw)),
+                                      [(p, v) for _, p, v in options])
+                if best is not None:
+                    self._high_discharge_plan = {**options[best][1], "battery_kw": options[best][0]}
+            if "discharge" in curves:
+                self._high_discharge_plan = self._with_trial(
+                    self._high_discharge_plan, "discharge", curves["discharge"], now, current_price_unit, plan_sell,
+                    night_discharge_kw, taken)
             if ctest_busy:
                 # (as of 2026.12.25) the capacity test, and the sun filling the
                 # battery after it: no other plan buys or sells meanwhile
@@ -5545,8 +5705,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # or the battery's power while the setpoint follows it - Standby
         # (idle) and a notice, until it updates again.
         night_loop_now = night_battery and forecasting.is_night_hour(now.hour)
+        # (as of 2026.12.40) a charge or sale slower than the set speed: the
+        # same loop holds the battery at it, also by day
+        pace_kw = None
+        if conf.get(CONF_BATTERY_POWER_ENTITY) and not ctest_busy and not self._other_plan_now(current_price_unit):
+            if control_action == control.ACTION_CHARGE:
+                pace_kw = pace.battery_kw(self._low_charge_plan, current_price_unit)
+            elif control_action == control.ACTION_DISCHARGE:
+                pace_kw = pace.battery_kw(self._high_discharge_plan, current_price_unit)
         frozen = self._frozen_sensors(
-            conf, control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) or night_loop_now or ctest_busy)
+            conf, control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT) or night_loop_now or ctest_busy
+            or pace_kw is not None)
         self.problems.report("sensor_frozen", bool(frozen), now, {"entity": ", ".join(frozen)})
         if frozen:
             system_status, control_action = "Standby", control.ACTION_IDLE
@@ -5574,7 +5743,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # the first sun goes into the battery, the house takes the grid
             system_status, control_action = "House from grid", control.ACTION_GRID_USE
         if (control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT, control.ACTION_CAPACITY_TEST)
-                and not night_loop_now):
+                and not night_loop_now and pace_kw is None):
             self.watch.leave_loop(conf.get(CONF_BATTERY_POWER_ENTITY))
         if replan:
             # only what this cycle saw - a change made meanwhile still counts
@@ -5656,12 +5825,23 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # the battery's power so it charges / gives at most the night speeds
         night_extra_kw = 0.0
         night_base_kw = control_power_kw
-        if night_loop_now and control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT,
+        if control_action not in (control.ACTION_CHARGE, control.ACTION_DISCHARGE):
+            pace_kw = None              # the frozen sensor or the capacity test decided otherwise
+        pace_limits = None
+        if pace_kw is not None:
+            if night_now:
+                pace_kw = forecasting.night_limit(
+                    pace_kw, night_charge_kw if control_action == control.ACTION_CHARGE else night_discharge_kw)
+            # never selling for a slow charge, nor more from or to the grid than the set speed
+            pace_limits = ((0.0, max(charge_speed_kw, 0.0) + self._ev_charge_offset_kw(conf, control_action))
+                           if control_action == control.ACTION_CHARGE else (-max(discharge_speed_kw, 0.0), 0.0))
+            night_base_kw = pace_kw if control_action == control.ACTION_CHARGE else -pace_kw
+        if (night_loop_now or pace_kw is not None) and control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT,
                                                      control.ACTION_CAPACITY_TEST):
             if self._ev_charge_offset_kw(conf, control_action):
                 ev_offset_kw = 0.0          # the loop on the battery already covers the car
             control_power_kw, night_extra_kw = self._night_battery_kw(
-                conf, control_settings, control_action, night_base_kw, night_discharge_kw or 0.0)
+                conf, control_settings, control_action, night_base_kw, night_discharge_kw or 0.0, pace_limits)
         else:
             self._night_loop = None
         await self.controller.async_apply(
@@ -5674,7 +5854,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             {"conf": conf, "action": control_action, "status": system_status, "offset_kw": ev_offset_kw,
              "export_target_w": export_target_w,
              # (as of 2026.11.22) the night limit on the battery: followed between the cycles too
-             "night": None if self._night_loop is None else {"base_kw": night_base_kw, "discharge_kw": night_discharge_kw or 0.0}}
+             "night": None if self._night_loop is None else {"base_kw": night_base_kw, "discharge_kw": night_discharge_kw or 0.0,
+                                                               "limits": pace_limits}}
             if control_action in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT, control.ACTION_CAPACITY_TEST)
             or self._night_loop is not None else None
         )
