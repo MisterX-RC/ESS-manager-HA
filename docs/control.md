@@ -359,8 +359,7 @@ attach to an issue instead of copying YAML out of Developer tools:
   happened (`coordinator.last_traceback`, the last steps of the code);
 - **the decision history**: every moment of the last 24 hours the battery
   action, the setpoint, the status or a control error changed, with time,
-  SOC and price - what it did last night and why. Kept in memory, so it
-  starts empty after a restart.
+  SOC and price - what it did last night and why. It stays over a restart.
 - **the floor's learning hours** (`floor_records`):
   every hour the heat pump ran for the floor with its averages (supply,
   return, thermal power, room, running seconds) - what floor control's
@@ -424,6 +423,12 @@ to see what's in it. The energy per hour is what the meters of your Energy
 dashboard measured - bought, sold, solar, into and out of the battery - and the
 battery level: the first time of the past year, after that of the last days. The
 diagnoses are kept by the maker.
+
+**When the server can't be reached** ESS Manager tries again by itself, after 15
+minutes and then less and less often, up to every 4 hours. Planning and control
+don't notice. The decision history, the plan check and the prices normally go
+back 24 hours; until the server has confirmed a diagnosis they're kept from the last
+one that arrived, for at most 7 days, and go along with the next one.
 
 **How it's protected.** It goes to `ess.homesweethome.top` over HTTPS, sealed for
 that server and signed with a key that never leaves your Home Assistant - so

@@ -19,7 +19,8 @@ UPDATE_INTERVAL_SECONDS = 60
 FAST_LOOP_SECONDS = 15
 QUARTER_REFRESH_SECOND = 2
 # Diagnostics download (as of 2026.10.22): the decision history keeps the
-# changes of the last 24 hours, at most this many entries.
+# changes of the last 24 hours, at most this many entries - more while a
+# shared diagnosis didn't arrive (as of 2026.12.44, share.keep_from).
 DECISION_HISTORY_HOURS = 24
 DECISION_HISTORY_MAX = 1500
 DECISION_SAVE_S = 300  # written at most this often; at a stop right away

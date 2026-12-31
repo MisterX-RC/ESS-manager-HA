@@ -27,6 +27,8 @@ CONFIRM_S = 600             # a deviation has to last this long
 CLEAR_S = 180               # and be gone this long to be over
 GAP_S = 300                 # no cycle for this long: what was going on isn't known any more
 KEEP_S = 86400              # events, runs and plan changes are shown for a day
+KEEP_DAYS = 7               # and kept at most this long, while a shared diagnosis didn't arrive (share.py)
+DAY_SAMPLES = 1440
 RUN_MIN_S = 600             # a charge or sale shorter than this isn't listed
 RUN_JOIN_S = 300
 ENGAGED_S = 300             # it had worked this long: "stopped" instead of "didn't"
@@ -59,7 +61,7 @@ SESSION_GAP_S = 3 * 3600    # blocks closer together are one charge / sale
 DONE_SOC = 3.0
 BUY_KINDS = ("charge", "full_charge", "spike_charge", "negative_charge")
 SELL_KINDS = ("sell", "spike_sell", "negative_sell")
-MAX_LIST = 12
+MAX_LIST = 12               # a day
 # the settings (number entities) that change the plan
 SETTINGS = ("min_soc_percent", "min_soc_surplus_percent", "max_soc_percent", "reserve_hours", "safety_buffer_percent",
             "battery_capacity_kwh", "charge_speed_kw", "discharge_speed_kw", "spike_margin", "transport_tariff",
@@ -148,7 +150,8 @@ class Follow:
         self.events: list[dict[str, Any]] = []      # the inverter didn't cooperate
         self.runs: list[dict[str, Any]] = []        # charges / sales that went as planned
         self.changes: list[dict[str, Any]] = []     # the plan changed
-        self.samples: deque[list[Any]] = deque(maxlen=1440)     # diagnostics
+        self.samples: deque[list[Any]] = deque(maxlen=DAY_SAMPLES * KEEP_DAYS)     # diagnostics
+        self.keep_from: Optional[float] = None      # nothing of after this goes yet; None: a day
         self._bad: Optional[dict[str, Any]] = None  # a deviation that's building up or confirmed
         self._good_since: Optional[float] = None
         self._run: Optional[dict[str, Any]] = None
@@ -224,7 +227,7 @@ class Follow:
             event = bad["event"] = {"what": bad["what"], "action": bad["action"], "from": int(bad["from"]), "to": None,
                                     "stopped": bad["stopped"], "soc0": bad["soc0"], "seen": False}
             self.events.append(event)
-            del self.events[:-MAX_LIST]
+            del self.events[:-MAX_LIST * KEEP_DAYS]
             if self._run:
                 self._run["bad"] = True
         event["last"] = int(now)
@@ -264,7 +267,7 @@ class Follow:
         run, self._run = self._run, None
         if run and not run["bad"] and now - run["from"] >= RUN_MIN_S:
             self.runs.append({"action": run["action"], "from": run["from"], "to": int(now), "soc0": run["soc0"], "soc1": run.get("soc1")})
-            del self.runs[:-MAX_LIST]
+            del self.runs[:-MAX_LIST * KEEP_DAYS]
 
     # -- the plan itself --
     def note_plan(self, now: float, items: list[dict[str, Any]], soc: Optional[float], prices: Any, settings: Any) -> None:
@@ -336,13 +339,16 @@ class Follow:
                     or what == "moved" and abs(entry["start1"] - entry["start0"]) < CHANGE_START_S):
                 return
         self.changes.append(entry)
-        del self.changes[:-MAX_LIST]
+        del self.changes[:-MAX_LIST * KEEP_DAYS]
 
     # -- the card --
     def _prune(self, now: float) -> None:
-        self.events = [e for e in self.events if e["to"] is None or now - e["to"] < KEEP_S]
-        self.runs = [r for r in self.runs if now - r["to"] < KEEP_S]
-        self.changes = [c for c in self.changes if now - c["at"] < KEEP_S]
+        oldest = now - KEEP_S if self.keep_from is None else min(now - KEEP_S, self.keep_from)
+        self.events = [e for e in self.events if e["to"] is None or e["to"] > oldest]
+        self.runs = [r for r in self.runs if r["to"] > oldest]
+        self.changes = [c for c in self.changes if c["at"] > oldest]
+        while len(self.samples) > DAY_SAMPLES and self.samples[0][0] <= oldest:
+            self.samples.popleft()
 
     def seen(self) -> None:
         for e in self.events:
@@ -352,9 +358,14 @@ class Follow:
         """None: nothing to show (not sending, or nothing to check it with)."""
         if not self.usable:
             return None
-        problem = any(e["to"] is None or not e["seen"] for e in self.events)
+        # a day of it, also when more is kept
+        oldest = (self._last or 0) - KEEP_S
+        events = [e for e in self.events if e["to"] is None or e["to"] > oldest][-MAX_LIST:]
+        runs = [r for r in self.runs if r["to"] > oldest][-MAX_LIST:]
+        changes = [c for c in self.changes if c["at"] > oldest][-MAX_LIST:]
+        problem = any(e["to"] is None or not e["seen"] for e in events)
         run = self._run
         # (as of 2026.12.24.7) the charge or sale that's going on now; one that went wrong is an event
         now = {k: run.get(k) for k in ("action", "from", "soc0", "soc1")} if run and not run["bad"] else None
-        return {"state": "problem" if problem else "ok", "now": now, "events": [dict(e) for e in self.events],
-                "runs": [dict(r) for r in self.runs], "changes": [dict(c) for c in self.changes]}
+        return {"state": "problem" if problem else "ok", "now": now, "events": [dict(e) for e in events],
+                "runs": [dict(r) for r in runs], "changes": [dict(c) for c in changes]}
