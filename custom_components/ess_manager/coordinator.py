@@ -44,7 +44,7 @@ from . import heat_override as ho
 from . import thermostat
 from . import accuracy
 from .accuracy_runtime import AccuracyRuntime
-from .problems import ProblemTracker, below_minimum
+from .problems import ProblemTracker, below_minimum, not_power, wrong_unit
 from . import follow
 from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, known_levels, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
@@ -336,6 +336,16 @@ def _state_in_unit(hass: HomeAssistant, entity_id: Optional[str], kilo_units: tu
     if state.attributes.get("unit_of_measurement") in kilo_units:
         value *= factor
     return value
+
+
+def _power_w(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
+    """A power sensor in W. None when unknown, and (as of 2026.12.43) for a
+    sensor of something else: 14 kWh in the battery isn't 14 W."""
+    value = _state_in_unit(hass, entity_id, (), 1.0)
+    if value is None:
+        return None
+    factor = units.power_factor(hass.states.get(entity_id).attributes.get("unit_of_measurement"))
+    return None if factor is None else value * factor
 
 
 def _report_times(hass: HomeAssistant, entity_id: Optional[str]) -> tuple[Optional[float], Optional[float]]:
@@ -722,6 +732,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.price_reload.step_tomorrow(price_id, bool(self._prices["today"]) and not self._prices["fault"]
                                         and (not self._prices["tomorrow"] or self.price_cache.tomorrow_source == "reserve"),
                                         now, self._started_at)
+        # (2026.12.43) a sensor chosen as a power that measures something else
+        wrong = not_power(self.hass, conf)
+        self.problems.report("not_power", bool(wrong), now, {"entities": ", ".join(f"{e} ({unit})" for e, unit in wrong.items())})
         self.problems.report("input_unavailable", bad is not None, now,
                              {"entity": bad or "", "reloads": self.price_reload.attempts})
         # running on stored prices and two reloads didn't help: worth a notice
@@ -774,7 +787,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """What was sent last (the car's share included) and what's measured
         now, all in W with + = from the grid / the battery charges."""
         def measured(entity: Optional[str], negative: bool) -> Optional[float]:
-            value = _state_in_unit(self.hass, entity, ("kW",), 1000.0)
+            value = _power_w(self.hass, entity)
             return None if value is None else -value if negative else value
 
         entity = conf.get(CONF_GRID_SETPOINT_ENTITY)
@@ -1011,7 +1024,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "status_since": int(max(since).timestamp()) if since else None,
             "mode": mode_state.state if mode_state and mode_state.state not in ("unknown", "unavailable") else None,
             "set_current": None,
-            "power_w": _state_in_unit(self.hass, conf.get(CONF_EV_POWER_ENTITY), ("kW",), 1000.0),
+            "power_w": _power_w(self.hass, conf.get(CONF_EV_POWER_ENTITY)),
             "blocked": bool(locked and locked.state == "on" and when_locked and when_locked.state == "off"),
             "entry_id": self.entry.entry_id,
             "language": evn.lang(self.hass.config.language),
@@ -1049,7 +1062,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "set_current": _float_state(current_state) if current_state is not None else None,
             # start/stop on the charger (as of 2026.12.22): stopped there by hand is no slow car
             "charge_on": {"on": True, "off": False}.get(charge_state.state) if charge_state is not None else None,
-            "power_w": _state_in_unit(self.hass, ents.get("power"), ("kW",), 1000.0),
+            "power_w": _power_w(self.hass, ents.get("power")),
             "entry_id": self.entry.entry_id,
             "language": evn.lang(self.hass.config.language),
             "notify": bool(notify),
@@ -1097,7 +1110,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return 0.0
         if action not in (control.ACTION_CHARGE, control.ACTION_NEGATIVE_PRICE_CHARGE):
             return 0.0
-        power_w = _state_in_unit(self.hass, conf.get(CONF_EV_POWER_ENTITY), ("kW",), 1000.0)
+        power_w = _power_w(self.hass, conf.get(CONF_EV_POWER_ENTITY))
         if not power_w or power_w <= 0:
             return 0.0
         return round(power_w / 1000.0, 1)
@@ -1127,7 +1140,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         over still charges the battery, the setpoint then drops back to idle.
         0 (idle) without a battery power reading."""
         idle_kw = control_settings.idle_power_w / 1000.0
-        power_w = _state_in_unit(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY), ("kW",), 1000.0)
+        power_w = _power_w(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY))
         if power_w is None:
             self._grid_use_kw = None
             return 0.0
@@ -1152,7 +1165,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             frozen.append(soc)
         power = conf.get(CONF_BATTERY_POWER_ENTITY)
         if steering and power:
-            power_w = _state_in_unit(self.hass, power, ("kW",), 1000.0)
+            power_w = _power_w(self.hass, power)
             stale = self.watch.stale(power, *_report_times(self.hass, power), now_ts, sw.POWER_STALE_S)
             if self.watch.stuck(power, power_w) or stale:
                 frozen.append(power)
@@ -1239,7 +1252,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         discharge speed, the grid the rest (and back to idle when it's less).
         Each step like the house from the grid (_loop_next). Without a
         battery power reading: the old meaning (`base_kw` as the setpoint)."""
-        power_w = _state_in_unit(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY), ("kW",), 1000.0)
+        power_w = _power_w(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY))
         idle_kw = control_settings.idle_power_w / 1000.0
         if power_w is None:
             self._night_loop = None
@@ -1270,7 +1283,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         what there is - nor below -GRID_USE_MAX_KW. 0 (idle) without a
         battery power reading."""
         idle_kw = control_settings.idle_power_w / 1000.0
-        power_w = _state_in_unit(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY), ("kW",), 1000.0)
+        power_w = _power_w(self.hass, conf.get(CONF_BATTERY_POWER_ENTITY))
         if power_w is None:
             self._export_kw = None
             return 0.0
@@ -1300,7 +1313,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         flow = self.ev.flow
         if not flow or flow.get("done") or not evc.in_windows(int(now.timestamp()), flow.get("windows") or []):
             return 0.0
-        power_w = _state_in_unit(self.hass, ents.get("power") or victron.get("power_entity"), ("kW",), 1000.0)
+        power_w = _power_w(self.hass, ents.get("power") or victron.get("power_entity"))
         if not power_w or power_w <= 0:
             return 0.0
         return round(power_w / 1000.0, 1)
@@ -1384,7 +1397,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.ev.rest_charger = False
 
     def _zappi_sent(self, conf: dict[str, Any], mode: str, before: Optional[str], why: str) -> None:
-        power = _state_in_unit(self.hass, conf.get(CONF_EV_POWER_ENTITY), ("kW",), 1000.0)
+        power = _power_w(self.hass, conf.get(CONF_EV_POWER_ENTITY))
         entry = {"at": dt_util.now().isoformat(timespec="seconds"), "from": before, "to": mode, "why": why,
                  "power_before_w": round(power) if power is not None else None, "response_s": None, "power_after_w": None}
         self._ev_cmds = (self._ev_cmds + [entry])[-ZAPPI_CMD_KEEP:]
@@ -1397,7 +1410,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         wait = self._ev_cmd_wait
         if not wait:
             return
-        power = _state_in_unit(self.hass, conf.get(CONF_EV_POWER_ENTITY), ("kW",), 1000.0)
+        power = _power_w(self.hass, conf.get(CONF_EV_POWER_ENTITY))
         dt = dt_util.utcnow().timestamp() - wait["t"]
         followed = False
         if power is not None:
@@ -2669,7 +2682,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "t_ret": self._temp_state(conf.get(CONF_FLOOR_RETURN_ENTITY)),
             "t_room": indoor,
             "t_slab": self._temp_state(conf.get(CONF_FLOOR_SLAB_ENTITY)),
-            "p_th": _state_in_unit(self.hass, conf.get(CONF_FLOOR_POWER_ENTITY), ("W",), 0.001),
+            "p_th": _state_in_unit(self.hass, conf.get(CONF_FLOOR_POWER_ENTITY), ("W",), 0.001)
+            if _power_w(self.hass, conf.get(CONF_FLOOR_POWER_ENTITY)) is not None else None,
             "sp": sp_actual,
         }
         # the Qube's status and three-way valve (as of 2026.11.13)
@@ -3715,6 +3729,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             measured.use(None)
             return
         measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or "", "daylight"], bool(conf.get(CONF_INVERTER_DC_SOLAR)))
+        if wrong_unit(self.hass, [*ac_in, *ac_out, battery]):       # (2026.12.43) there's a notice of it
+            return
         local = dt_util.as_local(now)
         noon = local.replace(hour=12, minute=0, second=0, microsecond=0)
         if local < noon + timedelta(minutes=10):        # the last 5 minutes have to be in the statistics
@@ -4526,7 +4542,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 dt_util.get_default_time_zone(),
                 int(conf.get(CONF_USAGE_LOOKBACK_WEEKS, DEFAULT_USAGE_LOOKBACK_WEEKS)),
                 net_energy,
-                _state_in_unit(self.hass, conf.get(CONF_EV_POWER_ENTITY), ("kW",), 1000.0),
+                _power_w(self.hass, conf.get(CONF_EV_POWER_ENTITY)),
                 _state_in_unit(self.hass, conf.get(CONF_EV_ENERGY_ENTITY), ("Wh",), 0.001),
                 EV_DAYS,
                 victron=ev_victron,
@@ -5339,7 +5355,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # goes up by what the car takes; from the battery, nothing
             ev_offset_kw = evm.grid_offset_kw(
                 self.ev_manual_source,
-                _state_in_unit(self.hass, ev_entities.get("power") or ev_victron.get("power_entity"), ("kW",), 1000.0))
+                _power_w(self.hass, ev_entities.get("power") or ev_victron.get("power_entity")))
         # the night limit on the battery (as of 2026.11.22): the setpoint follows
         # the battery's power so it charges / gives at most the night speeds
         night_extra_kw = 0.0

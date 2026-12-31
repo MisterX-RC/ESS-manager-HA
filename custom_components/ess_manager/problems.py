@@ -31,6 +31,8 @@ Kinds:
 - sensor_frozen (as of 2026.10.44): the battery SOC or the battery's power
   stopped updating while it still has a value (sensor_watch.py) - at once,
   the check itself waits 10 / 2 minutes.
+- not_power (as of 2026.12.43): a sensor chosen as a power has a unit that
+  isn't one (kWh, %, ...); it isn't used - at once.
 - update_failed (as of 2026.11.65): the cycle stops on an unexpected error
   (not one of the known reasons above) - nothing is planned and direct
   control idles - 15 minutes.
@@ -45,7 +47,18 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN
+from .const import (
+    CONF_BATTERY_POWER_ENTITY,
+    CONF_EV_ENABLED,
+    CONF_EV_POWER_ENTITY,
+    CONF_FLOOR_ENABLED,
+    CONF_FLOOR_POWER_ENTITY,
+    CONF_GRID_POWER_ENTITY,
+    CONF_INVERTER_AC_IN_ENTITIES,
+    CONF_INVERTER_AC_OUT_ENTITIES,
+    DOMAIN,
+)
+from .units import power_factor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,9 +77,37 @@ PROBLEM_DELAYS = {
     "update_failed": timedelta(minutes=15),
     # the check itself already waited (sensor_watch.py)
     "sensor_frozen": timedelta(0),
+    "not_power": timedelta(0),
 }
 PROBLEM_KINDS = tuple(PROBLEM_DELAYS)
 LEARN_MORE = "https://github.com/MisterX-RC/ESS-manager-HA/blob/main/docs/control.md#problem-notices"
+
+
+# the settings that ask for a power sensor -> the switch they belong to
+POWER_KEYS = {
+    CONF_BATTERY_POWER_ENTITY: None, CONF_GRID_POWER_ENTITY: None, CONF_INVERTER_AC_IN_ENTITIES: None, CONF_INVERTER_AC_OUT_ENTITIES: None,
+    CONF_EV_POWER_ENTITY: CONF_EV_ENABLED, CONF_FLOOR_POWER_ENTITY: CONF_FLOOR_ENABLED,
+}
+
+
+def wrong_unit(hass: HomeAssistant, value: Any) -> dict[str, str]:
+    """{sensor: its unit} of the chosen one(s) that don't measure power. One
+    that has no state or unit (yet) isn't judged."""
+    out = {}
+    for entity in value if isinstance(value, (list, tuple)) else [value]:
+        state = hass.states.get(entity) if entity else None
+        unit = state.attributes.get("unit_of_measurement") if state is not None else None
+        if power_factor(unit) is None:
+            out[entity] = str(unit)
+    return out
+
+
+def not_power(hass: HomeAssistant, conf: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, switch in POWER_KEYS.items():
+        if switch is None or conf.get(switch):
+            out.update(wrong_unit(hass, conf.get(key)))
+    return out
 
 
 def problem_issue_id(kind: str, entry_id: str) -> str:

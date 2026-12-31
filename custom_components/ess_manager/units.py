@@ -15,8 +15,21 @@ time. Naive datetimes (tests) keep the plain clock arithmetic.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 UNIT_SECONDS = 900
+
+# (as of 2026.12.43) what a power sensor can have as its unit -> W. MW and mW differ only in their capital.
+_POWER = {"w": 1.0, "watt": 1.0, "watts": 1.0, "va": 1.0, "kw": 1000.0, "kilowatt": 1000.0, "kva": 1000.0}
+
+
+def power_factor(unit: Optional[str]) -> Optional[float]:
+    """Times this it's W. Without a unit it's taken as W already; None for a
+    unit that isn't power (kWh, %, V ...): that sensor measures something else."""
+    name = str(unit or "").strip()
+    if not name:
+        return 1.0
+    return {"MW": 1e6, "mW": 0.001}.get(name) or _POWER.get(name.lower())
 
 
 def local_midnight(now: datetime) -> datetime:

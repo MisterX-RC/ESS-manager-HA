@@ -266,6 +266,7 @@
       "ev_victron_incomplete": "Dit apparaat heeft niet de entiteiten van een Victron EV-laadpaal (status, vermogen, totale energie, modus, laadstroom-setpoint, EV laden) - of een deel ervan is uitgeschakeld.",
       "ev_zappi_device_required": "Kies het apparaat van de zappi (myenergi-integratie).",
       "ev_zappi_incomplete": "Dit apparaat heeft niet de zappi-entiteiten van de myenergi-integratie (laadmodus, status, stekkerstatus) - of een deel ervan is uitgeschakeld.",
+      "not_power": "Deze sensor meet geen vermogen. Kies er een in W of kW.",
       "battery_power_required": "Kies de vermogenssensor van de accu.",
       "battery_power_required_night": "De nachtlimiet werkt op de accu zelf (vanaf 2026.11.22): kies de vermogenssensor van de accu, of zet de nachtlimiet uit.",
       "price_incl_entity_required": "Kies de prijssensor van de leverancier"
@@ -533,6 +534,7 @@
       "ev_victron_incomplete": "Dit apparaat heeft niet de entiteiten van een Victron EV-laadpaal (status, vermogen, totale energie, modus, laadstroom-setpoint, EV laden) - of een deel ervan is uitgeschakeld.",
       "ev_zappi_device_required": "Kies het apparaat van de zappi (myenergi-integratie).",
       "ev_zappi_incomplete": "Dit apparaat heeft niet de zappi-entiteiten van de myenergi-integratie (laadmodus, status, stekkerstatus) - of een deel ervan is uitgeschakeld.",
+      "not_power": "Deze sensor meet geen vermogen. Kies er een in W of kW.",
       "battery_power_required": "Kies de vermogenssensor van de accu.",
       "battery_power_required_night": "De nachtlimiet werkt op de accu zelf (vanaf 2026.11.22): kies de vermogenssensor van de accu, of zet de nachtlimiet uit.",
       "price_incl_entity_required": "Kies de prijssensor van de leverancier"
@@ -586,6 +588,10 @@
     "battery_below_minimum": {
       "title": "ESS Manager: accu komt naar verwachting onder het minimum",
       "description": "**{entry_title}**: zelfs met de plannen zakt de accu naar verwachting rond {time} naar {soc} %, onder het minimum van {minimum} %.\n\nMeestal een lading die niet in te plannen is: de laadsnelheid of de planningshorizon te klein, de laadplannen begrensd door de nachtgrens, of meer verbruik dan de accu en de goedkope uren aankunnen. Kijk op de statuskaart en bij de plannen. Deze melding verdwijnt vanzelf zodra de voorspelling boven het minimum blijft."
+    },
+    "not_power": {
+      "title": "ESS Manager: een sensor meet geen vermogen",
+      "description": "Bij **{entry_title}** is als vermogen een sensor gekozen die iets anders meet: **{entities}**.\n\nESS Manager gebruikt hem niet: onderdelen die dit vermogen nodig hebben werken niet, en of de omvormer de planning volgt is er niet mee te controleren. Open Instellingen > Apparaten & diensten > ESS Manager > Configureren en kies de sensor in W of kW, niet de energie in kWh. Deze melding verdwijnt daarna vanzelf."
     },
     "sensor_frozen": {
       "title": "ESS Manager: een accusensor werkt niet meer bij",
