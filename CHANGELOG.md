@@ -14,6 +14,20 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13
 versions went up by 0.0.1 per release.
 
+## [2027.1.0-b4] - 2026-12-31
+
+Pre-release. For daily use there's 2026.12.45.
+
+- Everything of 2026.12.45, next to the capacity test and the dynamic speeds.
+
+## [2026.12.45] - 2026-12-31
+
+### Added
+- **How long balancing the cells takes** is kept from now on, when full-charge balancing is on:
+  from the moment the battery reaches the full-charge voltage until the cells are balanced, with
+  the difference between the cells every 15 minutes. Also whether it got there or the waiting time
+  was over. It's in the diagnostics, for the last 60 times.
+
 ## [2027.1.0-b3] - 2026-12-31
 
 Pre-release. For daily use there's 2026.12.44.

@@ -48,6 +48,7 @@ from .accuracy_runtime import AccuracyRuntime
 from .problems import ProblemTracker, below_minimum, not_power, wrong_unit
 from . import follow
 from . import pace
+from .balance_log import BalanceLog
 from .inverter_efficiency import BATTERY_DAYS, InverterEfficiency, battery_round_trip, known_levels, night as efficiency_night, total as power_total
 from .loop_time import LoopTime
 from . import sensor_watch as sw
@@ -641,6 +642,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._price_sensor: dict[str, Any] = {}     # what the price sensor gave this cycle
         # Does the inverter follow the setpoint (as of 2026.12.24.1) - follow.py.
         self.follow = follow.Follow()
+        self.balance_log = BalanceLog()             # how long balancing took (as of 2026.12.45)
         # (as of 2026.12.24.4) the inverter's measured efficiency, for the diagnostics
         self.inverter_efficiency = InverterEfficiency()
         # (as of 2026.12.40) the speed per charge and sale - pace.py; the switches set these
@@ -999,6 +1001,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.floor.restore(data.get("floor"))
             self.ctest.restore(data.get("capacity_test"))
             self.follow.restore(data.get("follow"))
+            self.balance_log.restore(data.get("balance_log"))
             self.inverter_efficiency.restore(data.get("inverter_efficiency"))
             self._tried_powers = dict(data.get("tried_powers") or {})
             if data.get("ev_manual_source") in evm.SOURCES:
@@ -1175,6 +1178,15 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not power_w or power_w <= 0:
             return 0.0
         return round(power_w / 1000.0, 1)
+
+    def _log_balancing(self, now: datetime, soc: float, volts: Optional[float], diff_mv: Optional[float], target: float) -> None:
+        plan = self._full_charge_plan or {}
+        try:
+            self.balance_log.step(
+                now.timestamp(), soc, volts, None if diff_mv is None or diff_mv >= 999 else diff_mv, target, plans.BALANCE_THRESHOLD_MV,
+                bool(plan.get("active") and plan.get("phase") == "holding") or self._balance_hold, bool(plan.get("timed_out")))
+        except Exception:  # noqa: BLE001 - only for the diagnostics
+            _LOGGER.exception("ESS Manager (%s): keeping how the cells balance failed", self.entry.title)
 
     def _balance_hold_step(self, status: str, action: str, soc_percent: float, setpoint_w: float,
                            charge_speed_kw: float) -> tuple[str, str]:
@@ -2041,6 +2053,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "floor": self.floor.as_store(),
                 "capacity_test": self.ctest.as_store(),
                 "follow": self.follow.as_store(),
+                "balance_log": self.balance_log.as_store(),
                 "inverter_efficiency": self.inverter_efficiency.as_store(),
                 "tried_powers": self._tried_powers,
                 "ev_manual_source": self.ev_manual_source,
@@ -5217,6 +5230,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # crossing computed independently beforehand.
             if self._full_charge_plan.get("balance_confirmed"):
                 self._last_full_reached = now
+            if conf.get(CONF_ENABLE_FULL_CHARGE_PLAN, False):
+                self._log_balancing(now, soc_now_percent, battery_voltage, voltage_diff, full_charge_target_voltage)
 
             # The negative price and spike plans size their charges and sales on
             # the level the battery will really be at, so they get the forecast
