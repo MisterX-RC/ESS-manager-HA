@@ -115,7 +115,8 @@ def test_the_best_sale():
 def _trial(prices=None, dark=lambda u: True, busy=lambda u: False, speed=lambda u: 5.5, side="charge", top=None, kw=3.0, **plan):
     p = {"active": True, "start_unit": 8, "end_unit": 14, "breach_unit": 40,
          "blocks": [{"start_unit": 8, "end_unit": 14, "kwh": 7.0, "rates": [1.2] * 6}], **plan}
-    return pace.plan_trial(p, side, [kw], 8, speed, top or speed, dark, prices or [0.2] * 96, busy, 0.9)
+    got = pace.plan_trials(p, side, [kw] if isinstance(kw, float) else kw, 8, speed, top or speed, dark, prices or [0.2] * 96, busy, 0.9)
+    return got if got is None or not isinstance(kw, float) else {**got, "trial": got["trials"][0]}
 
 
 def test_faster_than_the_set_speed_when_thats_chosen():
@@ -149,6 +150,33 @@ def test_half_an_hour_on_a_missing_power():
 ])
 def test_no_trial_when_it_doesnt_suit(change):
     assert _trial(**change) is None
+
+
+def test_several_in_one_charge():
+    """As many as fit, one after the other; nothing overlaps and it still brings in what it should."""
+    long = dict(end_unit=22, breach_unit=60, blocks=[{"start_unit": 8, "end_unit": 22, "kwh": 17.0, "rates": [1.2] * 14}])
+    powers = [3.0, 1.5, 4.5, 2.5]
+    got = _trial(kw=powers, **long)
+    trials = got["trials"]
+    assert sorted(t["kw"] for t in trials) == sorted(powers)
+    assert [t["start_unit"] for t in trials] == [8, 10, 12, 14] and all(t["end_unit"] - t["start_unit"] == 2 for t in trials)
+    slower = {u: t["kw"] for t in trials for u in range(t["start_unit"], t["end_unit"])}
+    assert 14 * 5.5 <= sum(slower.get(u, 5.5) for u in range(8, got["end_unit"])) < 15 * 5.5        # not longer than it takes
+    assert got["end_unit"] == got["blocks"][0]["end_unit"] and len(got["blocks"][0]["rates"]) == got["end_unit"] - 8
+    assert [pace.battery_kw(got, u) for u in (8, 10, 12, 14, 16)] == [3.0, 1.5, 4.5, 2.5, None]
+    # the card: the one being tried, else the next
+    assert pace.trial_now(got, 11, or_next=True)["kw"] == 1.5 and pace.trial_now(got, 5, or_next=True)["kw"] == 3.0 and pace.trial_now(got, 5) is None
+    assert pace.trial_now(got, 16, or_next=True) is None
+    # needed earlier: only the first ones, the rest another time
+    assert [t["kw"] for t in _trial(kw=powers, **{**long, "breach_unit": 24})["trials"]] == [3.0, 4.5]
+    assert [t["kw"] for t in _trial(kw=[1.5, 3.0, 4.5], **{**long, "breach_unit": 24})["trials"]] == [1.5, 4.5]
+    assert _trial(kw=powers, **{**long, "breach_unit": 22}) is None
+    # faster ones: not more than the charge has energy for
+    fast = _trial(kw=[7.0, 8.0, 9.0], top=lambda u: 10.0, end_unit=14, blocks=[{"start_unit": 8, "end_unit": 14, "kwh": 8.0}])
+    assert [t["kw"] for t in fast["trials"]] == [7.0, 8.0]
+    # each at most 5 cents
+    prices = [0.2] * 22 + [0.25] * 74
+    assert all(t["cost"] <= pace.TRIAL_COST for t in _trial(prices, kw=powers, **long)["trials"])
 
 
 def test_when_the_percentages_can_be_taken_over():
@@ -252,8 +280,8 @@ async def test_the_night_limit_stays_the_highest(hass, freezer, monkeypatch):
 
 
 async def test_a_missing_power_is_tried_once(hass, freezer, monkeypatch):
-    _, co = await _charging(hass, freezer, monkeypatch, powers=(1.3, 5.0), on=("try",))
-    trial = co._low_charge_plan["trial"]
+    _, co = await _charging(hass, freezer, monkeypatch, powers=(1.3, 2.5, 4.5, 5.0), on=("try",))
+    trial, = co._low_charge_plan["trials"]
     assert trial["kw"] == 3.5
     status = next(s for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)
     assert status.attributes["efficiency"]["trials"] == {"charge": 3.5}
@@ -262,7 +290,7 @@ async def test_a_missing_power_is_tried_once(hass, freezer, monkeypatch):
     freezer.tick(timedelta(minutes=15 * start))
     _bat(hass, 3500)
     await co.async_refresh()
-    assert co._low_charge_plan["trial"] == trial and co._night_loop is not None and "charge:3.5" in co._tried_powers
+    assert co._low_charge_plan["trials"] == [trial] and co._night_loop is not None and "charge:3.5" in co._tried_powers
     freezer.tick(timedelta(minutes=30))
     await co.async_refresh()
     if co.data["control_action"] == "charge":
@@ -270,7 +298,29 @@ async def test_a_missing_power_is_tried_once(hass, freezer, monkeypatch):
     # planned again the same night: not once more
     co.request_replan()
     await co.async_refresh()
-    assert (co._low_charge_plan.get("trial") or {}).get("kw") != 3.5
+    assert 3.5 not in [t["kw"] for t in co._low_charge_plan.get("trials") or []]
+
+
+async def test_a_night_measures_several(hass, freezer, monkeypatch):
+    """The whole charge, minute by minute: each power its own half hour."""
+    _, co = await _charging(hass, freezer, monkeypatch, powers=(5.0,), on=("try",), cheap=24, extra={"min_soc_percent": 80.0})
+    plan = co._low_charge_plan
+    want = {t["start_unit"]: t["kw"] for t in plan["trials"]}
+    assert len(want) >= 3
+    done: dict[float, int] = {}
+    status = lambda: next(s for s in hass.states.async_all("sensor") if "card_entities" in s.attributes)  # noqa: E731
+    for _ in range(15 * (plan["trials"][-1]["end_unit"] - plan["start_unit"]) + 5):
+        unit = dt_util.now().hour * 4 + dt_util.now().minute // 15
+        assert co.data["control_action"] == "charge"
+        kw = pace.battery_kw(co._low_charge_plan, unit)
+        if kw is not None:
+            done[kw] = done.get(kw, 0) + 1
+            assert status().attributes["efficiency"]["trials"] == {"charge": kw} and co._night_loop is not None
+        _bat(hass, (kw or 5.0) * 1000)
+        freezer.tick(60)
+        await co.async_refresh()
+    assert set(done) == set(want.values()) and all(28 <= n <= 30 for n in done.values())
+    assert {f"charge:{kw:g}" for kw in done} <= set(co._tried_powers)
 
 
 @pytest.mark.parametrize("on", [("try",), ("try", "max")])
@@ -281,10 +331,10 @@ async def test_learning_above_the_set_speed(hass, freezer, monkeypatch, on):
     await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 3}, blocking=True)
     co.request_replan()
     await co.async_refresh()
-    trial = co._low_charge_plan["trial"]
     if "max" not in on:
-        assert trial is None
+        assert co._low_charge_plan["trials"] == []
         return
+    trial = co._low_charge_plan["trials"][0]
     assert trial["kw"] > 3.0
     q = trial["start_unit"] - co._low_charge_plan["start_unit"]
     freezer.tick(timedelta(minutes=15 * q))
@@ -297,7 +347,7 @@ async def test_learning_above_the_set_speed(hass, freezer, monkeypatch, on):
         _bat(hass, 2000)                            # it can't do it: the grid doesn't keep going up
         await co.async_refresh()
         freezer.tick(timedelta(seconds=30))
-    assert co._low_charge_plan["trial"] and co._night_loop["kw"] == pytest.approx(1.25 * trial["kw"], abs=0.02)
+    assert co._low_charge_plan["trials"] and co._night_loop["kw"] == pytest.approx(1.25 * trial["kw"], abs=0.02)
     monkeypatch.setattr(co, "_ev_charge_offset_kw", lambda *a: 4.0)     # the car charges: the set speed
     for _ in range(12):
         _bat(hass, 3000)
@@ -308,7 +358,7 @@ async def test_learning_above_the_set_speed(hass, freezer, monkeypatch, on):
 
 async def test_no_trial_by_day(hass, freezer, monkeypatch):
     _, co = await _charging(hass, freezer, monkeypatch, powers=(1.3, 5.0), on=("try",), hour=11)
-    assert co.data["control_action"] == "charge" and co._low_charge_plan["trial"] is None and not co._tried_powers
+    assert co.data["control_action"] == "charge" and co._low_charge_plan["trials"] == [] and not co._tried_powers
 
 
 async def test_the_measured_percentages_in_the_settings(hass, freezer, monkeypatch, hass_admin_user, hass_read_only_user):

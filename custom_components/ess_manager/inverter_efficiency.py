@@ -42,7 +42,7 @@ PLAUSIBLE = (0.3, 1.1)  # outside it a sensor is missing, or has its direction r
 # the battery's power, upper limits: per kW, wider for the big ones (as of 2026.12.42)
 BANDS_KW = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 16.0, 20.0)
 HIGH_KW = 1.0           # charges and sales: what the efficiency settings are about
-KEEP_NIGHTS = 45
+KEEP_NIGHTS = 45        # of a power that isn't in these, the last measurement stays
 MIN_SLOTS = 3           # a day with fewer isn't in the spread, nor a power in the chart
 
 BATTERY_DAYS = 90
@@ -224,8 +224,36 @@ class InverterEfficiency:
         self.until, self._card = until, None
         if result and any(part["charge"] or part["discharge"] or part["odd"] for part in self._parts(result, True, True)):
             self.nights[str(noon)] = result
-        for key in sorted(self.nights, key=int)[:-KEEP_NIGHTS]:
-            del self.nights[key]
+        self._forget()
+
+    def _forget(self) -> None:
+        """Only the last nights count, but an inverter's efficiency doesn't
+        expire: a power stays measured until there's a newer measurement of
+        it (as of 2027.1.0-b3; until then it was learned again)."""
+        order = sorted(self.nights, key=int, reverse=True)
+        slots: dict[tuple[str, str, str], int] = {}
+
+        def parts(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+            return [("dark", result), *([("day", result["day"])] if result.get("day") else [])]
+
+        for i, key in enumerate(order):
+            result = self.nights[key]
+            if i >= KEEP_NIGHTS:
+                old, left = result, False
+                result = {"charge": {}, "discharge": {}, "odd": 0, "day": {"charge": {}, "discharge": {}, "odd": 0}}
+                for name, part in parts(old):
+                    to = result["day"] if name == "day" else result
+                    for side in ("charge", "discharge"):
+                        to[side] = {b: row for b, row in part[side].items() if slots.get((name, side, b), 0) < MIN_SLOTS}
+                        left = left or bool(to[side])
+                if not left:
+                    del self.nights[key]
+                    continue
+                self.nights[key] = result
+            for name, part in parts(result):
+                for side in ("charge", "discharge"):
+                    for b, row in part[side].items():
+                        slots[name, side, b] = slots.get((name, side, b), 0) + row[0]
 
     @staticmethod
     def _parts(result: dict[str, Any], dark: bool, daylight: bool) -> list[dict[str, Any]]:

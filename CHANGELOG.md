@@ -14,6 +14,20 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13
 versions went up by 0.0.1 per release.
 
+## [2027.1.0-b3] - 2026-12-31
+
+Pre-release. For daily use there's 2026.12.44.
+
+### Changed
+- **Try missing powers: several in one charge or sale.** It was one per charge or sale, half an
+  hour long. Now every missing power that fits gets its half hour, the ones a dynamic speed can't
+  be chosen without first. Each still only in the dark, within the night limit, ready in time and
+  for at most 5 cents; what doesn't fit waits for the next one. A charge with several of them
+  takes longer.
+- **A measured power stays measured.** A power that hadn't been used for 45 nights was learned
+  again. Now its last measurement counts until there's a newer one. Choosing other sensors still
+  starts it again.
+
 ## [2027.1.0-b2] - 2026-12-31
 
 Pre-release. For daily use there's 2026.12.44.

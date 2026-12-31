@@ -4135,10 +4135,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         curves = self._speed_curves(conf)
         night = conf.get(CONF_NIGHT_LIMIT_ENABLED)
-        trials = {}
+        trials, unit = {}, units.price_unit(dt_util.now())
         for side, plan in (("charge", self._low_charge_plan), ("discharge", self._high_discharge_plan)):
-            trial = (plan or {}).get("trial") if (plan or {}).get("active") else None
-            if trial:
+            if (trial := pace.trial_now(plan, unit, or_next=True)) is not None:
                 trials[side] = trial["kw"]
         return {**card, "set": [
             conf.get(CONF_CHARGE_EFFICIENCY_PERCENT, DEFAULT_CHARGE_EFFICIENCY_PERCENT),
@@ -4169,15 +4168,14 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _with_trial(self, plan: dict[str, Any], side: str, curve: pace.Curve, now: datetime, cur_unit: int,
                     prices: list[float], night_kw: Optional[float], busy: set[int]) -> dict[str, Any]:
-        """As a planned charge or sale starts: half an hour of it on a power
-        that isn't measured yet, when that suits (as of 2026.12.40). Looked at
+        """As a planned charge or sale starts: half an hour of it on each power
+        that isn't measured yet, as many as suit (as of 2026.12.40). Looked at
         once per block, and not again within a day and a half of it. Up to
         the set speed, or the battery's highest when that's chosen."""
-        trial = plan.get("trial")
-        if plan.get("active") and trial and trial["start_unit"] <= cur_unit < trial["end_unit"]:
+        if (trial := pace.trial_now(plan, cur_unit)) is not None:
             key = f"{side}:{trial['kw']:g}"
             self._tried_powers[key] = pace.tried(self._tried_powers.get(key), now.timestamp())
-        if (not self.try_powers or "trial" in plan or not plan.get("active") or plan.get("target_reached")
+        if (not self.try_powers or "trials" in plan or not plan.get("active") or plan.get("target_reached")
                 or not plan.get("start_unit", -1) <= cur_unit < plan.get("end_unit", -1)):
             return plan
         now_ts = now.timestamp()
@@ -4193,12 +4191,12 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         def within_night(kw: float, u: int) -> float:
             return forecasting.night_limit(kw, night_kw) if night_kw is not None and forecasting.unit_is_night(u, now) else kw
 
-        found = pace.plan_trial(plan, side, powers, cur_unit + (1 if now.minute % 15 > 2 else 0),
+        found = pace.plan_trials(plan, side, powers, cur_unit + (1 if now.minute % 15 > 2 else 0),
                                 lambda u: within_night(own, u), lambda u: within_night(curve.learn_kw, u), dark, prices, lambda u: u in busy, curve.efficiency(own) if curve.loss else 0.9) if powers else None
         if found is None:
-            return {**plan, "trial": None}
-        _LOGGER.info("ESS Manager (%s): half an hour of this %s at %s kW, to measure the efficiency there",
-                     self.entry.title, side, found["trial"]["kw"])
+            return {**plan, "trials": []}
+        _LOGGER.info("ESS Manager (%s): half an hour of this %s at each of %s kW, to measure the efficiency there",
+                     self.entry.title, side, ", ".join(f"{t['kw']:g}" for t in found["trials"]))
         return found
 
     def _maybe_fetch_price_forecast(self, now: datetime) -> None:

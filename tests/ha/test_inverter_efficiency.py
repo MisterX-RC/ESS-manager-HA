@@ -373,3 +373,30 @@ def test_no_level_is_tried_again_after_the_update():
     m.take_battery(2, {"days": 90, "percent": 96.0})
     again.restore(m.as_store())
     assert again.battery_until == 2
+
+
+def test_a_power_doesnt_expire():
+    """Not used for 45 nights: its last measurement counts until there's a newer one (as of 2027.1.0-b3)."""
+    from custom_components.ess_manager.inverter_efficiency import KEEP_NIGHTS, InverterEfficiency, band
+    row = lambda kw, n=4, loss=1.1: {str(band(kw)): [n, kw * loss * n / 12, kw * n / 12]}  # noqa: E731
+    of = lambda charge, **day: {"charge": charge, "discharge": {}, "odd": 1, "day": {"charge": day.get("day", {}), "discharge": {}, "odd": 0}}  # noqa: E731
+    m = InverterEfficiency()
+    m.use(["x"])
+    m.add(0, 1, of({**row(3.5), **row(7.0)}))
+    m.add(1, 2, of(row(3.5, loss=1.2), day=row(1.5)))
+    for i in range(2, 200):
+        m.add(i, i + 1, of(row(7.0)))
+    assert [p[0] for p in m.card()["charge"]["points"]] == [1.5, 3.5, 7.0]
+    # one night of it, the newest; and of what's measured since, nothing old
+    assert len(m.nights) == KEEP_NIGHTS + 1 and set(m.nights["1"]["charge"]) == {str(band(3.5))} and m.nights["1"]["odd"] == 0
+    again = InverterEfficiency()
+    again.restore(m.as_store())
+    again.use(["x"])
+    assert again.card()["charge"]["points"] == m.card()["charge"]["points"]
+    # measured again: that's what counts
+    m.add(200, 201, of(row(3.5, loss=1.05)))
+    for i in range(201, 203):
+        m.add(i, i + 1, of(row(7.0)))
+    assert dict(map(tuple, m.card()["charge"]["points"]))[3.5] == 95.2 and set(m.nights["1"]["charge"]) == set()
+    m.use(["y"])
+    assert not m.nights

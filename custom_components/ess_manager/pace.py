@@ -10,8 +10,8 @@ Three things that build on the inverter's measured efficiency
   but takes more quarters. The set speeds are then the highest. A power that
   isn't clearly better (EVEN) counts as the full speed's, so on an inverter
   that's the same at every power nothing changes;
-- half an hour of a planned charge or sale on a power that isn't measured yet
-  (`plan_trial`), so the chart gets complete by itself.
+- half an hour of a planned charge or sale on each power that isn't measured
+  yet (`plan_trials`), so the chart gets complete by itself.
 
 The inverter's own usage runs on whether the battery works or not, so it's
 not a loss of a slow charge: only what grows with the power counts.
@@ -209,14 +209,16 @@ def may_try(before: Any, now_ts: float) -> bool:
     return now_ts >= (before.get("until", 0.0) if isinstance(before, dict) else float(before or 0.0))
 
 
-def plan_trial(plan: dict[str, Any], side: str, powers: list[float], first_unit: int,
-               speed_at: Callable[[int], float], top_at: Callable[[int], float], dark: Callable[[int], bool],
-               prices: list[float], busy: Callable[[int], bool], efficiency: float) -> Optional[dict[str, Any]]:
-    """Half an hour of the running block at a power that isn't measured yet:
-    the plan with `trial` in it, or None. Slower than it goes (`speed_at`):
-    as many quarters longer as that takes, ready before it's needed. Faster
-    (up to `top_at`): it stops that much sooner. `first_unit`: the first whole
-    quarter that's left. Only in the dark, and for at most TRIAL_COST."""
+def plan_trials(plan: dict[str, Any], side: str, powers: list[float], first_unit: int,
+                speed_at: Callable[[int], float], top_at: Callable[[int], float], dark: Callable[[int], bool],
+                prices: list[float], busy: Callable[[int], bool], efficiency: float) -> Optional[dict[str, Any]]:
+    """Half an hour of the running block at each power that isn't measured
+    yet, as many as fit (one per block up to 2027.1.0-b2): the plan with
+    `trials` in it in the order they're done, or None. `powers`: the most
+    wanted first. Slower than it goes (`speed_at`): as many quarters longer as
+    that takes, ready before it's needed. Faster (up to `top_at`): it stops
+    that much sooner. `first_unit`: the first whole quarter that's left. Only
+    in the dark, and each for at most TRIAL_COST."""
     start, end = max(plan["start_unit"], first_unit), plan["end_unit"]
     blocks = plan.get("blocks") or []
     after = blocks[1]["start_unit"] if len(blocks) > 1 else math.inf
@@ -226,53 +228,70 @@ def plan_trial(plan: dict[str, Any], side: str, powers: list[float], first_unit:
     limit = min(due, after, len(prices))
     kwh = blocks[0].get("kwh", 0.0) if blocks else plan.get("target_kwh", 0.0)
     per_kwh = 1.0 / efficiency if side == "charge" else -efficiency
+    taken: dict[int, float] = {}            # quarter -> the power tried in it
+    trials: list[dict[str, Any]] = []
+    spare = 0.0                             # what the last added quarter still has room for
+
+    def in_time(with_: dict[int, float]) -> bool:
+        """The block isn't done before its last trial is over."""
+        return sum(with_.get(x, speed_at(x)) for x in range(start, max(with_) + 1)) / 4.0 <= kwh + 1e-6
+
     for kw in powers:
         best = None
         for u in range(start, min(end, len(prices)) - TRIAL_UNITS + 1):
             mine = range(u, u + TRIAL_UNITS)
             # (at the block's own speed it's measured anyway)
-            if any(not dark(x) or kw > (top_at(x) if top_at(x) > speed_at(x) else 0.95 * speed_at(x)) for x in mine):
+            if any(x in taken or not dark(x) or kw > (top_at(x) if top_at(x) > speed_at(x) else 0.95 * speed_at(x)) for x in mine):
                 continue
             short = sum(speed_at(x) - kw for x in mine) / 4.0
             now_ = sum(prices[x] for x in mine) / TRIAL_UNITS
-            to = end
+            to, room = end, spare
             if short > 0:
-                left = short
+                left = short - spare
                 while left > 1e-6 and to < limit and not busy(to) and speed_at(to) > 0:
                     left -= speed_at(to) / 4.0
                     to += 1
                 if left > 1e-6:
                     continue
-                later = sum(prices[end:to]) / (to - end)
+                room = -left
+                later = sum(prices[end:to]) / (to - end) if to > end else prices[end - 1]
             else:
-                if kwh < kw * TRIAL_UNITS / 4.0:        # it would be done before the half hour is over
-                    continue
-                rest = [prices[x] for x in range(start, min(end, len(prices))) if x not in mine]
+                rest = [prices[x] for x in range(start, min(end, len(prices))) if x not in mine and x not in taken]
                 later = sum(rest) / len(rest) if rest else now_
+            if (short <= 0 or taken) and not in_time({**taken, **dict.fromkeys(mine, kw)}):
+                continue
             cost = short * per_kwh * (later - now_)
             if cost <= TRIAL_COST and (best is None or cost < best[0] - 1e-9):
-                best = (cost, u, to)
+                best = (cost, u, to, room)
         if best is None:
             continue
-        cost, u, to = best
-        out = {**plan, "end_unit": to, "units_needed": to - plan["start_unit"],
-               "trial": {"kw": kw, "start_unit": u, "end_unit": u + TRIAL_UNITS, "cost": round(cost, 3)}}
-        if blocks:
-            first = {**blocks[0], "end_unit": to}
-            if first.get("rates"):
-                # the same energy over its quarters, for drawing it
-                first["rates"] = [*first["rates"], *[first["rates"][-1]] * (to - end)]
-                out["grid_rates"] = first["rates"]
-            out["blocks"] = [first, *blocks[1:]]
-        return out
-    return None
+        cost, u, end, spare = best
+        taken.update(dict.fromkeys(range(u, u + TRIAL_UNITS), kw))
+        trials.append({"kw": kw, "start_unit": u, "end_unit": u + TRIAL_UNITS, "cost": round(cost, 3)})
+    if not trials:
+        return None
+    out = {**plan, "end_unit": end, "units_needed": end - plan["start_unit"], "trials": sorted(trials, key=lambda t: t["start_unit"])}
+    if blocks:
+        first = {**blocks[0], "end_unit": end}
+        if first.get("rates"):
+            # the same energy over its quarters, for drawing it
+            first["rates"] = [*first["rates"], *[first["rates"][-1]] * (end - plan["end_unit"])]
+            out["grid_rates"] = first["rates"]
+        out["blocks"] = [first, *blocks[1:]]
+    return out
+
+
+def trial_now(plan: Optional[dict[str, Any]], cur_unit: int, or_next: bool = False) -> Optional[dict[str, Any]]:
+    """The power being tried in this quarter; `or_next`: else the first one still to come."""
+    if not plan or not plan.get("active"):
+        return None
+    return next((t for t in plan.get("trials") or [] if cur_unit < t["end_unit"] and (or_next or t["start_unit"] <= cur_unit)), None)
 
 
 def battery_kw(plan: Optional[dict[str, Any]], cur_unit: int) -> Optional[float]:
     """The battery speed the running block asks for now, None for the set one."""
     if not plan or not plan.get("active") or not plan.get("start_unit", -1) <= cur_unit < plan.get("end_unit", -1):
         return None
-    trial = plan.get("trial") or {}
-    if trial and trial["start_unit"] <= cur_unit < trial["end_unit"]:
+    if (trial := trial_now(plan, cur_unit)) is not None:
         return float(trial["kw"])
     return plan.get("battery_kw")
