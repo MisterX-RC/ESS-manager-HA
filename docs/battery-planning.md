@@ -641,6 +641,11 @@ confirmed only once all three of these hold together:
 - the battery pack voltage is at or above the full-charge target voltage
   minus 0.1V
 
+**How long it takes** is kept from the moment the voltage reaches the target
+until all three hold, with the difference between the cells every 15 minutes,
+for the last 60 times. Also when the sun fills the battery while no cycle is
+due. It's in the diagnostics (`balancing`); nothing is decided on it.
+
 **Balancing for free after a charge to full.** When any charge - the low
 charge plan's or the spike plan's - ends with the battery full (SOC >= 99.5%)
 and the plan goes straight on with "House from grid", that stretch holds the

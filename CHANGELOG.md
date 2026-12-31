@@ -13,6 +13,14 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. A pre-release has the number of the
 version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.45] - 2026-12-31
+
+### Added
+- **How long balancing the cells takes** is kept from now on, when full-charge balancing is on:
+  from the moment the battery reaches the full-charge voltage until the cells are balanced, with
+  the difference between the cells every 15 minutes. Also whether it got there or the waiting time
+  was over. It's in the diagnostics, for the last 60 times.
+
 ## [2026.12.44] - 2026-12-31
 
 ### Changed

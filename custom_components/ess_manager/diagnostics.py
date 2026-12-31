@@ -202,6 +202,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
                    "samples": [list(s) for s in coordinator.follow.samples]},
         # (2026.11.64) reloads of the integration behind the price sensor
         "price_reload": coordinator.price_reload.as_diag(),
+        # (2026.12.45) from the full-charge voltage until the cells are balanced, per session; samples
+        # every 15 minutes: [time, difference between the cells mV, battery V, SOC]
+        "balancing": coordinator.balance_log.as_dict(),
         "balance_hold": getattr(coordinator, "_balance_hold", False),
         # (2026.11.64) the stored price lists and where this cycle's prices came from
         "price_cache": coordinator.price_cache.as_diag(),
