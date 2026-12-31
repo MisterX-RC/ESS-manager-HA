@@ -181,6 +181,16 @@ async def test_the_set_speed_without_the_switch_or_a_power(hass, freezer, monkey
     assert co.data["control_action"] == "charge" and "battery_kw" not in co._low_charge_plan and co._night_loop is None
 
 
+async def test_switched_on_before_its_learned(hass, freezer, monkeypatch):
+    """The set speed until the last power is measured, then by itself."""
+    _, co = await _charging(hass, freezer, monkeypatch, powers=(1.3, 5.0))
+    assert hass.states.get(SWITCHES["charge"]).state == "on" and "battery_kw" not in co._low_charge_plan
+    _measure(co)
+    co.request_replan()
+    await co.async_refresh()
+    assert co._low_charge_plan["battery_kw"] in (4.1, 2.8, 1.9)
+
+
 async def test_the_night_limit_stays_the_highest(hass, freezer, monkeypatch):
     _, co = await _charging(hass, freezer, monkeypatch, extra={"night_limit_enabled": True, "night_charge_speed_kw": 1.2})
     assert co.data["control_action"] == "charge"

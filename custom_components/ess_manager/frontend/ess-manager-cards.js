@@ -103,8 +103,8 @@ const I18N = {
     pw_try: "Try missing powers", pw_try_d: "Half an hour at a time, in the dark, during a planned charge or sale",
     pw_night: "A missing power is above your night limit, so only in the dark before 22:00 or after 07:00",
     st_dynamic_charge: "Dynamic charging", st_dynamic_discharge: "Dynamic discharging", dy_charge: "Slower when that's cheaper", dy_discharge: "Slower when that earns more",
-    dy_even: "Hardly any difference measured, so the set speed is used", dy_when: (s) => `Once ${s} kW is measured as well`,
-    dy_paused: (s) => `Set speed for now: ${s} kW isn't measured`, dy_small: "There's too little to choose from at this speed",
+    dy_even: "Hardly any difference measured, so the set speed is used", dy_when: (s) => `Works once ${s} kW is measured as well`,
+    dy_learning: (s) => `Still learning: ${s} kW isn't measured yet`, dy_small: "There's too little to choose from at this speed",
     st_charge_speed_kw_max: "Charging, highest", st_discharge_speed_kw_max: "Discharging, highest",
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
     sh_now: "Share now", sh_busy: "Sharing\u2026", sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Every night the diagnostics file is shared with the secured server, to improve the software. There's no lasting connection, and the diagnostics server can't control anything.",
@@ -462,8 +462,8 @@ const I18N = {
     pw_try: "Ontbrekende vermogens proberen", pw_try_d: "Een half uur per keer, in het donker, tijdens een geplande lading of verkoop",
     pw_night: "Een ontbrekend vermogen ligt boven je nachtlimiet, dus alleen in het donker v\u00f3\u00f3r 22:00 of na 07:00",
     st_dynamic_charge: "Dynamisch laden", st_dynamic_discharge: "Dynamisch ontladen", dy_charge: "Rustiger als dat goedkoper is", dy_discharge: "Rustiger als dat meer oplevert",
-    dy_even: "Bijna geen verschil gemeten, dus op de ingestelde snelheid", dy_when: (s) => `Kan zodra ook ${s} kW is gemeten`,
-    dy_paused: (s) => `Nu op de ingestelde snelheid: ${s} kW is niet gemeten`, dy_small: "Bij deze snelheid valt er te weinig te kiezen",
+    dy_even: "Bijna geen verschil gemeten, dus op de ingestelde snelheid", dy_when: (s) => `Werkt zodra ook ${s} kW is gemeten`,
+    dy_learning: (s) => `Nog aan het leren: ${s} kW is nog niet gemeten`, dy_small: "Bij deze snelheid valt er te weinig te kiezen",
     st_charge_speed_kw_max: "Laden, maximaal", st_discharge_speed_kw_max: "Ontladen, maximaal",
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
     sh_now: "Nu delen", sh_busy: "Wordt gedeeld\u2026", sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Elke nacht wordt het diagnosebestand gedeeld met de beveiligde server, ter verbetering van de software. Er is geen blijvende verbinding en de diagnoseserver kan niets aansturen.",
@@ -3542,17 +3542,18 @@ class EssManagerStatusCard extends HTMLElement {
     return `<div class="st-row${off ? " st-dim" : ""}"><div class="st-n">${esc(name)}${this._setNote(key, note)}</div><button type="button" class="st-sw" role="switch" aria-checked="${on}" aria-label="${esc(name)}" data-stsw="${key}"${off ? " disabled" : ""}><span></span></button></div>`;
   }
 
-  // only where something is measured; it can be switched on once the powers are
+  // where the inverters are measured: it can be switched on right away, and is
+  // used once enough powers are measured
   _dynRow(key, ids) {
     const side = key.slice(8), eff = this._setEff;
     const st = this._hass.states[ids[key]];
     const speeds = eff && (eff.speeds || {})[side];
     const on = !!st && st.state === "on";
-    if (!st || !speeds || !(on || eff[side].points.length)) return "";
+    if (!st || !speeds) return "";
     const open = speeds.bands.filter((b) => !b[2]).map(([a, b]) => `${this._num(a, a % 1 ? 1 : 0)}\u2013${this._num(b, b % 1 ? 1 : 0)}`);
     const note = speeds.ready ? this._t(speeds.even ? "dy_even" : key === "dynamic_charge" ? "dy_charge" : "dy_discharge")
-      : open.length ? this._t(on ? "dy_paused" : "dy_when")(open.join(", ")) : this._t("dy_small");
-    return this._swRow(key, this._t("st_" + key), on, note, !speeds.ready && !on);
+      : open.length ? this._t(on ? "dy_learning" : "dy_when")(open.join(", ")) : this._t("dy_small");
+    return this._swRow(key, this._t("st_" + key), on, note, !open.length && !speeds.ready && !on);
   }
 
   // which powers are measured, and trying the ones that aren't

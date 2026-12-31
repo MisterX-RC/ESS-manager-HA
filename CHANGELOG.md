@@ -12,6 +12,13 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.41] - 2026-12-31
+
+Pre-release, next to 2026.12.40: Dynamic charging and Dynamic discharging can be
+switched on right away. While powers are still missing the set speed is used and
+the settings screen says which ones; once they're measured it starts by itself.
+For daily use there's 2026.12.24.11.
+
 ## [2026.12.40] - 2026-12-31
 
 Pre-release: new things that build on the measured efficiency of the inverters,
