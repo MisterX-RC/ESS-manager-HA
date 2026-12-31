@@ -634,7 +634,8 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (as of 2026.12.40) the speed per charge and sale - pace.py; the switches set these
         self.dynamic_speed = {"charge": False, "discharge": False}
         self.try_powers = False
-        self._tried_powers: dict[str, float] = {}       # "side:kW" -> not again before
+        self.try_to_max = False                         # up to the battery's highest speed, not the set one
+        self._tried_powers: dict[str, Any] = {}         # "side:kW" -> pace.tried()
         self._efficiency_task: Optional[asyncio.Task] = None
         self._efficiency_tried = 0.0
         # Sensors that stop updating (as of 2026.10.44) - sensor_watch.py.
@@ -3994,7 +3995,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not ac_in or not battery:
             measured.use(None)
             return
-        measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or "", "daylight"], bool(conf.get(CONF_INVERTER_DC_SOLAR)))
+        measured.use([ac_in, ac_out, battery, conf.get(CONF_BATTERY_POWER_SIGN) or "", "per_kw"], bool(conf.get(CONF_INVERTER_DC_SOLAR)))
         local = dt_util.as_local(now)
         noon = local.replace(hour=12, minute=0, second=0, microsecond=0)
         if local < noon + timedelta(minutes=10):        # the last 5 minutes have to be in the statistics
@@ -4091,7 +4092,7 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return {**card, "set": [
             conf.get(CONF_CHARGE_EFFICIENCY_PERCENT, DEFAULT_CHARGE_EFFICIENCY_PERCENT),
             conf.get(CONF_DISCHARGE_EFFICIENCY_PERCENT, DEFAULT_DISCHARGE_EFFICIENCY_PERCENT)],
-            "adopt": pace.adoptable(card), "speeds": {side: c.as_dict() for side, c in curves.items()}, "trials": trials,
+            "adopt": pace.adoptable(card), "speeds": {side: c.as_dict() for side, c in curves.items()}, "trials": trials, "to_max": self.try_to_max,
             "night": [float(conf.get(CONF_NIGHT_CHARGE_SPEED_KW, DEFAULT_NIGHT_CHARGE_SPEED_KW)),
                       float(conf.get(CONF_NIGHT_DISCHARGE_SPEED_KW, DEFAULT_NIGHT_DISCHARGE_SPEED_KW))] if night else None}
 
@@ -4100,13 +4101,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         card = self.inverter_efficiency.card() or {}
         usable = not card.get("odd") and not card.get("missing")
         percent = (card.get("battery") or {}).get("percent")
-        full = {
-            "charge": min(float(conf.get(CONF_MAX_BATTERY_CHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_CHARGE_SPEED_KW)),
-                          self.get_number(NUM_CHARGE_SPEED_KW, 7.0)),
-            "discharge": min(float(conf.get(CONF_MAX_BATTERY_DISCHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_DISCHARGE_SPEED_KW)),
-                             self.get_number(NUM_DISCHARGE_SPEED_KW, 10.0)),
-        }
-        return {side: pace.Curve(side, card.get(side), kw, percent, usable) for side, kw in full.items()}
+        most = {"charge": float(conf.get(CONF_MAX_BATTERY_CHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_CHARGE_SPEED_KW)),
+                "discharge": float(conf.get(CONF_MAX_BATTERY_DISCHARGE_SPEED_KW, DEFAULT_MAX_BATTERY_DISCHARGE_SPEED_KW))}
+        speed = {"charge": self.get_number(NUM_CHARGE_SPEED_KW, 7.0), "discharge": self.get_number(NUM_DISCHARGE_SPEED_KW, 10.0)}
+        return {side: pace.Curve(side, card.get(side), min(most[side], speed[side]), percent, usable,
+                                 most[side] if self.try_to_max else None) for side in pace.SIDES}
 
     async def async_adopt_efficiency(self) -> None:
         """The measured percentages into the settings (as of 2026.12.40)."""
@@ -4121,16 +4120,17 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     prices: list[float], night_kw: Optional[float], busy: set[int]) -> dict[str, Any]:
         """As a planned charge or sale starts: half an hour of it on a power
         that isn't measured yet, when that suits (as of 2026.12.40). Looked at
-        once per block, and not again within a day and a half of it."""
+        once per block, and not again within a day and a half of it. Up to
+        the set speed, or the battery's highest when that's chosen."""
         trial = plan.get("trial")
         if plan.get("active") and trial and trial["start_unit"] <= cur_unit < trial["end_unit"]:
-            self._tried_powers[f"{side}:{trial['kw']:g}"] = now.timestamp() + pace.TRIAL_AGAIN_S
+            key = f"{side}:{trial['kw']:g}"
+            self._tried_powers[key] = pace.tried(self._tried_powers.get(key), now.timestamp())
         if (not self.try_powers or "trial" in plan or not plan.get("active") or plan.get("target_reached")
                 or not plan.get("start_unit", -1) <= cur_unit < plan.get("end_unit", -1)):
             return plan
         now_ts = now.timestamp()
-        self._tried_powers = {k: t for k, t in self._tried_powers.items() if t > now_ts}
-        powers = [kw for kw in pace.missing_powers(curve) if f"{side}:{kw:g}" not in self._tried_powers]
+        powers = [kw for kw in pace.missing_powers(curve) if pace.may_try(self._tried_powers.get(f"{side}:{kw:g}"), now_ts)]
         quarter = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0).timestamp()
         latitude, longitude = self.hass.config.latitude, self.hass.config.longitude
         own = float(plan.get("battery_kw") or curve.full_kw)
@@ -4139,11 +4139,11 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             at = quarter + (u - cur_unit) * 900
             return _is_dark(latitude, longitude, at) and _is_dark(latitude, longitude, at + 900)
 
-        def speed_at(u: int) -> float:
-            return forecasting.night_limit(own, night_kw) if night_kw is not None and forecasting.unit_is_night(u, now) else own
+        def within_night(kw: float, u: int) -> float:
+            return forecasting.night_limit(kw, night_kw) if night_kw is not None and forecasting.unit_is_night(u, now) else kw
 
-        found = pace.plan_trial(plan, side, powers, cur_unit, cur_unit + (1 if now.minute % 15 > 2 else 0), speed_at, dark,
-                                prices, lambda u: u in busy, curve.efficiency(own) if curve.loss else 0.9) if powers else None
+        found = pace.plan_trial(plan, side, powers, cur_unit + (1 if now.minute % 15 > 2 else 0),
+                                lambda u: within_night(own, u), lambda u: within_night(curve.learn_kw, u), dark, prices, lambda u: u in busy, curve.efficiency(own) if curve.loss else 0.9) if powers else None
         if found is None:
             return {**plan, "trial": None}
         _LOGGER.info("ESS Manager (%s): half an hour of this %s at %s kW, to measure the efficiency there",
@@ -5833,8 +5833,18 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pace_kw = forecasting.night_limit(
                     pace_kw, night_charge_kw if control_action == control.ACTION_CHARGE else night_discharge_kw)
             # never selling for a slow charge, nor more from or to the grid than the set speed
-            pace_limits = ((0.0, max(charge_speed_kw, 0.0) + self._ev_charge_offset_kw(conf, control_action))
+            car_kw = self._ev_charge_offset_kw(conf, control_action)
+            pace_limits = ((0.0, max(charge_speed_kw, 0.0) + car_kw)
                            if control_action == control.ACTION_CHARGE else (-max(discharge_speed_kw, 0.0), 0.0))
+            # (as of 2026.12.42) trying a power above the set speed: not on top
+            # of the car, and with the grid held near it, also when the
+            # inverter or the battery can't do it
+            set_kw = curves["charge" if control_action == control.ACTION_CHARGE else "discharge"].full_kw
+            if pace_kw > set_kw and car_kw:
+                pace_kw = set_kw
+            elif pace_kw > set_kw:
+                pace_limits = ((0.0, max(pace.GRID_ABOVE * pace_kw, pace_limits[1])) if control_action == control.ACTION_CHARGE
+                               else (min(-pace_kw, pace_limits[0]), 0.0))
             night_base_kw = pace_kw if control_action == control.ACTION_CHARGE else -pace_kw
         if (night_loop_now or pace_kw is not None) and control_action not in (control.ACTION_GRID_USE, control.ACTION_SOLAR_EXPORT,
                                                      control.ACTION_CAPACITY_TEST):

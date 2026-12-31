@@ -32,13 +32,13 @@ def test_charging_and_selling_whatever_the_house_does():
     ac_in = {t: house[t] + (v / 0.93 if v > 0 else v * 0.94) for t, v in dc.items()}
     got = night(ac_in, house, dc, _dark)
     # without the first and last, and the two around the change
-    assert got["charge"]["4"][0] == 3 and got["discharge"]["4"][0] == 3 and not got["odd"]
+    assert got["charge"]["7"][0] == 3 and got["discharge"]["6"][0] == 3 and not got["odd"]
     m = InverterEfficiency()
     m.use(["x"])
     m.add(0, 86400, got)
     d = m.as_dict()
     assert d["charge"]["percent"] == pytest.approx(93.0, abs=0.1) and d["discharge"]["percent"] == pytest.approx(94.0, abs=0.1)
-    assert d["charge"]["by_power"][0]["kw"] == "4-7" and d["charge"]["minutes"] == 15
+    assert d["charge"]["by_power"][0]["kw"] == "6-8" and d["charge"]["minutes"] == 15
     json.dumps(d)
 
 
@@ -46,8 +46,8 @@ def test_what_doesnt_count():
     flat = _slots([3.0] * 5)
     ac = _slots([3.2] * 5)
     by_day = night(ac, None, flat, lambda t: False)
-    assert by_day["charge"] == {} and by_day["day"]["charge"]["3"][0] == 3     # daylight is kept apart
-    assert night(_slots([3.2, 3.2]), None, flat, _dark)["charge"]["3"][0] == 1    # a gap in a sensor
+    assert by_day["charge"] == {} and by_day["day"]["charge"]["4"][0] == 3     # daylight is kept apart
+    assert night(_slots([3.2, 3.2]), None, flat, _dark)["charge"]["4"][0] == 1    # a gap in a sensor
     assert night(_slots([-3.2] * 5), None, flat, _dark)["odd"] == 3            # its direction reversed
     assert night(_slots([0.1] * 5), None, _slots([0.05] * 5), _dark) == {**NOTHING, "day": NOTHING}
     assert night(_slots([1, 2, 3, 4, 5]), None, _slots([1, 2, 3, 4, 5]), _dark)["charge"] == {}     # building up

@@ -241,6 +241,8 @@ SPEED_SWITCHES = {
     "dynamic_charge": ("Dynamic charge speed", "mdi:battery-charging-medium"),
     "dynamic_discharge": ("Dynamic discharge speed", "mdi:battery-arrow-down-outline"),
     "try_powers": ("Measure missing powers", "mdi:chart-bell-curve"),
+    # (as of 2026.12.42) off: up to the set speed
+    "try_to_max": ("Measure up to the system maximum", "mdi:speedometer"),
 }
 
 
@@ -262,8 +264,8 @@ class EssManagerSpeedSwitch(SwitchEntity, RestoreEntity):
 
     def _use(self, on: bool) -> None:
         self._attr_is_on = on
-        if self._key == "try_powers":
-            self._coordinator.try_powers = on
+        if self._key in ("try_powers", "try_to_max"):
+            setattr(self._coordinator, self._key, on)
         else:
             self._coordinator.dynamic_speed[self._key.removeprefix("dynamic_")] = on
 

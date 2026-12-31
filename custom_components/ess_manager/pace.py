@@ -27,13 +27,19 @@ from .inverter_efficiency import BANDS_KW, band
 
 ADOPT_DAYS = 7          # days measured per side before the percentages can be taken over
 ADOPT_STEP = 0.5        # the settings' own step
-NEEDED_BANDS = 3        # powers measured, from the full speed down
+FROM_SHARE = 0.2        # powers below this share of the highest don't matter for a charge or sale
+# the set speed's steps in three parts, by their middle: slow, halfway, near the top. With one
+# measured in each a speed can be chosen
+PARTS = (0.5, 0.8)
 SLOWER = (0.75, 0.5, 0.34)      # of the full speed
 EVEN = 0.01             # less apart than this: the same
 BETTER = 0.005          # a slower speed has to be this share cheaper
 TRIAL_UNITS = 2         # half an hour: at least three steady 5 minutes
 TRIAL_COST = 0.05       # what moving that energy may cost at most
 TRIAL_AGAIN_S = 36 * 3600       # the outcome is known the next noon
+GRID_ABOVE = 1.25       # trying above the set speed: at most this much from the grid per kW in the battery
+TRIAL_TIMES = 3         # without an outcome that often (the inverter can't do it): not for a month
+TRIAL_REST_S = 30 * 86400
 SIDES = ("charge", "discharge")
 
 
@@ -53,27 +59,35 @@ def adoptable(card: Optional[dict[str, Any]]) -> dict[str, Any]:
     return {side: min(max(round(card[side]["together"] / ADOPT_STEP) * ADOPT_STEP, 50.0), 100.0) for side in SIDES}
 
 
-def needed_bands(full_kw: float) -> list[tuple[float, float]]:
-    """The powers that have to be measured: the bands from the full speed
-    down, as (from, to)."""
+def bands_up_to(top_kw: float, set_kw: Optional[float] = None) -> list[tuple[float, float]]:
+    """The powers to measure up to `top_kw`, as (from, to); from what matters
+    for the set speed when that's lower."""
     limits = (0.0, *BANDS_KW, math.inf)
-    below = [(a, min(b, full_kw)) for a, b in zip(limits, limits[1:]) if a < 0.95 * full_kw]
-    return below[-NEEDED_BANDS:]
+    low = FROM_SHARE * min(top_kw, set_kw or top_kw)
+    return [(max(a, 0.2), min(b, top_kw)) for a, b in zip(limits, limits[1:]) if b > low and a < 0.95 * top_kw]
 
 
 class Curve:
-    """One side's measured loss, for the speeds up to `full_kw`."""
+    """One side's measured loss, for the speeds up to `full_kw`. `learn_kw`
+    (as of 2026.12.42): up to where powers are tried, the set speed or the
+    battery's highest."""
 
     def __init__(self, side: str, found: Optional[dict[str, Any]], full_kw: float, battery_percent: Optional[float] = None,
-                 usable: bool = True) -> None:
+                 usable: bool = True, learn_kw: Optional[float] = None) -> None:
         self.side, self.full_kw = side, max(float(full_kw or 0.0), 0.0)
-        points = [p[0] for p in (found or {}).get("points") or []] if usable else []
-        seen = {band(kw) for kw in points}
-        self.bands = [(a, b, band(a) in seen) for a, b in needed_bands(self.full_kw)]
+        self.learn_kw = max(float(learn_kw or 0.0), self.full_kw)
+        self.points = [p[0] for p in (found or {}).get("points") or []] if usable else []
+        seen = {band(kw) for kw in self.points}
+        self.bands = [(a, b, band(a) in seen) for a, b in bands_up_to(self.learn_kw, self.full_kw)]
         self.loss = (found or {}).get("loss")
-        self.lowest = min(points, default=0.0)
+        self.lowest = min(self.points, default=0.0)
         self.half = (battery_percent / 100.0) ** 0.5 if battery_percent else 1.0
-        self.ready = bool(self.loss) and len(self.bands) == NEEDED_BANDS and all(ok for _, _, ok in self.bands)
+        # per part of the set speed without a measurement yet: its steps
+        parts: dict[int, list[int]] = {}
+        for a, b in bands_up_to(self.full_kw):
+            parts.setdefault(sum((a + b) / 2 >= p * self.full_kw for p in PARTS), []).append(band(a))
+        self.open = [part for part in parts.values() if not seen.intersection(part)]
+        self.ready = bool(self.loss) and self.full_kw > 0 and not self.open
 
     def efficiency(self, kw: float, house_kw: float = 0.0) -> float:
         """What a charge or sale at `kw` (battery side) adds in the battery
@@ -96,8 +110,14 @@ class Curve:
         return [kw for kw in dict.fromkeys(out)
                 if kw >= max(0.9 * self.lowest, 0.5) and kw < self.full_kw and self.efficiency(kw) - best >= EVEN]
 
+    def _first_open(self) -> list[float]:
+        """Per part that's still open the power that's tried first."""
+        order = missing_powers(self)
+        return sorted(next(kw for kw in order if band(kw) in part) for part in self.open)
+
     def as_dict(self) -> dict[str, Any]:
         return {"ready": self.ready, "even": self.ready and not self.speeds(), "full_kw": round(self.full_kw, 2),
+                "learn_kw": round(self.learn_kw, 2), "open": self._first_open(),
                 "bands": [[round(a, 1), round(b, 1), ok] for a, b, ok in self.bands]}
 
 
@@ -163,18 +183,40 @@ def pick_sale(full: dict[str, Any], full_value: float, slower: list[tuple[dict[s
 
 
 def missing_powers(curve: Curve) -> list[float]:
-    """The powers to try, the fastest first (it costs least)."""
-    return [round((a + b) / 2, 1) for a, b, ok in reversed(curve.bands) if not ok]
+    """The powers to try: first the ones a speed can't be chosen without, then
+    where the largest gap between the measured powers is; the fastest first
+    when that's the same (it costs least)."""
+    def order(kw: float) -> tuple:
+        needed = any(band(kw) in part for part in curve.open)
+        return not needed, -round(min((abs(kw - p) for p in curve.points), default=0.0), 1), -kw
+
+    return sorted((round((a + b) / 2, 2) for a, b, ok in curve.bands if not ok), key=order)
 
 
-def plan_trial(plan: dict[str, Any], side: str, powers: list[float], cur_unit: int, first_unit: int,
-               speed_at: Callable[[int], float], dark: Callable[[int], bool], prices: list[float],
-               busy: Callable[[int], bool], efficiency: float) -> Optional[dict[str, Any]]:
+def tried(before: Any, now_ts: float) -> dict[str, float]:
+    """A power that's being tried: not again before `until`, a month after
+    TRIAL_TIMES. `before`: what this gave the last time (up to 2026.12.41 only
+    the moment)."""
+    if isinstance(before, dict) and now_ts < before.get("until", 0.0):
+        return before
+    times = (before.get("times", 0) if isinstance(before, dict) else 0) + 1
+    if times >= TRIAL_TIMES:
+        return {"until": now_ts + TRIAL_REST_S, "times": 0}
+    return {"until": now_ts + TRIAL_AGAIN_S, "times": times}
+
+
+def may_try(before: Any, now_ts: float) -> bool:
+    return now_ts >= (before.get("until", 0.0) if isinstance(before, dict) else float(before or 0.0))
+
+
+def plan_trial(plan: dict[str, Any], side: str, powers: list[float], first_unit: int,
+               speed_at: Callable[[int], float], top_at: Callable[[int], float], dark: Callable[[int], bool],
+               prices: list[float], busy: Callable[[int], bool], efficiency: float) -> Optional[dict[str, Any]]:
     """Half an hour of the running block at a power that isn't measured yet:
-    the plan with `trial` in it and as many quarters longer as that takes, or
-    None. `first_unit`: the first whole quarter that's left. Only in the dark,
-    slower than it would go, ready before it's needed, and for at most
-    TRIAL_COST."""
+    the plan with `trial` in it, or None. Slower than it goes (`speed_at`):
+    as many quarters longer as that takes, ready before it's needed. Faster
+    (up to `top_at`): it stops that much sooner. `first_unit`: the first whole
+    quarter that's left. Only in the dark, and for at most TRIAL_COST."""
     start, end = max(plan["start_unit"], first_unit), plan["end_unit"]
     blocks = plan.get("blocks") or []
     after = blocks[1]["start_unit"] if len(blocks) > 1 else math.inf
@@ -182,21 +224,32 @@ def plan_trial(plan: dict[str, Any], side: str, powers: list[float], cur_unit: i
     if due <= plan["start_unit"] + 4:       # already below its minimum: there's no moment to be ready before
         due = math.inf
     limit = min(due, after, len(prices))
+    kwh = blocks[0].get("kwh", 0.0) if blocks else plan.get("target_kwh", 0.0)
+    per_kwh = 1.0 / efficiency if side == "charge" else -efficiency
     for kw in powers:
         best = None
-        for u in range(start, end - TRIAL_UNITS + 1):
+        for u in range(start, min(end, len(prices)) - TRIAL_UNITS + 1):
             mine = range(u, u + TRIAL_UNITS)
-            if any(not dark(x) or speed_at(x) * 0.85 < kw for x in mine):
+            # (at the block's own speed it's measured anyway)
+            if any(not dark(x) or kw > (top_at(x) if top_at(x) > speed_at(x) else 0.95 * speed_at(x)) for x in mine):
                 continue
             short = sum(speed_at(x) - kw for x in mine) / 4.0
-            to, left = end, short
-            while left > 1e-6 and to < limit and not busy(to) and speed_at(to) > 0:
-                left -= speed_at(to) / 4.0
-                to += 1
-            if left > 1e-6:
-                continue
-            now_, later = sum(prices[x] for x in mine) / TRIAL_UNITS, sum(prices[end:to]) / (to - end)
-            cost = short / efficiency * (later - now_) if side == "charge" else short * efficiency * (now_ - later)
+            now_ = sum(prices[x] for x in mine) / TRIAL_UNITS
+            to = end
+            if short > 0:
+                left = short
+                while left > 1e-6 and to < limit and not busy(to) and speed_at(to) > 0:
+                    left -= speed_at(to) / 4.0
+                    to += 1
+                if left > 1e-6:
+                    continue
+                later = sum(prices[end:to]) / (to - end)
+            else:
+                if kwh < kw * TRIAL_UNITS / 4.0:        # it would be done before the half hour is over
+                    continue
+                rest = [prices[x] for x in range(start, min(end, len(prices))) if x not in mine]
+                later = sum(rest) / len(rest) if rest else now_
+            cost = short * per_kwh * (later - now_)
             if cost <= TRIAL_COST and (best is None or cost < best[0] - 1e-9):
                 best = (cost, u, to)
         if best is None:

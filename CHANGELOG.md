@@ -12,6 +12,24 @@ Versions are **year.month.release**, like Home Assistant's own (as of
 the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2026.12.42] - 2026-12-31
+
+Pre-release. For daily use there's 2026.12.24.11.
+
+- **The efficiency is measured per kW** instead of in steps of 2 or 3 kW (wider
+  steps above 6 kW). What was measured up to now can't be split, so it's worked
+  out again from the days Home Assistant still has the 5 minute statistics of,
+  about 10 by default. The chart has fewer days for a while.
+- Dynamic charging and discharging start once a slow, a middle and a high power
+  are measured. The powers in between are filled in after that, the largest gap
+  first.
+- **Learn up to** (under Upkeep): your set speed, or the system's maximum (the
+  battery's highest speeds in the options). With the maximum a trial can go
+  above your set speed for half an hour, within the night limit and not while
+  the car charges, so only choose it when your grid connection can take it. The
+  dynamic speeds still never go above the set speed.
+- A power that gave no measurement after three trials rests for a month.
+
 ## [2026.12.41] - 2026-12-31
 
 Pre-release, next to 2026.12.40: Dynamic charging and Dynamic discharging can be

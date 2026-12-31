@@ -99,12 +99,13 @@ const I18N = {
     ef_title: "Efficiency, measured", ef_charge: "Charging", ef_discharge: "Discharging", ef_axis: "Power of the battery (kW)",
     ef_inverter: "Inverters", ef_inverter_d: "From 1 kW", ef_battery: "Battery", ef_battery_d: (n) => `From the last ${n} days`,
     ad_take: "Use these", ad_done: "In use", ad_days: (n) => `Can be used after ${n} more ${n === 1 ? "day" : "days"} of measuring`,
-    pw_title: "Powers measured", pw_ok: "measured", pw_open: "not measured yet", pw_now: "being tried",
+    pw_to: "Learn up to", pw_set: "Set speed", pw_max: "System maximum", pw_to_d: "Goes above your set speed for half an hour at a time",
+    pw_title: "Powers measured (kW)", pw_ok: "measured", pw_open: "not measured yet", pw_now: "being tried",
     pw_try: "Try missing powers", pw_try_d: "Half an hour at a time, in the dark, during a planned charge or sale",
     pw_night: "A missing power is above your night limit, so only in the dark before 22:00 or after 07:00",
     st_dynamic_charge: "Dynamic charging", st_dynamic_discharge: "Dynamic discharging", dy_charge: "Slower when that's cheaper", dy_discharge: "Slower when that earns more",
-    dy_even: "Hardly any difference measured, so the set speed is used", dy_when: (s) => `Works once ${s} kW is measured as well`,
-    dy_learning: (s) => `Still learning: ${s} kW isn't measured yet`, dy_small: "There's too little to choose from at this speed",
+    dy_even: "Hardly any difference measured, so the set speed is used", dy_when: (s) => `Works once it's measured around ${s} kW as well`,
+    dy_learning: (s) => `Still learning: not measured around ${s} kW yet`, dy_small: "There's too little to choose from at this speed",
     st_charge_speed_kw_max: "Charging, highest", st_discharge_speed_kw_max: "Discharging, highest",
     ef_together: "Together", ef_set: "Set", ef_set_d: "What the plans count with",
     sh_now: "Share now", sh_busy: "Sharing…", sh_title: "Sharing", sh_name: "Share diagnostics", sh_d: "Every night the diagnostics file is shared with the secured server, to improve the software. There's no lasting connection, and the diagnostics server can't control anything.",
@@ -458,12 +459,13 @@ const I18N = {
     ef_title: "Rendement, gemeten", ef_charge: "Laden", ef_discharge: "Ontladen", ef_axis: "Vermogen van de accu (kW)",
     ef_inverter: "Omvormers", ef_inverter_d: "Vanaf 1 kW", ef_battery: "Accu", ef_battery_d: (n) => `Over de laatste ${n} dagen`,
     ad_take: "Overnemen", ad_done: "Overgenomen", ad_days: (n) => `Overnemen kan na nog ${n} ${n === 1 ? "dag" : "dagen"} meten`,
-    pw_title: "Gemeten vermogens", pw_ok: "gemeten", pw_open: "nog niet gemeten", pw_now: "wordt geprobeerd",
+    pw_to: "Inleren tot", pw_set: "Ingestelde snelheid", pw_max: "Systeemmaximum", pw_to_d: "Gaat steeds een half uur boven je ingestelde snelheid",
+    pw_title: "Gemeten vermogens (kW)", pw_ok: "gemeten", pw_open: "nog niet gemeten", pw_now: "wordt geprobeerd",
     pw_try: "Ontbrekende vermogens proberen", pw_try_d: "Een half uur per keer, in het donker, tijdens een geplande lading of verkoop",
     pw_night: "Een ontbrekend vermogen ligt boven je nachtlimiet, dus alleen in het donker vóór 22:00 of na 07:00",
     st_dynamic_charge: "Dynamisch laden", st_dynamic_discharge: "Dynamisch ontladen", dy_charge: "Rustiger als dat goedkoper is", dy_discharge: "Rustiger als dat meer oplevert",
-    dy_even: "Bijna geen verschil gemeten, dus op de ingestelde snelheid", dy_when: (s) => `Werkt zodra ook ${s} kW is gemeten`,
-    dy_learning: (s) => `Nog aan het leren: ${s} kW is nog niet gemeten`, dy_small: "Bij deze snelheid valt er te weinig te kiezen",
+    dy_even: "Bijna geen verschil gemeten, dus op de ingestelde snelheid", dy_when: (s) => `Werkt zodra ook rond ${s} kW is gemeten`,
+    dy_learning: (s) => `Nog aan het leren: rond ${s} kW is nog niet gemeten`, dy_small: "Bij deze snelheid valt er te weinig te kiezen",
     st_charge_speed_kw_max: "Laden, maximaal", st_discharge_speed_kw_max: "Ontladen, maximaal",
     ef_together: "Samen", ef_set: "Ingesteld", ef_set_d: "Hier rekent de planning mee",
     sh_now: "Nu delen", sh_busy: "Wordt gedeeld…", sh_title: "Delen", sh_name: "Diagnose delen", sh_d: "Elke nacht wordt het diagnosebestand gedeeld met de beveiligde server, ter verbetering van de software. Er is geen blijvende verbinding en de diagnoseserver kan niets aansturen.",
@@ -2556,7 +2558,7 @@ const SETTINGS_CSS = `
   .st-link { border: none; border-radius: 999px; padding: 8px 12px; background: rgba(127,127,127,.15); color: var(--secondary-text-color, #a0a0a0); font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .st-tabs { display: flex; border-radius: 11px; padding: 3px; background: rgba(127,127,127,.12); }
   .st-tabs button { flex: 1 1 auto; min-width: 0; border: none; background: none; border-radius: 9px; padding: 8px 4px; font-size: 13px; color: var(--secondary-text-color, #a0a0a0); }
-  .st-tabs button[aria-selected="true"] { background: var(--st-c); color: #ffffff; font-weight: 600; }
+  .st-tabs button[aria-selected="true"], .st-tabs button[aria-checked="true"] { background: var(--st-c); color: #ffffff; font-weight: 600; }
   .st-g { display: flex; flex-direction: column; gap: 6px; }
   .st-gt { font-size: 12px; color: var(--secondary-text-color, #a0a0a0); padding-left: 3px; }
   .st-box { border-radius: 10px; padding: 0 12px; background: rgba(127,127,127,.12); }
@@ -2579,9 +2581,11 @@ const SETTINGS_CSS = `
   .ad small, .pw small { display: block; font-size: 12px; color: var(--secondary-text-color, #a0a0a0); padding: 4px 0; }
   .ad small.ok { color: var(--success-color, #43a047); } .ad small.err { color: var(--error-color, #ef5350); }
   .pw { border-top: 1px solid rgba(127,127,127,.2); margin-top: 6px; padding: 8px 0; }
-  .pw-r { display: grid; grid-template-columns: 72px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; font-size: 13px; margin-top: 4px; }
+  .pw-r { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 13px; margin-top: 6px; }
+  .pw-r > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 5px; }
+  .pw-t { padding: 6px 0 4px; } .pw-t .st-tabs { margin-top: 6px; }
   .pw-r b { font-weight: 400; font-size: 12px; text-align: center; white-space: nowrap; padding: 6px 2px; border-radius: 8px; border: 1px dashed rgba(127,127,127,.5); color: var(--secondary-text-color, #a0a0a0); }
-  .pw-r b.ok { border-style: solid; color: var(--primary-text-color, #e8e8e8); } .pw-r b.now { border: 1px solid var(--st-c); color: var(--primary-text-color, #e8e8e8); }
+  .pw-r b.ok { border: 1px solid transparent; background: var(--st-c); color: #ffffff; } .pw-r b.now { border: 1px solid var(--st-c); color: var(--primary-text-color, #e8e8e8); }
   .sh-now { display: block; border: none; border-radius: 999px; padding: 8px 14px; margin: 8px 0 4px; background: var(--st-c); color: #ffffff; font-size: 13px; font-weight: 600; }
   .sh-now:disabled { opacity: .5; cursor: default; }
   .sh b { display: block; font: 600 22px/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; margin-top: 6px; }
@@ -3550,7 +3554,7 @@ class EssManagerStatusCard extends HTMLElement {
     const speeds = eff && (eff.speeds || {})[side];
     const on = !!st && st.state === "on";
     if (!st || !speeds) return "";
-    const open = speeds.bands.filter((b) => !b[2]).map(([a, b]) => `${this._num(a, a % 1 ? 1 : 0)}–${this._num(b, b % 1 ? 1 : 0)}`);
+    const open = (speeds.open || []).map((v) => this._num(v, v % 1 ? 1 : 0));
     const note = speeds.ready ? this._t(speeds.even ? "dy_even" : key === "dynamic_charge" ? "dy_charge" : "dy_discharge")
       : open.length ? this._t(on ? "dy_learning" : "dy_when")(open.join(", ")) : this._t("dy_small");
     return this._swRow(key, this._t("st_" + key), on, note, !open.length && !speeds.ready && !on);
@@ -3565,15 +3569,18 @@ class EssManagerStatusCard extends HTMLElement {
     const on = st.state === "on";
     const n = (v) => this._num(v, v % 1 ? 1 : 0);
     let late = false, open = false;
-    const html = rows.map((side) => `<div class="pw-r"><span>${esc(this._t("ef_" + side))}</span>${speeds[side].bands.map(([a, b, ok]) => {
+    const html = rows.map((side) => `<div class="pw-r"><span>${esc(this._t("ef_" + side))}</span><div>${speeds[side].bands.map(([a, b, ok]) => {
       const now = !ok && (eff.trials || {})[side] > a && (eff.trials || {})[side] < b;
       if (!ok) open = true;
       if (!ok && eff.night && (a + b) / 2 > eff.night[side === "charge" ? 0 : 1]) late = true;
       const word = this._t(ok ? "pw_ok" : now ? "pw_now" : "pw_open");
-      return `<b class="${ok ? "ok" : now ? "now" : ""}" title="${esc(word)}" aria-label="${n(a)}–${n(b)} kW: ${esc(word)}">${ok ? "✓ " : now ? "◔ " : ""}${n(a)}–${n(b)} kW</b>`;
-    }).join("")}</div>`).join("");
+      return `<b class="${ok ? "ok" : now ? "now" : ""}" title="${esc(word)}" aria-label="${n(a)}–${n(b)} kW: ${esc(word)}">${n(a)}–${n(b)}</b>`;
+    }).join("")}</div></div>`).join("");
+    const top = this._hass.states[ids.try_to_max];
+    const pick = (max) => `<button type="button" role="radio" aria-checked="${(top.state === "on") === max}" data-topick="${max ? "on" : "off"}">${esc(this._t(max ? "pw_max" : "pw_set"))}</button>`;
     return `<div class="pw"><small>${esc(this._t("pw_title"))}</small>${html}</div>
-      ${open || on ? this._swRow("try_powers", this._t("pw_try"), on, this._t(on && open && late ? "pw_night" : "pw_try_d")) : ""}`;
+      ${this._swRow("try_powers", this._t("pw_try"), on, this._t(on && open && late ? "pw_night" : "pw_try_d"))}
+      ${top ? `<div class="pw-t"><div class="st-n">${esc(this._t("pw_to"))}${this._setNote("try_to_max", top.state === "on" ? this._t("pw_to_d") : "")}</div><div class="st-tabs" role="radiogroup" aria-label="${esc(this._t("pw_to"))}">${pick(false)}${pick(true)}</div></div>` : ""}`;
   }
 
   _adoptRow(eff) {
@@ -3689,7 +3696,7 @@ class EssManagerStatusCard extends HTMLElement {
     }).join("") + (tab === "care" ? this._effBox(attrs.efficiency, opt, ids) + this._shareBox(ids.share_diagnostics) : "")]).filter(([, html]) => html);
     const current = tabs.find(([tab]) => tab === this._setTab) || tabs[0];
     const active = root.activeElement;
-    const focus = active && ["data-sttab", "data-stsw", "data-shnow", "data-adopt", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
+    const focus = active && ["data-sttab", "data-stsw", "data-shnow", "data-adopt", "data-topick", "data-sted", "data-std"].map((n) => active.hasAttribute(n)
       ? `[${n}="${active.getAttribute(n)}"]${n === "data-std" ? `[data-stkey="${active.getAttribute("data-stkey")}"]` : ""}` : "").find(Boolean);
     const changed = setCardContent(this, BASE_CSS + SETTINGS_CSS, `
       <div class="top"><button type="button" class="st-back" aria-label="${esc(this._t("st_back"))}" title="${esc(this._t("st_back"))}">${icon("back", "currentColor", 18)}</button><span class="title">${esc(this._t("settings"))}</span>
@@ -3737,6 +3744,16 @@ class EssManagerStatusCard extends HTMLElement {
         error = (err && err.message) || String(err);
       }
       this._setDone(key, error);
+    }));
+    root.querySelectorAll("[data-topick]").forEach((el) => el.addEventListener("click", async () => {
+      this._setCommit();
+      let error = null;
+      try {
+        await this._hass.callService("switch", el.getAttribute("data-topick") === "on" ? "turn_on" : "turn_off", { entity_id: ids.try_to_max });
+      } catch (err) {
+        error = (err && err.message) || String(err);
+      }
+      this._setDone("try_to_max", error);
     }));
     const adopt = root.querySelector("[data-adopt]");
     if (adopt) adopt.addEventListener("click", async () => {

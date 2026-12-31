@@ -39,7 +39,8 @@ STEADY_KW = 0.1         # ... or this much
 DAY_APART = 0.04        # daylight and dark agree within this share of the power
 DAY_SLOTS = 12          # ... judged from this many 5 minutes
 PLAUSIBLE = (0.3, 1.1)  # outside it a sensor is missing, or has its direction reversed
-BANDS_KW = (0.5, 1.0, 2.0, 4.0, 7.0, 10.0)      # the battery's power, upper limits
+# the battery's power, upper limits: per kW, wider for the big ones (as of 2026.12.42)
+BANDS_KW = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 16.0, 20.0)
 HIGH_KW = 1.0           # charges and sales: what the efficiency settings are about
 KEEP_NIGHTS = 45
 MIN_SLOTS = 3           # a day with fewer isn't in the spread, nor a power in the chart
