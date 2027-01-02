@@ -49,7 +49,7 @@ def test_what_doesnt_count():
     assert by_day["charge"] == {} and by_day["day"]["charge"]["3"][0] == 3     # daylight is kept apart
     assert night(_slots([3.2, 3.2]), None, flat, _dark)["charge"]["3"][0] == 1    # a gap in a sensor
     assert night(_slots([-3.2] * 5), None, flat, _dark)["odd"] == 3            # its direction reversed
-    assert night(_slots([0.1] * 5), None, _slots([0.05] * 5), _dark) == {**NOTHING, "day": NOTHING}
+    assert night(_slots([0.1] * 5), None, _slots([0.05] * 5), _dark) == {**NOTHING, "high_odd": 0, "day": NOTHING}
     assert night(_slots([1, 2, 3, 4, 5]), None, _slots([1, 2, 3, 4, 5]), _dark)["charge"] == {}     # building up
 
 

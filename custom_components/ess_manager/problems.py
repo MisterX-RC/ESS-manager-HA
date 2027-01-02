@@ -32,7 +32,12 @@ Kinds:
   stopped updating while it still has a value (sensor_watch.py) - at once,
   the check itself waits 10 / 2 minutes.
 - not_power (as of 2026.12.43): a sensor chosen as a power has a unit that
-  isn't one (kWh, %, ...); it isn't used - at once.
+  isn't one (kWh, %, ...) or (as of 2027.1.0) a device class that isn't
+  power; it isn't used - at once.
+- inverter_mismatch (as of 2027.1.0): charging or discharging last night, the
+  inverter's AC-in and AC-out can't belong to the battery's power
+  (inverter_efficiency.py): an inverter is missing, a sensor is reversed or
+  it's another one - once a day, after noon.
 - update_failed (as of 2026.11.65): the cycle stops on an unexpected error
   (not one of the known reasons above) - nothing is planned and direct
   control idles - 15 minutes.
@@ -58,7 +63,7 @@ from .const import (
     CONF_INVERTER_AC_OUT_ENTITIES,
     DOMAIN,
 )
-from .units import power_factor
+from .units import power_factor, power_unit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +83,7 @@ PROBLEM_DELAYS = {
     # the check itself already waited (sensor_watch.py)
     "sensor_frozen": timedelta(0),
     "not_power": timedelta(0),
+    "inverter_mismatch": timedelta(0),
 }
 PROBLEM_KINDS = tuple(PROBLEM_DELAYS)
 LEARN_MORE = "https://github.com/MisterX-RC/ESS-manager-HA/blob/main/docs/control.md#problem-notices"
@@ -91,14 +97,15 @@ POWER_KEYS = {
 
 
 def wrong_unit(hass: HomeAssistant, value: Any) -> dict[str, str]:
-    """{sensor: its unit} of the chosen one(s) that don't measure power. One
-    that has no state or unit (yet) isn't judged."""
+    """{sensor: its unit, and its device class when that's why} of the chosen
+    one(s) that don't measure power. One that has no state or unit (yet) isn't judged."""
     out = {}
     for entity in value if isinstance(value, (list, tuple)) else [value]:
         state = hass.states.get(entity) if entity else None
-        unit = state.attributes.get("unit_of_measurement") if state is not None else None
-        if power_factor(unit) is None:
-            out[entity] = str(unit)
+        if state is None or power_unit(state.attributes) is not None:
+            continue
+        unit, kind = (state.attributes.get(k) for k in ("unit_of_measurement", "device_class"))
+        out[entity] = str(unit) if power_factor(unit) is None else ", ".join(str(v) for v in (unit, kind) if v)
     return out
 
 

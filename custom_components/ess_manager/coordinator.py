@@ -345,7 +345,7 @@ def _power_w(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
     value = _state_in_unit(hass, entity_id, (), 1.0)
     if value is None:
         return None
-    factor = units.power_factor(hass.states.get(entity_id).attributes.get("unit_of_measurement"))
+    factor = units.power_unit(hass.states.get(entity_id).attributes)
     return None if factor is None else value * factor
 
 
@@ -739,6 +739,9 @@ class EssManagerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (2026.12.43) a sensor chosen as a power that measures something else
         wrong = not_power(self.hass, conf)
         self.problems.report("not_power", bool(wrong), now, {"entities": ", ".join(f"{e} ({unit})" for e, unit in wrong.items())})
+        # (2027.1.0) the meters around the inverter contradict each other
+        meters = [*(conf.get(CONF_INVERTER_AC_IN_ENTITIES) or []), *(conf.get(CONF_INVERTER_AC_OUT_ENTITIES) or []), conf.get(CONF_BATTERY_POWER_ENTITY)]
+        self.problems.report("inverter_mismatch", not wrong and self.inverter_efficiency.mismatch(), now, {"entities": ", ".join(m for m in meters if m)})
         self.problems.report("input_unavailable", bad is not None, now,
                              {"entity": bad or "", "reloads": self.price_reload.attempts})
         # running on stored prices and two reloads didn't help: worth a notice

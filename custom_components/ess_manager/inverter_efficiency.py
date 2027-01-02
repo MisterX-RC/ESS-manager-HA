@@ -40,6 +40,8 @@ DAY_SLOTS = 12          # ... judged from this many 5 minutes
 PLAUSIBLE = (0.3, 1.1)  # outside it a sensor is missing, or has its direction reversed
 BANDS_KW = (0.5, 1.0, 2.0, 4.0, 7.0, 10.0)      # the battery's power, upper limits
 HIGH_KW = 1.0           # charges and sales: what the efficiency settings are about
+ODD_SLOTS = 12          # an impossible outcome this many 5 minutes in a night ...
+ODD_SHARE = 0.25        # ... and this share of them: worth a notice
 KEEP_NIGHTS = 45
 MIN_SLOTS = 3           # a day with fewer isn't in the spread, nor a power in the chart
 
@@ -68,10 +70,10 @@ def band(kw: float) -> int:
 def night(ac_in: Series, ac_out: Optional[Series], battery: Series, dark: Callable[[int], bool]) -> dict[str, Any]:
     """One day, from noon to noon, while it's dark: {"charge"/"discharge":
     {band: [slots, AC kWh, DC kWh]}, "odd": slots with an impossible
-    outcome}; "day": the same for its daylight. `ac_out` None: nothing is
+    outcome, "high_odd": those from HIGH_KW up}; "day": the same for its daylight. `ac_out` None: nothing is
     connected there."""
     day: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0}
-    night_: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0, "day": day}
+    night_: dict[str, Any] = {"charge": {}, "discharge": {}, "odd": 0, "high_odd": 0, "day": day}
     for t, dc in battery.items():
         if abs(dc) < MIN_KW or t not in ac_in or (ac_out is not None and t not in ac_out):
             continue
@@ -83,6 +85,8 @@ def night(ac_in: Series, ac_out: Optional[Series], battery: Series, dark: Callab
         part = dc / ac if dc > 0 and ac > 0 else ac / dc if dc < 0 and ac < 0 else 0.0
         if not PLAUSIBLE[0] <= part <= PLAUSIBLE[1]:
             out["odd"] += 1
+            if out is night_ and abs(dc) >= HIGH_KW:
+                night_["high_odd"] += 1
             continue
         row = out["charge" if dc > 0 else "discharge"].setdefault(str(band(abs(dc))), [0, 0.0, 0.0])
         row[0] += 1
@@ -241,6 +245,22 @@ class InverterEfficiency:
 
     def _odd(self, dark: bool, daylight: bool) -> int:
         return sum(p["odd"] for r in self.nights.values() for p in self._parts(r, dark, daylight)) * SLOT_S // 60
+
+    def mismatch(self) -> bool:
+        """The last night with enough to judge: an hour or more, and a good
+        part of it, in which the meters can't belong to each other (as of
+        2027.1.0). Only charges and sales: at less the inverter's own usage
+        makes the outcome odd. With two of three inverters missing a charge
+        is impossible, a discharge just looks bad, so a part is enough."""
+        for key in sorted(self.nights, key=int, reverse=True):
+            result = self.nights[key]
+            if "high_odd" not in result:        # from before this was kept
+                return False
+            odd = result["high_odd"]
+            slots = odd + sum(row[0] for side in ("charge", "discharge") for b, row in result[side].items() if int(b) >= band(HIGH_KW))
+            if slots >= ODD_SLOTS:
+                return odd >= ODD_SLOTS and odd >= ODD_SHARE * slots
+        return False
 
     def _daylight(self) -> str:
         """"used"; "dc_solar" (set in Configure); or "differs": by day the

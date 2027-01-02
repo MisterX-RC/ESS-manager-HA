@@ -13,6 +13,18 @@ the releases in that month from 0 - `2026.10.0`, `2026.10.1`, ...,
 `2026.11.0`. A pre-release has the number of the
 version it's going to be with `-b1`, `-b2`, ... behind it. Up to 0.5.13 versions went up by 0.0.1 per release.
 
+## [2027.1.0] - 2027-01-02
+
+### Added
+- **A notice when the inverter's sensors don't match the battery**: not all inverters chosen at
+  AC-in and AC-out (three phases), another sensor than the battery's power, or a reversed
+  direction. Checked once a day, after noon, on the charging and discharging of the night.
+
+### Changed
+- **"A sensor doesn't measure power" also looks at the kind of sensor.** The energy in a battery
+  set up in kW passed, because only the unit counted. Such a sensor isn't used either, and can't
+  be picked anymore. If yours does measure power, set its device class to power.
+
 ## [2026.12.45] - 2026-12-31
 
 **This is the last release of this year. Happy New Year! 🎆**
