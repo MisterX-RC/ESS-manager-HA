@@ -270,7 +270,7 @@
       "ev_victron_incomplete": "This device doesn't have the entities of a Victron EV charging station (status, power, total energy, mode, charge current setpoint, EV charging) - or some of them are disabled.",
       "ev_zappi_device_required": "Pick the zappi's device (myenergi integration).",
       "ev_zappi_incomplete": "This device doesn't have the zappi entities of the myenergi integration (charge mode, status, plug status) - or some of them are disabled.",
-      "not_power": "This sensor doesn't measure power. Pick one in W or kW.",
+      "not_power": "This sensor doesn't measure power. Pick one that measures power, in W or kW.",
       "battery_power_required": "Pick the battery's power sensor.",
       "battery_power_required_night": "The night limit works on the battery itself (as of 2026.11.22): pick the battery's power sensor, or turn the night limit off.",
       "price_incl_entity_required": "Choose the supplier's price sensor"
@@ -542,7 +542,7 @@
       "ev_victron_incomplete": "This device doesn't have the entities of a Victron EV charging station (status, power, total energy, mode, charge current setpoint, EV charging) - or some of them are disabled.",
       "ev_zappi_device_required": "Pick the zappi's device (myenergi integration).",
       "ev_zappi_incomplete": "This device doesn't have the zappi entities of the myenergi integration (charge mode, status, plug status) - or some of them are disabled.",
-      "not_power": "This sensor doesn't measure power. Pick one in W or kW.",
+      "not_power": "This sensor doesn't measure power. Pick one that measures power, in W or kW.",
       "battery_power_required": "Pick the battery's power sensor.",
       "battery_power_required_night": "The night limit works on the battery itself (as of 2026.11.22): pick the battery's power sensor, or turn the night limit off.",
       "price_incl_entity_required": "Choose the supplier's price sensor"
@@ -599,7 +599,11 @@
     },
     "not_power": {
       "title": "ESS Manager: a sensor doesn't measure power",
-      "description": "**{entry_title}** has a sensor set as a power that measures something else: **{entities}**.\n\nESS Manager doesn't use it: parts that need this power don't work, and whether the inverter follows the plan can't be checked with it. Open Settings > Devices & services > ESS Manager > Configure and pick the sensor in W or kW, not the energy in kWh. This notice goes away by itself after that."
+      "description": "**{entry_title}** has a sensor set as a power that measures something else: **{entities}**.\n\nESS Manager doesn't use it: parts that need this power don't work, and whether the inverter follows the plan can't be checked with it. Open Settings > Devices & services > ESS Manager > Configure and pick the sensor in W or kW, not the energy in the battery. Does it measure power after all? Then set its device class to power. This notice goes away by itself after that."
+    },
+    "inverter_mismatch": {
+      "title": "ESS Manager: the inverter's sensors don't match the battery",
+      "description": "**{entry_title}**: at night the battery charged or discharged with a power that can't go with what the inverter measured. The sensors: {entities}.\n\nUsually one of these:\n- with several inverters (three phases), not all of them are chosen at AC-in and AC-out\n- the battery's power sensor measures something else, or is set to the wrong direction\n- AC-in and AC-out are swapped\n\nCheck them in Settings > Devices & services > ESS Manager > Configure. Until then the inverter's efficiency can't be measured. After a change this notice goes away by itself."
     },
     "sensor_frozen": {
       "title": "ESS Manager: a battery sensor stopped updating",

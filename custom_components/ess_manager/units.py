@@ -15,7 +15,7 @@ time. Naive datetimes (tests) keep the plain clock arithmetic.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 UNIT_SECONDS = 900
 
@@ -30,6 +30,12 @@ def power_factor(unit: Optional[str]) -> Optional[float]:
     if not name:
         return 1.0
     return {"MW": 1e6, "mW": 0.001}.get(name) or _POWER.get(name.lower())
+
+
+def power_unit(attributes: Any) -> Optional[float]:
+    """power_factor of an entity, and None for one whose device class says
+    it's something else (as of 2027.1.0): the energy in the battery, set up in kW."""
+    return power_factor(attributes.get("unit_of_measurement")) if attributes.get("device_class") in (None, "", "power") else None
 
 
 def local_midnight(now: datetime) -> datetime:

@@ -270,7 +270,7 @@
       "ev_victron_incomplete": "Dit apparaat heeft niet de entiteiten van een Victron EV-laadpaal (status, vermogen, totale energie, modus, laadstroom-setpoint, EV laden) - of een deel ervan is uitgeschakeld.",
       "ev_zappi_device_required": "Kies het apparaat van de zappi (myenergi-integratie).",
       "ev_zappi_incomplete": "Dit apparaat heeft niet de zappi-entiteiten van de myenergi-integratie (laadmodus, status, stekkerstatus) - of een deel ervan is uitgeschakeld.",
-      "not_power": "Deze sensor meet geen vermogen. Kies er een in W of kW.",
+      "not_power": "Deze sensor meet geen vermogen. Kies er een die vermogen meet, in W of kW.",
       "battery_power_required": "Kies de vermogenssensor van de accu.",
       "battery_power_required_night": "De nachtlimiet werkt op de accu zelf (vanaf 2026.11.22): kies de vermogenssensor van de accu, of zet de nachtlimiet uit.",
       "price_incl_entity_required": "Kies de prijssensor van de leverancier"
@@ -542,7 +542,7 @@
       "ev_victron_incomplete": "Dit apparaat heeft niet de entiteiten van een Victron EV-laadpaal (status, vermogen, totale energie, modus, laadstroom-setpoint, EV laden) - of een deel ervan is uitgeschakeld.",
       "ev_zappi_device_required": "Kies het apparaat van de zappi (myenergi-integratie).",
       "ev_zappi_incomplete": "Dit apparaat heeft niet de zappi-entiteiten van de myenergi-integratie (laadmodus, status, stekkerstatus) - of een deel ervan is uitgeschakeld.",
-      "not_power": "Deze sensor meet geen vermogen. Kies er een in W of kW.",
+      "not_power": "Deze sensor meet geen vermogen. Kies er een die vermogen meet, in W of kW.",
       "battery_power_required": "Kies de vermogenssensor van de accu.",
       "battery_power_required_night": "De nachtlimiet werkt op de accu zelf (vanaf 2026.11.22): kies de vermogenssensor van de accu, of zet de nachtlimiet uit.",
       "price_incl_entity_required": "Kies de prijssensor van de leverancier"
@@ -599,7 +599,11 @@
     },
     "not_power": {
       "title": "ESS Manager: een sensor meet geen vermogen",
-      "description": "Bij **{entry_title}** is als vermogen een sensor gekozen die iets anders meet: **{entities}**.\n\nESS Manager gebruikt hem niet: onderdelen die dit vermogen nodig hebben werken niet, en of de omvormer de planning volgt is er niet mee te controleren. Open Instellingen > Apparaten & diensten > ESS Manager > Configureren en kies de sensor in W of kW, niet de energie in kWh. Deze melding verdwijnt daarna vanzelf."
+      "description": "Bij **{entry_title}** is als vermogen een sensor gekozen die iets anders meet: **{entities}**.\n\nESS Manager gebruikt hem niet: onderdelen die dit vermogen nodig hebben werken niet, en of de omvormer de planning volgt is er niet mee te controleren. Open Instellingen > Apparaten & diensten > ESS Manager > Configureren en kies de sensor in W of kW, niet de energie in de accu. Meet hij toch vermogen? Zet dan zijn apparaatklasse op vermogen. Deze melding verdwijnt daarna vanzelf."
+    },
+    "inverter_mismatch": {
+      "title": "ESS Manager: de sensoren van de omvormer passen niet bij de accu",
+      "description": "**{entry_title}**: 's nachts laadde of ontlaadde de accu met een vermogen dat niet kan kloppen met wat de omvormer mat. Het gaat om: {entities}.\n\nMeestal is het een van deze:\n- bij meerdere omvormers (drie fasen) zijn ze niet allemaal gekozen bij AC-in en AC-out\n- de sensor voor het accuvermogen meet iets anders, of de richting staat verkeerd\n- AC-in en AC-out zijn omgewisseld\n\nControleer ze via Instellingen > Apparaten & diensten > ESS Manager > Configureren. Tot die tijd is het rendement van de omvormer niet te meten. Na een wijziging verdwijnt deze melding vanzelf."
     },
     "sensor_frozen": {
       "title": "ESS Manager: een accusensor werkt niet meer bij",
